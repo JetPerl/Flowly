@@ -1,0 +1,127 @@
+{
+  "total_documents": 50,
+  "total_operations": 1421,
+  "splits": {
+    "train": {
+      "documents": 10,
+      "operations": 299,
+      "ops_share_pct": 21.04
+    },
+    "val": {
+      "documents": 15,
+      "operations": 428,
+      "ops_share_pct": 30.12
+    },
+    "test": {
+      "documents": 25,
+      "operations": 694,
+      "ops_share_pct": 48.84
+    }
+  },
+  "formats": {
+    "ALFA_PDF": {
+      "documents": 13,
+      "operations": 398,
+      "avg_pages": 1.0,
+      "avg_text_chars": 3301.7,
+      "ocr_docs": 0,
+      "skipped_zero": 0
+    },
+    "BNB_PDF": {
+      "documents": 10,
+      "operations": 301,
+      "avg_pages": 1.0,
+      "avg_text_chars": 4340.6,
+      "ocr_docs": 0,
+      "skipped_zero": 10
+    },
+    "MONEY_FLOW_CSV": {
+      "documents": 8,
+      "operations": 240,
+      "avg_pages": 1.0,
+      "avg_text_chars": 2139.1,
+      "ocr_docs": 0,
+      "skipped_zero": 0
+    },
+    "SBER_PDF": {
+      "documents": 13,
+      "operations": 391,
+      "avg_pages": 1.8,
+      "avg_text_chars": 4179.8,
+      "ocr_docs": 0,
+      "skipped_zero": 0
+    },
+    "SCAN_ALFA_PDF": {
+      "documents": 2,
+      "operations": 28,
+      "avg_pages": 1.0,
+      "avg_text_chars": 0.0,
+      "ocr_docs": 2,
+      "skipped_zero": 0
+    },
+    "SCAN_BNB_PDF": {
+      "documents": 2,
+      "operations": 27,
+      "avg_pages": 1.0,
+      "avg_text_chars": 0.0,
+      "ocr_docs": 2,
+      "skipped_zero": 2
+    },
+    "SCAN_SBER_PDF": {
+      "documents": 2,
+      "operations": 36,
+      "avg_pages": 1.0,
+      "avg_text_chars": 0.0,
+      "ocr_docs": 2,
+      "skipped_zero": 0
+    }
+  },
+  "operation_types": {
+    "EXPENSE": 1076,
+    "INCOME": 200,
+    "TRANSFER": 145
+  },
+  "missing_values_pct": {
+    "merchant": 15.34,
+    "city": 17.73,
+    "mcc": 32.86,
+    "category_id": 10.2,
+    "note": 8.37
+  },
+  "duplicates": {
+    "exact_within_doc": 0,
+    "same_datetime_and_amount_within_doc": 0
+  },
+  "edge_cases": {
+    "ocr_documents_without_text_layer": 6,
+    "pending_operations": 8,
+    "zero_amount_noise_rows_in_source": 12,
+    "docs_with_balance_header": 42
+  },
+  "amount_stats_by_currency": {
+    "BYN": {
+      "count": 754,
+      "mean": 56.02,
+      "median": 22.21,
+      "std": 83.91,
+      "min": 0.25,
+      "max": 438.3
+    },
+    "RUB": {
+      "count": 427,
+      "mean": 2790.78,
+      "median": 1243.32,
+      "std": 3569.02,
+      "min": 69.78,
+      "max": 14819.9
+    },
+    "USD": {
+      "count": 240,
+      "mean": 88.32,
+      "median": 76.47,
+      "std": 67.57,
+      "min": 2.66,
+      "max": 346.76
+    }
+  }
+}

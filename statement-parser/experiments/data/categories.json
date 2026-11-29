@@ -1,0 +1,110 @@
+[
+  {
+    "id": 1,
+    "name": "Продукты питания",
+    "type": "EXPENSE",
+    "parentName": "Еда"
+  },
+  {
+    "id": 2,
+    "name": "Рестораны и кафе",
+    "type": "EXPENSE",
+    "parentName": "Еда"
+  },
+  {
+    "id": 3,
+    "name": "Фастфуд",
+    "type": "EXPENSE",
+    "parentName": "Еда"
+  },
+  {
+    "id": 4,
+    "name": "Кофейни",
+    "type": "EXPENSE",
+    "parentName": "Еда"
+  },
+  {
+    "id": 5,
+    "name": "Транспорт",
+    "type": "EXPENSE",
+    "parentName": null
+  },
+  {
+    "id": 6,
+    "name": "Такси",
+    "type": "EXPENSE",
+    "parentName": "Транспорт"
+  },
+  {
+    "id": 7,
+    "name": "Топливо",
+    "type": "EXPENSE",
+    "parentName": "Автомобиль"
+  },
+  {
+    "id": 8,
+    "name": "Медикаменты",
+    "type": "EXPENSE",
+    "parentName": "Здоровье"
+  },
+  {
+    "id": 9,
+    "name": "Медицина",
+    "type": "EXPENSE",
+    "parentName": "Здоровье"
+  },
+  {
+    "id": 10,
+    "name": "Одежда и покупки",
+    "type": "EXPENSE",
+    "parentName": null
+  },
+  {
+    "id": 11,
+    "name": "Связь и интернет",
+    "type": "EXPENSE",
+    "parentName": null
+  },
+  {
+    "id": 12,
+    "name": "Комиссии и услуги",
+    "type": "EXPENSE",
+    "parentName": null
+  },
+  {
+    "id": 13,
+    "name": "Развлечения",
+    "type": "EXPENSE",
+    "parentName": null
+  },
+  {
+    "id": 14,
+    "name": "Пополнение счёта",
+    "type": "INCOME",
+    "parentName": null
+  },
+  {
+    "id": 15,
+    "name": "Кэшбэк и бонусы",
+    "type": "INCOME",
+    "parentName": null
+  },
+  {
+    "id": 16,
+    "name": "Переводы входящие",
+    "type": "INCOME",
+    "parentName": null
+  },
+  {
+    "id": 17,
+    "name": "Возвраты",
+    "type": "INCOME",
+    "parentName": null
+  },
+  {
+    "id": 18,
+    "name": "Подработка",
+    "type": "INCOME",
+    "parentName": null
+  }
+]
