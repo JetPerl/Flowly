@@ -1,12 +1,12 @@
-from dataclasses import dataclass, field
 import io
-from pathlib import Path
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import pdfplumber
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
 import pymupdf
 import pytesseract
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 OCR_CHAR_THRESHOLD = 50
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}

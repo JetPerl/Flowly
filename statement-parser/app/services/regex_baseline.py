@@ -9,6 +9,7 @@ from app.schemas import (
     ParsedOperation,
     StatementParseResponse,
     StatementSummary,
+    TransferDirection,
 )
 from app.services.csv_parser import parse_money_flow_csv
 
@@ -128,7 +129,6 @@ def parse_with_regex_baseline(
         except ValueError:
             continue
 
-        # Наивный выбор первой суммы в строке (характерное ограничение RegEx-подхода)
         first_amt = amt_matches[0]
         raw_val = first_amt.group(1)
         signed_val = _parse_decimal(raw_val)
@@ -138,9 +138,16 @@ def parse_with_regex_baseline(
             continue
 
         op_cur = (first_amt.group(2) or currency).upper()
+        transfer_dir: TransferDirection | None = None
 
         if any(kw in low for kw in ("копилк", "karta-vklad", "перевод с карты", "перевод между")):
             op_type = OperationType.TRANSFER
+            if raw_val.strip().startswith("-"):
+                transfer_dir = TransferDirection.OUTGOING
+            elif raw_val.strip().startswith("+") or bank_name in {"Альфа-Банк", "БНБ-Банк"} and not any(kw in low for kw in ("копилк", "перевод с")):
+                transfer_dir = TransferDirection.INCOMING
+            else:
+                transfer_dir = TransferDirection.OUTGOING
         elif raw_val.strip().startswith("+") or any(
             kw in low for kw in ("пополнение", "зачисление", "возврат", "vklad-karta", "перевод от", "money-back")
         ):
@@ -164,6 +171,7 @@ def parse_with_regex_baseline(
                 amount=float(abs_val),
                 currency=op_cur,
                 type=op_type,
+                transfer_direction=transfer_dir,
                 merchant=None,
                 mcc=mcc,
                 suggested_category_id=_guess_category(line, op_type, categories),

@@ -18,6 +18,8 @@ public final class ApiPaths {
 
     public static final String RATES = API_V1 + "/rates";
 
+    public static final String STATEMENTS = API_V1 + "/statements";
+
     public static final String TAGS = API_V1 + "/tags";
 
     private ApiPaths() {

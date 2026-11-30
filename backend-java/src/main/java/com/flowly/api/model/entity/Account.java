@@ -19,6 +19,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.FieldDefaults;
+import org.hibernate.annotations.ColumnTransformer;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
@@ -50,6 +51,7 @@ public class Account {
     BigDecimal balance;
 
     @Column(name = "currency", nullable = false, length = 3)
+    @ColumnTransformer(write = "CAST(? AS currency_type)")
     String currency;
 
     @Enumerated(EnumType.STRING)

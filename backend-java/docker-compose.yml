@@ -17,3 +17,15 @@ services:
       - "8180:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  statement-parser:
+    build:
+      context: ../statement-parser
+      dockerfile: Dockerfile
+    container_name: flowly-statement-parser
+    env_file:
+      - path: ../statement-parser/.env
+        required: false
+    ports:
+      - "8001:8001"
+    restart: unless-stopped

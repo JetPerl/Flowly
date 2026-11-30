@@ -8,6 +8,7 @@ from app.schemas import (
     ParsedOperation,
     StatementParseResponse,
     StatementSummary,
+    TransferDirection,
 )
 
 DATE_FORMATS = (
@@ -52,6 +53,18 @@ def normalize_currency(raw: str | None, fallback: str) -> str:
         if CURRENCY_RE.match(code):
             return code
     return fallback.strip().upper()[:3]
+
+
+def _resolve_transfer_direction(raw_dir: str, raw_amount: object, merchant: str | None) -> TransferDirection:
+    if raw_dir in {"OUTGOING", "INCOMING"}:
+        return TransferDirection(raw_dir)
+    amt_str = str(raw_amount).strip()
+    m_low = (merchant or "").lower()
+    if amt_str.startswith("-"):
+        return TransferDirection.OUTGOING
+    if amt_str.startswith("+") or any(kw in m_low for kw in ("vklad-karta", "перевод от")):
+        return TransferDirection.INCOMING
+    return TransferDirection.OUTGOING
 
 
 def validate_and_build_response(
@@ -101,7 +114,17 @@ def validate_and_build_response(
             raw_type = "EXPENSE"
         op_type = OperationType(raw_type)
 
-        if op_type == OperationType.INCOME:
+        merchant = (item.get("merchant") or "").strip() or None
+        raw_dir = str(item.get("transfer_direction") or "").strip().upper()
+        transfer_dir = (
+            _resolve_transfer_direction(raw_dir, raw_amount, merchant)
+            if op_type == OperationType.TRANSFER
+            else None
+        )
+
+        if op_type == OperationType.INCOME or (
+            op_type == OperationType.TRANSFER and transfer_dir == TransferDirection.INCOMING
+        ):
             total_income += dec_amount
         else:
             total_expense += dec_amount
@@ -124,7 +147,6 @@ def validate_and_build_response(
             mcc = None
 
         op_currency = normalize_currency(item.get("currency"), doc_currency)
-        merchant = (item.get("merchant") or "").strip() or None
         city = (item.get("city") or "").strip() or None
         note = (item.get("note") or "").strip() or None
         is_pending = bool(item.get("is_pending", False))
@@ -135,6 +157,7 @@ def validate_and_build_response(
                 amount=float(round(dec_amount, 2)),
                 currency=op_currency,
                 type=op_type,
+                transfer_direction=transfer_dir,
                 merchant=merchant,
                 city=city,
                 mcc=mcc,
