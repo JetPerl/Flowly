@@ -19,8 +19,8 @@ public record CategoryCreateRequest(
         @Schema(description = "ID родительской категории (опционально, глубина до 5 уровней)", example = "14", nullable = true)
         Long parentId,
 
-        @Schema(description = "Идентификатор иконки", example = "coffee", nullable = true)
-        @ValidStringField(type = StringFieldConstraintType.COMMENT, nullable = true)
+        @Schema(description = "Идентификатор иконки", example = "part_time", nullable = true)
+        @ValidStringField(type = StringFieldConstraintType.ICON, nullable = true)
         String icon,
 
         @Schema(description = "HEX-цвет категории", example = "#8B5A2B", nullable = true)

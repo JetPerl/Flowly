@@ -184,7 +184,8 @@ def extract_document(
         raise ValueError(f"Неподдерживаемый формат файла: {suffix}")
 
     pages_text: list[str] = []
-    page_images: list[bytes] = []
+    images_by_idx: dict[int, bytes] = {}
+    digital_page_indices: list[int] = []
     used_ocr = False
     total_redacted = 0
 
@@ -197,11 +198,23 @@ def extract_document(
                 dpi = 300 if include_ocr_text else 240
                 img = _render_pdf_page(file_bytes, idx, dpi=dpi)
                 jpeg_bytes, redacted = _redact_header_pii_and_encode(img)
-                page_images.append(jpeg_bytes)
+                images_by_idx[idx] = jpeg_bytes
                 total_redacted += redacted
                 pages_text.append(_run_ocr(img) if include_ocr_text else "")
             else:
+                digital_page_indices.append(idx)
                 pages_text.append(_extract_digital_page(page))
+
+    # Для смешанных PDF (цифровые страницы + сканы) рендерим и текстовые страницы,
+    # чтобы Vision LLM получил полный документ без потери страниц.
+    if used_ocr and digital_page_indices:
+        for idx in digital_page_indices:
+            img = _render_pdf_page(file_bytes, idx, dpi=240)
+            jpeg_bytes, redacted = _redact_header_pii_and_encode(img)
+            images_by_idx[idx] = jpeg_bytes
+            total_redacted += redacted
+
+    page_images = [images_by_idx[i] for i in range(total_pages) if i in images_by_idx]
 
     return ExtractedDocument(
         pages=pages_text,

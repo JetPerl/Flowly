@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: flowly-backend
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
   datasource:
     url: jdbc:postgresql://localhost:5432/ilaburnos
     username: ilaburnos
@@ -50,6 +54,6 @@ app:
   statement-parser:
     base-url: ${STATEMENT_PARSER_URL:http://localhost:8001}
     connect-timeout: 5s
-    read-timeout: 90s
+    read-timeout: ${STATEMENT_PARSER_READ_TIMEOUT:180s}
     default-mode: hybrid
     default-prompt-strategy: zero_shot

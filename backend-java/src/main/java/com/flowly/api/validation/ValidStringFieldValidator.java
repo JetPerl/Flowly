@@ -49,12 +49,12 @@ public class ValidStringFieldValidator implements ConstraintValidator<ValidStrin
 
     private boolean validateLength(String candidate, ConstraintValidatorContext context) {
         if (candidate.length() < type.getMinLength() || candidate.length() > type.getMaxLength()) {
-            return reject(
-                    context,
-                    "%s должно быть от %d до %d символов".formatted(
+            String message = type.getMinLength() == type.getMaxLength()
+                    ? "%s должно содержать ровно %d символа".formatted(type.getFieldName(), type.getMinLength())
+                    : "%s должно быть от %d до %d символов".formatted(
                             type.getFieldName(), type.getMinLength(), type.getMaxLength()
-                    )
-            );
+                    );
+            return reject(context, message);
         }
         return true;
     }

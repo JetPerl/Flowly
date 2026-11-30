@@ -31,7 +31,7 @@ public class RestClientConfig {
     public RestClient statementParserRestClient(
             @Value("${app.statement-parser.base-url:http://localhost:8001}") String baseUrl,
             @Value("${app.statement-parser.connect-timeout:5s}") Duration connectTimeout,
-            @Value("${app.statement-parser.read-timeout:90s}") Duration readTimeout
+            @Value("${app.statement-parser.read-timeout:180s}") Duration readTimeout
     ) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(connectTimeout);
