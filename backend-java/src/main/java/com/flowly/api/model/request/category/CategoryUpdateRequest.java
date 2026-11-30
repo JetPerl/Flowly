@@ -13,7 +13,8 @@ public record CategoryUpdateRequest(
         @Schema(description = "Новый ID родительской категории", example = "12", nullable = true)
         Long parentId,
 
-        @Schema(description = "Новый идентификатор иконки", example = "food", nullable = true)
+        @Schema(description = "Новый идентификатор иконки", example = "part_time", nullable = true)
+        @ValidStringField(type = StringFieldConstraintType.ICON, nullable = true)
         String icon,
 
         @Schema(description = "Новый HEX-цвет", example = "#2ECC71", nullable = true)

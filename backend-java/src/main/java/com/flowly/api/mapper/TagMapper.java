@@ -20,6 +20,10 @@ public interface TagMapper {
     @Mapping(target = "name", expression = "java(hasCustom(override) && override.getCustomName() != null ? override.getCustomName() : (tag != null ? tag.getName() : null))")
     @Mapping(target = "color", expression = "java(hasCustom(override) && override.getCustomColor() != null ? override.getCustomColor() : (tag != null ? tag.getColor() : null))")
     @Mapping(target = "icon", expression = "java(hasCustom(override) && override.getCustomIcon() != null ? override.getCustomIcon() : (tag != null ? tag.getIcon() : null))")
+    @Mapping(target = "sortOrder", expression = "java(override != null && override.getSortOrder() != null ? override.getSortOrder() : (tag != null ? tag.getSortOrder() : null))")
+    @Mapping(target = "isSystem", expression = "java(tag != null && Boolean.TRUE.equals(tag.getIsSystem()))")
+    @Mapping(target = "isCustomized", expression = "java(hasCustom(override))")
+    @Mapping(target = "isHidden", expression = "java((override != null && Boolean.TRUE.equals(override.getIsHidden())) || (tag != null && Boolean.TRUE.equals(tag.getIsArchived())))")
     TagDto toDto(Tag tag, UserTag override);
 
     @Mapping(target = "id", ignore = true)

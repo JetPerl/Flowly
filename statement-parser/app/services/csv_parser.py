@@ -73,12 +73,15 @@ def parse_money_flow_csv(
 
         if transfer_acc:
             op_type = OperationType.TRANSFER
-            transfer_dir: TransferDirection | None = (
-                TransferDirection.INCOMING if signed_amt > 0 else TransferDirection.OUTGOING
-            )
             merchant = transfer_acc
-            note = note or f"Перевод: {src_acc} -> {transfer_acc}"
-            total_expense += abs_amt
+            if signed_amt > 0:
+                transfer_dir: TransferDirection | None = TransferDirection.INCOMING
+                note = note or f"Перевод: {transfer_acc} -> {src_acc}"
+                total_income += abs_amt
+            else:
+                transfer_dir = TransferDirection.OUTGOING
+                note = note or f"Перевод: {src_acc} -> {transfer_acc}"
+                total_expense += abs_amt
         elif signed_amt > 0:
             op_type = OperationType.INCOME
             transfer_dir = None

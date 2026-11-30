@@ -22,6 +22,8 @@ public final class ApiPaths {
 
     public static final String TAGS = API_V1 + "/tags";
 
+    public static final String USERS = API_V1 + "/users";
+
     private ApiPaths() {
     }
 }

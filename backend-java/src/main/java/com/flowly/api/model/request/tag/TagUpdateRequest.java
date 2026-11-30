@@ -14,6 +14,7 @@ public record TagUpdateRequest(
         String color,
 
         @Schema(description = "Новый идентификатор иконки метки", example = "briefcase", nullable = true)
+        @ValidStringField(type = StringFieldConstraintType.ICON, nullable = true)
         String icon,
 
         @Schema(description = "Новый порядок сортировки", example = "3", nullable = true)
