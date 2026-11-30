@@ -33,7 +33,7 @@ FEW_SHOT_EXAMPLES = """
 1) Дата: 27.11.2026 | Примечание: 20261126 MINSK Покупка WILDBERRIES.BY | Сумма в валюте счета: -169.12 BYN | Сумма в валюте операции: -169.12 BYN
 -> {"date_time":"2026-11-26 00:00:00","amount":169.12,"type":"EXPENSE","merchant":"WILDBERRIES.BY","city":"MINSK","mcc":null,"category_id":10,"is_pending":false}
 2) Дата: 05.01.2026 | Примечание: Перевод на копилку по механике От округлений | Сумма в валюте счета: -3.30 BYN | Сумма в валюте операции: -3.30 BYN
--> {"date_time":"2026-01-05 00:00:00","amount":3.3,"type":"TRANSFER","merchant":"Копилка","city":null,"mcc":null,"category_id":null,"is_pending":false}
+-> {"date_time":"2026-01-05 00:00:00","amount":3.3,"type":"TRANSFER","transfer_direction":"OUTGOING","merchant":"Копилка","city":null,"mcc":null,"category_id":null,"is_pending":false}
 3) Дата отображения: 06.05.2026 14:00:00 | Дата совершения: 05.05.2026 11:26:42 | Тип операции: Безналичная оплата | Описание: Green | Сумма в вал. оп.: - 2.49 BYN | Сумма в вал. счёта: - 2.49 BYN | Остаток: 28.51 BYN | Город: BLR MINSK | MCC: 5411
 -> {"date_time":"2026-05-05 11:26:42","amount":2.49,"type":"EXPENSE","merchant":"Green","city":"MINSK","mcc":"5411","category_id":1,"is_pending":false}
 """.strip()
@@ -52,6 +52,7 @@ class RawOperationItem(BaseModel):
     date_time: str
     amount: float
     type: Literal["EXPENSE", "INCOME", "TRANSFER"]
+    transfer_direction: Literal["OUTGOING", "INCOMING"] | None = None
     merchant: str | None = None
     city: str | None = None
     mcc: str | None = None
@@ -165,10 +166,10 @@ def _build_rules_prompt(
         "   - БНБ-Банк: бери строго колонку 'Дата совершения' (НЕ 'Дата отображения'). Если 'Дата отображения' = 'В обработке' -> is_pending=true. 'Капитализация 0.00' пропускай.\n"
         "   - Альфа-Банк: если в примечании есть дата YYYYMMDD, бери её; иначе дату из 1-й колонки.\n"
         "   - Сбербанк: бери первую дату и время операции.\n"
-        "3. type:\n"
-        "   - Положительная сумма без минуса (в Альфа/БНБ), сумма с '+' (в Сбербанке), возврат средств, пополнение, бонус, money-back -> INCOME.\n"
-        "   - Копилка (От округлений), KARTA-VKLAD (без '+'), перевод между своими счетами -> TRANSFER (category_id=null).\n"
-        "   - Остальные списания (с минусом в Альфа/БНБ или без '+' в Сбербанке) -> EXPENSE.\n"
+        "3. type и transfer_direction:\n"
+        "   - Положительная сумма без минуса (в Альфа/БНБ), сумма с '+' (в Сбербанке), возврат средств, пополнение, бонус, money-back -> type=INCOME, transfer_direction=null.\n"
+        "   - Копилка (От округлений), KARTA-VKLAD, перевод между своими счетами -> type=TRANSFER (category_id=null); если уход со счёта (сумма с '-' или без '+' в Сбербанке) -> transfer_direction=OUTGOING, если зачисление на счёт (сумма без '-' или с '+' в Сбербанке) -> transfer_direction=INCOMING.\n"
+        "   - Остальные списания (с минусом в Альфа/БНБ или без '+' в Сбербанке) -> type=EXPENSE, transfer_direction=null.\n"
         f"Категории (E=EXPENSE, I=INCOME): {_format_categories(categories)}"
     )
     return f"{base_rules}\n\n{FEW_SHOT_EXAMPLES}" if prompt_strategy == "few_shot" else base_rules

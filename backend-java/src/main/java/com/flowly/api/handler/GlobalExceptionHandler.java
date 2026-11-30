@@ -4,6 +4,7 @@ import com.flowly.api.exception.BusinessValidationException;
 import com.flowly.api.exception.ConflictException;
 import com.flowly.api.exception.ForbiddenAccessException;
 import com.flowly.api.exception.ResourceNotFoundException;
+import com.flowly.api.exception.StatementParserException;
 import com.flowly.api.model.response.HttpErrorResponse;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -80,6 +81,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<HttpErrorResponse> handleConflict(ConflictException ex) {
         return buildError(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
+    }
+
+    @ExceptionHandler(StatementParserException.class)
+    public ResponseEntity<HttpErrorResponse> handleStatementParser(StatementParserException ex) {
+        return buildError(ex.getStatus(), ex.getStatus().getReasonPhrase(), ex.getMessage());
     }
 
     @ExceptionHandler(BusinessValidationException.class)

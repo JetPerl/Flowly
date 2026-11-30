@@ -9,6 +9,7 @@ from app.schemas import (
     ParsedOperation,
     StatementParseResponse,
     StatementSummary,
+    TransferDirection,
 )
 
 
@@ -72,14 +73,19 @@ def parse_money_flow_csv(
 
         if transfer_acc:
             op_type = OperationType.TRANSFER
+            transfer_dir: TransferDirection | None = (
+                TransferDirection.INCOMING if signed_amt > 0 else TransferDirection.OUTGOING
+            )
             merchant = transfer_acc
             note = note or f"Перевод: {src_acc} -> {transfer_acc}"
             total_expense += abs_amt
         elif signed_amt > 0:
             op_type = OperationType.INCOME
+            transfer_dir = None
             total_income += abs_amt
         else:
             op_type = OperationType.EXPENSE
+            transfer_dir = None
             total_expense += abs_amt
 
         if not note and tag:
@@ -91,6 +97,7 @@ def parse_money_flow_csv(
                 amount=float(abs_amt),
                 currency=currency,
                 type=op_type,
+                transfer_direction=transfer_dir,
                 merchant=merchant,
                 suggested_category_id=_match_category(raw_cat, op_type, categories),
                 note=note or None,

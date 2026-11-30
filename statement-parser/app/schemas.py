@@ -18,6 +18,11 @@ class OperationType(str, Enum):
     TRANSFER = "TRANSFER"
 
 
+class TransferDirection(str, Enum):
+    OUTGOING = "OUTGOING"
+    INCOMING = "INCOMING"
+
+
 class CategoryInput(CamelModel):
     id: int
     name: str
@@ -30,6 +35,7 @@ class ParsedOperation(CamelModel):
     amount: float = Field(gt=0, description="Строго положительная сумма операции")
     currency: str = Field(min_length=3, max_length=3)
     type: OperationType
+    transfer_direction: TransferDirection | None = None
     merchant: str | None = None
     city: str | None = None
     mcc: str | None = None
