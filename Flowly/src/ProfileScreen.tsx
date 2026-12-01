@@ -12,10 +12,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { useAvatar } from './avatar/AvatarContext';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { useAvatar } from './avatar/AvatarContext';
 import { useMainCurrency } from './currency/CurrencyContext';
+import { useAuth } from './auth/AuthContext';
 import { useThemeColors } from './theme/useThemeColors';
 
 const ProfileScreen = () => {
@@ -23,6 +24,7 @@ const ProfileScreen = () => {
   const colors = useThemeColors();
   const { avatarSource, setAvatar, resetAvatar } = useAvatar();
   const { mainCurrency } = useMainCurrency();
+  const { user, logout } = useAuth();
 
   const handleRemoveAvatar = useCallback(async () => {
     await resetAvatar();
@@ -63,6 +65,24 @@ const ProfileScreen = () => {
     ]);
   }, [handlePickAvatar, handleRemoveAvatar]);
 
+  const performLogout = useCallback(async () => {
+    await logout();
+    router.replace('/(auth)/welcome');
+  }, [logout, router]);
+
+  const handleLogout = useCallback(() => {
+    Alert.alert('Выход из аккаунта', 'Вы действительно хотите выйти?', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Выйти',
+        style: 'destructive',
+        onPress: () => {
+          void performLogout();
+        },
+      },
+    ]);
+  }, [performLogout]);
+
   const sectionCardStyle = {
     backgroundColor: colors.cardSurface,
     borderColor: colors.border,
@@ -71,6 +91,8 @@ const ProfileScreen = () => {
   };
 
   const iconTint = colors.textSecondary;
+  const displayEmail = user?.email || 'Аккаунт не загружен';
+  const displayName = user?.email ? user.email.split('@')[0] : 'Профиль';
 
   return (
     <SafeAreaView
@@ -101,10 +123,8 @@ const ProfileScreen = () => {
               style={[styles.avatar, { backgroundColor: colors.iconSurface }]}
             />
           </TouchableOpacity>
-          <Text style={[styles.userName, { color: colors.textMain }]}>Eliasz Burnas</Text>
-          <Text style={[styles.userEmail, { color: colors.textSecondary }]}>
-            ilyaburnas@gmail.com
-          </Text>
+          <Text style={[styles.userName, { color: colors.textMain }]}>{displayName}</Text>
+          <Text style={[styles.userEmail, { color: colors.textSecondary }]}>{displayEmail}</Text>
         </View>
 
         <View style={[styles.listSection, sectionCardStyle]}>
@@ -136,53 +156,33 @@ const ProfileScreen = () => {
             <Text style={[styles.rowText, { color: colors.textMain }]}>Вход и безопасность</Text>
           </TouchableOpacity>
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>🔔</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Напоминания</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>💬</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Язык приложения</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>❓</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Помощь</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>🔔</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>
-              Включить синхронизацию
-            </Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>㊢</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Резервные копии</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>🔔</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Экспорт</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>㊢</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Импорт</Text>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/profile/statement-import')}
+          >
+            <MaterialCommunityIcons
+              name="file-import-outline"
+              size={22}
+              color={iconTint}
+              style={styles.vectorIcon}
+            />
+            <Text style={[styles.rowText, { color: colors.textMain }]}>Импорт выписки</Text>
           </TouchableOpacity>
         </View>
 
         <View style={[styles.listSection, sectionCardStyle]}>
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>👥</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Выйти</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row}>
-            <Text style={[styles.switchIcon, { color: iconTint }]}>👥</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Сменить пользователя</Text>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={handleLogout}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons
+              name="logout"
+              size={22}
+              color={colors.expense || '#EF4444'}
+              style={styles.vectorIcon}
+            />
+            <Text style={[styles.rowText, { color: colors.expense || '#EF4444' }]}>Выйти</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 // @ts-ignore
-import MapView, { Marker, PROVIDER_GOOGLE, PROVIDER_DEFAULT, Region } from 'react-native-maps';
+import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import CrossIcon from '../../../../assets/icons/menu/cross.svg';
 import {
   getCurrentLocation,
@@ -20,6 +20,7 @@ import {
   type UserLocationEvent,
 } from '../../../../src/location/locationService';
 import { useTransactionDraft } from '../../../../src/context/_TransactionDraftContext';
+import { useThemeColors } from '../../../../src/theme/useThemeColors';
 
 type LocationSearchResult = {
   title: string;
@@ -30,12 +31,6 @@ type LocationSearchResult = {
 
 const NOMINATIM_ENDPOINT = 'https://nominatim.openstreetmap.org';
 const NOMINATIM_USER_AGENT = 'FlowlyApp/1.0';
-
-const COLORS = {
-  textMain: '#212121',
-  textSecondary: '#757575',
-  purple: '#2BAF8C',
-};
 
 const defaultRegion: Region = {
   latitude: 53.9023,
@@ -107,6 +102,8 @@ const formatAddressLabel = (title: string, subtitle?: string) =>
 
 export default function TransactionLocationScreen() {
   const router = useRouter();
+  const colors = useThemeColors();
+  const accentColor = colors.income || '#2BAF8C';
   const { draft, setPlace } = useTransactionDraft();
   const [mapRegion, setMapRegion] = useState<Region>(defaultRegion);
   const [selectedLocation, setSelectedLocation] = useState<{ lat: number; lng: number } | null>(
@@ -181,7 +178,7 @@ export default function TransactionLocationScreen() {
     });
   };
 
-  const handleSave = () => {
+  const handleSave = useCallback(() => {
     if (selectedAddress && selectedLocation) {
       setPlace(
         formatAddressLabel(selectedAddress.title, selectedAddress.subtitle),
@@ -192,7 +189,7 @@ export default function TransactionLocationScreen() {
       setPlace('Выбранная точка', selectedLocation.lat, selectedLocation.lng);
     }
     router.back();
-  };
+  }, [router, selectedAddress, selectedLocation, setPlace]);
 
   const handleSearch = useCallback(
     async (query: string) => {
@@ -210,19 +207,37 @@ export default function TransactionLocationScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
       <Stack.Screen
         options={{
           title: 'Место',
+          headerRight: () => (
+            <TouchableOpacity
+              onPress={handleSave}
+              disabled={!selectedLocation}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={{ opacity: selectedLocation ? 1 : 0.4 }}
+            >
+              <Text style={[styles.headerActionText, { color: accentColor }]}>Сохранить</Text>
+            </TouchableOpacity>
+          ),
         }}
       />
 
-      <View style={styles.searchWrapper}>
-        <Text style={styles.searchIcon}>🔍</Text>
+      <View
+        style={[
+          styles.searchWrapper,
+          {
+            borderColor: colors.border,
+            backgroundColor: colors.cardSurface,
+          },
+        ]}
+      >
+        <Text style={[styles.searchIcon, { color: colors.textSecondary }]}>🔍</Text>
         <TextInput
-          style={styles.searchInput}
+          style={[styles.searchInput, { color: colors.textMain }]}
           placeholder="Выберите место или адрес"
-          placeholderTextColor={COLORS.textSecondary}
+          placeholderTextColor={colors.textSecondary}
           value={locationSearch}
           onChangeText={text => {
             setLocationSearch(text);
@@ -232,7 +247,7 @@ export default function TransactionLocationScreen() {
           returnKeyType="search"
         />
         {locationSearchLoading ? (
-          <ActivityIndicator size="small" color={COLORS.purple} style={{ marginLeft: 6 }} />
+          <ActivityIndicator size="small" color={accentColor} style={{ marginLeft: 6 }} />
         ) : null}
         {locationSearch.length > 0 ? (
           <TouchableOpacity
@@ -242,7 +257,7 @@ export default function TransactionLocationScreen() {
             }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <CrossIcon width={16} height={16} stroke={COLORS.textSecondary} />
+            <CrossIcon width={16} height={16} stroke={colors.textSecondary} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -273,18 +288,27 @@ export default function TransactionLocationScreen() {
           ) : null}
         </MapView>
         <LinearGradient
-          colors={[
-            'rgba(255,255,255,0.96)',
-            'rgba(255,255,255,0.88)',
-            'rgba(255,255,255,0.0)',
-          ]}
+          colors={
+            colors.isDark
+              ? ['rgba(18,20,23,0.92)', 'rgba(18,20,23,0.55)', 'rgba(18,20,23,0.0)']
+              : ['rgba(255,255,255,0.96)', 'rgba(255,255,255,0.88)', 'rgba(255,255,255,0.0)']
+          }
           style={styles.mapGradient}
           pointerEvents="none"
         />
       </View>
 
       {locationResults.length > 0 ? (
-        <View style={styles.suggestions}>
+        <View
+          style={[
+            styles.suggestions,
+            {
+              backgroundColor: colors.elevatedSurface,
+              borderColor: colors.border,
+              borderWidth: StyleSheet.hairlineWidth,
+            },
+          ]}
+        >
           <ScrollView
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -296,30 +320,50 @@ export default function TransactionLocationScreen() {
                 activeOpacity={0.7}
                 onPress={() => selectLocationResult(item)}
               >
-                <Text style={styles.suggestionTitle}>{item.title}</Text>
-                <Text style={styles.suggestionSubtitle}>{item.subtitle}</Text>
+                <Text style={[styles.suggestionTitle, { color: colors.textMain }]}>{item.title}</Text>
+                <Text style={[styles.suggestionSubtitle, { color: colors.textSecondary }]}>
+                  {item.subtitle}
+                </Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
         </View>
       ) : null}
 
-      <View style={styles.infoCard}>
+      <View style={[styles.infoCard, { backgroundColor: colors.cardSurface, borderTopColor: colors.border }]}>
         {selectedAddress ? (
           <View style={styles.infoRow}>
             <Text style={styles.infoPin}>📍</Text>
             <View style={{ flex: 1 }}>
-              <Text style={styles.infoTitle}>{selectedAddress.title}</Text>
+              <Text style={[styles.infoTitle, { color: colors.textMain }]}>{selectedAddress.title}</Text>
               {selectedAddress.subtitle ? (
-                <Text style={styles.infoSubtitle}>{selectedAddress.subtitle}</Text>
+                <Text style={[styles.infoSubtitle, { color: colors.textSecondary }]}>
+                  {selectedAddress.subtitle}
+                </Text>
               ) : null}
             </View>
           </View>
         ) : selectedLocation ? (
-          <Text style={styles.infoPlaceholder}>Выбрана точка на карте</Text>
+          <Text style={[styles.infoPlaceholder, { color: colors.textSecondary }]}>
+            Выбрана точка на карте
+          </Text>
         ) : (
-          <Text style={styles.infoPlaceholder}>Долгий тап по карте или выберите подсказку</Text>
+          <Text style={[styles.infoPlaceholder, { color: colors.textSecondary }]}>
+            Долгий тап по карте или выберите подсказку
+          </Text>
         )}
+
+        <TouchableOpacity
+          onPress={handleSave}
+          disabled={!selectedLocation}
+          activeOpacity={0.8}
+          style={[
+            styles.saveButton,
+            { backgroundColor: accentColor, opacity: selectedLocation ? 1 : 0.45 },
+          ]}
+        >
+          <Text style={styles.saveButtonText}>Подтвердить место</Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
@@ -328,20 +372,10 @@ export default function TransactionLocationScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 20,
-    paddingBottom: 8,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: COLORS.textMain,
+  headerActionText: {
+    fontSize: 16,
+    fontWeight: '600',
   },
   searchWrapper: {
     flexDirection: 'row',
@@ -351,19 +385,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#ECEFF1',
-    backgroundColor: '#F7F7F9',
     marginBottom: 10,
   },
   searchIcon: {
     fontSize: 16,
-    color: COLORS.textSecondary,
     marginRight: 8,
   },
   searchInput: {
     flex: 1,
     fontSize: 16,
-    color: COLORS.textMain,
   },
   mapWrapper: {
     flex: 1,
@@ -385,7 +415,6 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     maxHeight: 220,
-    backgroundColor: '#FFFFFF',
     borderRadius: 14,
     paddingVertical: 6,
     paddingHorizontal: 8,
@@ -402,17 +431,16 @@ const styles = StyleSheet.create({
   suggestionTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: COLORS.textMain,
   },
   suggestionSubtitle: {
     fontSize: 13,
-    color: COLORS.textSecondary,
     marginTop: 4,
   },
   infoCard: {
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10,
   },
   infoRow: {
     flexDirection: 'row',
@@ -425,15 +453,22 @@ const styles = StyleSheet.create({
   infoTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: COLORS.textMain,
   },
   infoSubtitle: {
     fontSize: 13,
-    color: COLORS.textSecondary,
     marginTop: 2,
   },
   infoPlaceholder: {
     fontSize: 14,
-    color: COLORS.textSecondary,
+  },
+  saveButton: {
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  saveButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

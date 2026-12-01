@@ -41,10 +41,10 @@ export const ExchangeRatesCard: React.FC<ExchangeRatesCardProps> = ({
             const hasValidCur =
                 typeof curRate === 'number' && Number.isFinite(curRate) && curRate > 0;
 
-            // Если ratesMap хранит курс относительно единой базы (например, 1 база = X единиц валюты),
-            // то 1 USD = (rate[code] / rate[USD]) единиц валюты `code`.
+            // Бэкенд НБРБ отдаёт курсы в BYN за единицу валюты (например, USD: 3.25, BYN: 1.0).
+            // Поэтому 1 USD = (rate[USD] / rate[code]) единиц валюты `code`.
             const valuePerUsd =
-                hasValidUsd && hasValidCur ? curRate / usdRate : null;
+                hasValidUsd && hasValidCur ? usdRate / curRate : null;
 
             return { code, label, symbol, valuePerUsd };
         });

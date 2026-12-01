@@ -23,6 +23,7 @@ type Props = {
   accountsById?: Record<number, any>;
   showDivider?: boolean;
   dateDisplay?: DateDisplayMode;
+  alignItems?: 'flex-start' | 'center';
 };
 
 const WEEKDAYS_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -83,6 +84,7 @@ export const OperationRow: React.FC<Props> = ({
   accountsById = {},
   showDivider = false,
   dateDisplay = 'full',
+  alignItems = 'flex-start',
 }) => {
   const colors = useThemeColors();
   const subtitle = getOperationSubtitle(item);
@@ -95,7 +97,7 @@ export const OperationRow: React.FC<Props> = ({
   return (
     <View>
       <TouchableOpacity
-        style={styles.historyRow}
+        style={[styles.historyRow, { alignItems }]}
         activeOpacity={0.7}
         onPress={() => onPress?.(item)}
       >

@@ -1,33 +1,129 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DeviceEventEmitter } from 'react-native';
 import { API_BASE_URL, API_PREFIX } from './config';
+import { getSecureItem, removeSecureItem, setSecureItem } from '../security/secureStorage';
+import type { AuthResponse } from '../types/auth';
 import type { OperationPageResponse } from '../types/operation';
 
 export { API_BASE_URL };
 
-const TOKEN_KEY = 'flowly:jwt_token';
+export const ACCESS_TOKEN_KEY = 'flowly_access_token';
+export const REFRESH_TOKEN_KEY = 'flowly_refresh_token';
+export const AUTH_SESSION_EXPIRED_EVENT = 'auth:session-expired';
 
-// Токен разработчика для локальной отладки до создания экрана логина
-const HARDCODED_DEV_TOKEN =
-  'eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJFR3dSWTNpN1FFbXBET3cySHNTN2E2azR2cUN6WU1qdU5LMkpRMzA5Ul9nIn0.eyJleHAiOjE3OTU3MjcyNzUsImlhdCI6MTc5NTcyNjk3NSwianRpIjoiMjQyOTcwN2QtZWZjZC00MzJlLWEwMDYtMmY4YzViNjAxYzA4IiwiaXNzIjoiaHR0cDovL2xvY2FsaG9zdDo4MTgwL3JlYWxtcy9mbG93bHkiLCJhdWQiOiJhY2NvdW50Iiwic3ViIjoiN2Y4Y2QxMDUtMGU1ZS00YzQ1LWIwOWYtNjAxZGUzNGI0MDk0IiwidHlwIjoiQmVhcmVyIiwiYXpwIjoiZmxvd2x5LWJhY2tlbmQiLCJzaWQiOiIyNGVlZGIyOS1iNmQ4LTRjMWEtOWYyYy02YzEyYjYzY2ExODgiLCJhY3IiOiIxIiwiYWxsb3dlZC1vcmlnaW5zIjpbImh0dHA6Ly9sb2NhbGhvc3Q6ODA4MCIsIi8qIl0sInJlYWxtX2FjY2VzcyI6eyJyb2xlcyI6WyJkZWZhdWx0LXJvbGVzLWZsb3dseSIsIm9mZmxpbmVfYWNjZXNzIiwidW1hX2F1dGhvcml6YXRpb24iLCJVU0VSIl19LCJyZXNvdXJjZV9hY2Nlc3MiOnsiYWNjb3VudCI6eyJyb2xlcyI6WyJtYW5hZ2UtYWNjb3VudCIsIm1hbmFnZS1hY2NvdW50LWxpbmtzIiwidmlldy1wcm9maWxlIl19fSwic2NvcGUiOiJwcm9maWxlIGVtYWlsIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsInVzZXJfaWQiOiIxNiIsInJvbGVzIjpbImRlZmF1bHQtcm9sZXMtZmxvd2x5Iiwib2ZmbGluZV9hY2Nlc3MiLCJ1bWFfYXV0aG9yaXphdGlvbiIsIlVTRVIiXSwibmFtZSI6ImlseWFidXJuYXMgVXNlciIsInByZWZlcnJlZF91c2VybmFtZSI6ImlseWFidXJuYXNAZ21haWwuY29tIiwiZ2l2ZW5fbmFtZSI6ImlseWFidXJuYXMiLCJmYW1pbHlfbmFtZSI6IlVzZXIiLCJlbWFpbCI6ImlseWFidXJuYXNAZ21haWwuY29tIn0.UAkFnbBxoOuCJKJaoW3EdO5ijWoCmqmWP3c4qzdkNdZqnvnS1gYo7o3G2NUU2nLMYSDHUDzCAo4smllBpo2-8mlT5G87nxVlPyFnXhYG2I_C_WCvDPKFn1hHa1HUPyKuuu37Kd4FO3Taziq_SWft9K4YcWR8XNe45uMIjfwwIwlo0oN7XPg4sw5g215hBRC-_IVD8JELbRrNp-_R5HIY7puhlXC3WBsOYI5ErkCJdT3y04Rd2Y1SDmgDCBEeyWP5i6bfpAFnzwU35AIjd5gj9cEEse3BIkm_BOZ-jNCJ2i-r5oxQ9FnZj9nhmqJfSDjMcekPahveySyUGSodEONVlA';
+const DEV_FALLBACK_TOKEN =
+  __DEV__ && process.env.EXPO_PUBLIC_ALLOW_DEV_TOKEN === 'true'
+    ? process.env.EXPO_PUBLIC_DEV_TOKEN || ''
+    : '';
+
+let refreshInFlightPromise: Promise<string | null> | null = null;
 
 export async function setAuthToken(token: string): Promise<void> {
-  await AsyncStorage.setItem(TOKEN_KEY, token);
+  if (!token) {
+    await removeSecureItem(ACCESS_TOKEN_KEY);
+    return;
+  }
+  await setSecureItem(ACCESS_TOKEN_KEY, token);
 }
 
 export async function getAuthToken(): Promise<string> {
-  const stored = await AsyncStorage.getItem(TOKEN_KEY);
-  return HARDCODED_DEV_TOKEN || stored || '';
+  const stored = await getSecureItem(ACCESS_TOKEN_KEY);
+  return stored || DEV_FALLBACK_TOKEN || '';
+}
+
+export async function setRefreshToken(token: string | null | undefined): Promise<void> {
+  if (!token) {
+    await removeSecureItem(REFRESH_TOKEN_KEY);
+    return;
+  }
+  await setSecureItem(REFRESH_TOKEN_KEY, token);
+}
+
+export async function getRefreshToken(): Promise<string> {
+  const stored = await getSecureItem(REFRESH_TOKEN_KEY);
+  return stored || '';
+}
+
+export async function clearSessionTokens(notifyExpired = false): Promise<void> {
+  await Promise.all([
+    removeSecureItem(ACCESS_TOKEN_KEY),
+    removeSecureItem(REFRESH_TOKEN_KEY),
+  ]);
+  if (notifyExpired) {
+    DeviceEventEmitter.emit(AUTH_SESSION_EXPIRED_EVENT);
+  }
 }
 
 export async function removeAuthToken(): Promise<void> {
-  await AsyncStorage.removeItem(TOKEN_KEY);
+  await clearSessionTokens(false);
 }
 
-export async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function performTokenRefresh(): Promise<string | null> {
+  const currentRefresh = await getRefreshToken();
+  if (!currentRefresh) {
+    await clearSessionTokens(true);
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${API_PREFIX}/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken: currentRefresh }),
+    });
+
+    if (!response.ok) {
+      await clearSessionTokens(true);
+      return null;
+    }
+
+    const data = (await response.json()) as Partial<AuthResponse>;
+    if (!data?.token) {
+      await clearSessionTokens(true);
+      return null;
+    }
+
+    await setAuthToken(data.token);
+    if (data.refreshToken) {
+      await setRefreshToken(data.refreshToken);
+    }
+    return data.token;
+  } catch {
+    await clearSessionTokens(true);
+    return null;
+  }
+}
+
+async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (!refreshInFlightPromise) {
+    refreshInFlightPromise = performTokenRefresh().finally(() => {
+      refreshInFlightPromise = null;
+    });
+  }
+  return refreshInFlightPromise;
+}
+
+function isAuthEndpoint(path: string): boolean {
+  return (
+    path.endsWith('/auth/login') ||
+    path.endsWith('/auth/register') ||
+    path.endsWith('/auth/refresh') ||
+    path.endsWith('/auth/logout')
+  );
+}
+
+export async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {},
+  isRetry = false,
+): Promise<T> {
   const token = await getAuthToken();
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  const path = cleanEndpoint.startsWith(API_PREFIX) ? cleanEndpoint : `${API_PREFIX}${cleanEndpoint}`;
+  const path = cleanEndpoint.startsWith(API_PREFIX)
+    ? cleanEndpoint
+    : `${API_PREFIX}${cleanEndpoint}`;
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -40,10 +136,24 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
     headers,
   });
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      await AsyncStorage.removeItem(TOKEN_KEY);
+  if (response.status === 401 && !isRetry && !isAuthEndpoint(path)) {
+    const nextToken = await refreshAccessTokenSingleFlight();
+    if (nextToken) {
+      return apiRequest<T>(
+        endpoint,
+        {
+          ...options,
+          headers: {
+            ...(options.headers || {}),
+            Authorization: `Bearer ${nextToken}`,
+          },
+        },
+        true,
+      );
     }
+  }
+
+  if (!response.ok) {
     const errorText = await response.text().catch(() => '');
     throw new Error(`API Error [${response.status}]: ${errorText}`);
   }
@@ -57,9 +167,6 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
 
 export { OperationPageResponse };
 
-/**
- * Вспомогательная группировка операций по дням до выноса в utils
- */
 export function groupOperationsIntoSections(items: any[]): { id: string; items: any[] }[] {
   if (!Array.isArray(items) || items.length === 0) return [];
 
@@ -67,7 +174,13 @@ export function groupOperationsIntoSections(items: any[]): { id: string; items: 
 
   items.forEach(op => {
     const rawDate: string | undefined = op?.dateTime || op?.date_time || op?.date;
-    const dateKey = rawDate ? rawDate.split('T')[0] : 'unknown';
+    const parsedDate = rawDate ? new Date(rawDate) : null;
+    const dateKey =
+      parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, '0')}-${String(parsedDate.getDate()).padStart(2, '0')}`
+        : rawDate
+          ? rawDate.split('T')[0]
+          : 'unknown';
     if (!groups[dateKey]) {
       groups[dateKey] = [];
     }
@@ -82,32 +195,88 @@ export function groupOperationsIntoSections(items: any[]): { id: string; items: 
     }));
 }
 
-export async function uploadImageFile(fileUri: string): Promise<{ url: string }> {
+export async function uploadImageFile(
+  fileUri: string,
+  isRetry = false,
+): Promise<{ url: string }> {
   const token = await getAuthToken();
-  const formData = new FormData();
-
   const filename = fileUri.split('/').pop() || 'photo.jpg';
   const match = /\.(\w+)$/.exec(filename);
-  const type = match ? `image/${match[1]}` : 'image/jpeg';
+  const ext = match ? match[1].toLowerCase() : 'jpg';
+  const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
 
-  formData.append('file', {
-    uri: fileUri,
-    name: filename,
-    type,
-  } as any);
+  const fileRes = await fetch(fileUri);
+  if (!fileRes.ok) {
+    throw new Error(`Не удалось прочитать файл [${fileRes.status}]`);
+  }
+  const blob = await fileRes.blob();
+
+  const formData = new FormData();
+  formData.append('file', blob, filename);
 
   const cleanEndpoint = `${API_PREFIX}/files/upload`;
   const response = await fetch(`${API_BASE_URL}${cleanEndpoint}`, {
     method: 'POST',
     headers: {
+      Accept: 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: formData,
   });
 
+  if (response.status === 401 && !isRetry) {
+    const nextToken = await refreshAccessTokenSingleFlight();
+    if (nextToken) {
+      return uploadImageFile(fileUri, true);
+    }
+  }
+
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
     throw new Error(`Ошибка загрузки фото [${response.status}]: ${errorText}`);
+  }
+
+  return response.json();
+}
+
+export async function apiMultipartRequest<T>(
+  endpoint: string,
+  buildFormData: () => FormData,
+  isRetry = false,
+): Promise<T> {
+  const token = await getAuthToken();
+
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const path = cleanEndpoint.startsWith(API_PREFIX)
+    ? cleanEndpoint
+    : `${API_PREFIX}${cleanEndpoint}`;
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: buildFormData(),
+  });
+
+  if (response.status === 401 && !isRetry && !isAuthEndpoint(path)) {
+    const nextToken = await refreshAccessTokenSingleFlight();
+    if (nextToken) {
+      return apiMultipartRequest<T>(endpoint, buildFormData, true);
+    }
+  }
+
+  if (!response.ok) {
+    const rawText = await response.text().catch(() => '');
+    let message = rawText;
+    try {
+      const parsed = JSON.parse(rawText);
+      message = parsed?.message || parsed?.detail || parsed?.error || rawText;
+    } catch {
+      // plain text error
+    }
+    throw new Error(message || `API Error [${response.status}]`);
   }
 
   return response.json();

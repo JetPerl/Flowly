@@ -38,7 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -65,7 +67,7 @@ public class StatementServiceImpl implements StatementService {
 
     @Override
     @Transactional(readOnly = true)
-    public StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file) {
+    public StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file, String timeZone) {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Файл выписки не передан или пуст");
         }
@@ -91,6 +93,7 @@ public class StatementServiceImpl implements StatementService {
                 .filter(acc -> !acc.getId().equals(targetAccount.getId()))
                 .toList();
 
+        ZoneId zoneId = resolveZoneId(timeZone);
         List<StatementPreviewItemResponse> previewItems = new ArrayList<>(rawOps.size());
         int duplicateCount = 0;
         int transferCount = 0;
@@ -98,8 +101,8 @@ public class StatementServiceImpl implements StatementService {
         for (int i = 0; i < rawOps.size(); i++) {
             ParserParsedOperation op = rawOps.get(i);
             OffsetDateTime opDateTime = op.dateTime() != null
-                    ? op.dateTime().atOffset(ZoneOffset.UTC)
-                    : OffsetDateTime.now(ZoneOffset.UTC);
+                    ? op.dateTime().atZone(zoneId).toOffsetDateTime()
+                    : OffsetDateTime.now(zoneId);
 
             OperationType opType = op.type() != null ? op.type() : OperationType.EXPENSE;
             TransferDirection transferDirection = resolveTransferDirection(opType, op.transferDirection());
@@ -274,6 +277,17 @@ public class StatementServiceImpl implements StatementService {
             return null;
         }
         return rawDirection != null ? rawDirection : TransferDirection.OUTGOING;
+    }
+
+    private ZoneId resolveZoneId(String rawTimeZone) {
+        if (rawTimeZone == null || rawTimeZone.isBlank()) {
+            return ZoneOffset.UTC;
+        }
+        try {
+            return ZoneId.of(rawTimeZone.trim());
+        } catch (DateTimeException ex) {
+            return ZoneOffset.UTC;
+        }
     }
 
     private Account resolveOwnedAccount(Integer accountId, List<Account> userAccounts) {

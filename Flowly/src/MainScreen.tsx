@@ -77,6 +77,7 @@ const MainScreen = () => {
 
   const [historySectionsState, setHistorySectionsState] = useState<HistorySection[]>([]);
   const [rawHistorySections, setRawHistorySections] = useState<any[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [activeAccountId, setActiveAccountId] = useState<number | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -170,16 +171,17 @@ const MainScreen = () => {
 
   const loadHistory = useCallback(async () => {
     try {
+      setHistoryError(null);
       const data = await apiRequest<OperationPageResponse>('/operations?limit=100');
       const items = Array.isArray(data?.items) ? data.items : [];
       const sections = groupRawOperationsIntoSections(items);
 
       setRawHistorySections(sections);
-      setHistorySectionsState(mapSectionsFromApi(sections, activeAccountId));
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Ошибка загрузки операций', e);
+      setHistoryError(e?.message || 'Не удалось загрузить операции');
     }
-  }, [activeAccountId, mapSectionsFromApi]);
+  }, []);
 
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
@@ -774,11 +776,11 @@ const MainScreen = () => {
           </Animated.ScrollView>
 
           <TouchableOpacity
-            activeOpacity={0.85}
-            style={[styles.fab, { backgroundColor: palette.primary }]}
-            onPress={() => router.push('/transactions/new')}
-          >
-            <Text style={styles.fabPlus}>＋</Text>
+              activeOpacity={0.85}
+              style={[styles.fab, { backgroundColor: palette.primary }]}
+              onPress={() => router.push('/transactions/new')}
+            >
+              <Text style={styles.fabPlus}>＋</Text>
           </TouchableOpacity>
         </View>
       </View>

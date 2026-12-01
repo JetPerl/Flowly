@@ -65,6 +65,17 @@ export default function ProfileTabLayout() {
           title: 'Безопасность',
         }}
       />
+      <Stack.Screen
+        name="statement-import"
+        options={{
+          title: 'Импорт выписки',
+          headerLeft: () => (
+            <Pressable style={{ paddingHorizontal: 3 }} hitSlop={8} onPress={() => router.back()}>
+              <Ionicons name="chevron-back-outline" size={28} color={colors.textMain} />
+            </Pressable>
+          ),
+        }}
+      />
     </Stack>
   );
 }

@@ -131,7 +131,7 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
     }).current;
 
     const onViewableItemsChanged = useRef(
-        ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
+        ({ viewableItems }: { viewableItems: Array<{ index?: number | null }> }) => {
             const first = viewableItems[0];
             if (first?.index === null || first?.index === undefined) return;
             const nextIdx = first.index;
