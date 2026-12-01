@@ -42,7 +42,9 @@ public interface StatementController {
             @Parameter(description = "ID счета, для которого загружается выписка", example = "1")
             @RequestParam("accountId") @Min(value = 1, message = "ID счета должен быть не менее 1") Integer accountId,
             @Parameter(description = "Файл выписки (PDF, CSV, PNG, JPG)")
-            @RequestParam("file") MultipartFile file
+            @RequestParam("file") MultipartFile file,
+            @Parameter(description = "Часовой пояс клиента (например, Europe/Minsk или +03:00)", example = "Europe/Minsk")
+            @RequestParam(value = "timeZone", required = false) String timeZone
     );
 
     @Operation(

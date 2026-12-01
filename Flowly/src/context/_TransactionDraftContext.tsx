@@ -12,7 +12,6 @@ import {
   formatAmountLabel,
   formatDateTimeRu,
   getCurrencySymbol,
-  sanitizeNumericInput,
   type TransactionType,
 } from '../utils/_utils';
 
@@ -119,7 +118,7 @@ export const TransactionDraftProvider = ({ children }: { children: React.ReactNo
   const setAmount = useCallback((amount: string) => {
     setDraft(prev => ({
       ...prev,
-      amount: sanitizeNumericInput(amount),
+      amount,
     }));
   }, []);
 

@@ -40,7 +40,9 @@
     },
     "plugins": [
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-video",
+      "expo-secure-store"
     ]
   }
 }

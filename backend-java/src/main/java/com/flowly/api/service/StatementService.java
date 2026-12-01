@@ -7,7 +7,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 public interface StatementService {
 
-    StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file);
+    default StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file) {
+        return previewStatement(accountId, file, null);
+    }
+
+    StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file, String timeZone);
 
     StatementConfirmResponse confirmImport(StatementConfirmRequest request);
 }

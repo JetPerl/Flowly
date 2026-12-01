@@ -41,6 +41,8 @@ import { useThemeColors } from '../../../../src/theme/useThemeColors';
 const DEFAULT_PRIMARY_COLOR = '#2BAF8C';
 const OPERATION_TYPES: ('expense' | 'income' | 'transfer')[] = ['expense', 'income', 'transfer'];
 const OPERATION_LABELS = ['Расход', 'Доход', 'Перевод'];
+const AMOUNT_MAX_LENGTH = 12;
+const MAX_DECIMALS = 2;
 const NativeSegmentedControl = SegmentedControl as any;
 
 export default function NewTransactionScreen() {
@@ -87,6 +89,26 @@ export default function NewTransactionScreen() {
   const actionPillDisabledText = colors.isDark ? '#475569' : '#C3C5CD';
   const deleteColor = colors.isDark ? '#F87171' : '#E53935';
 
+  const handleAmountChange = useCallback(
+    (text: string) => {
+      const sliced = text.slice(0, AMOUNT_MAX_LENGTH);
+      const sepMatch = sliced.match(/[.,]/);
+      if (!sepMatch || sepMatch.index === undefined) {
+        setAmount(sliced);
+        return;
+      }
+
+      const sepIndex = sepMatch.index;
+      const head = sliced.slice(0, sepIndex + 1);
+      const tail = sliced
+        .slice(sepIndex + 1)
+        .replace(/[.,]/g, '')
+        .slice(0, MAX_DECIMALS);
+
+      setAmount(`${head}${tail}`);
+    },
+    [setAmount],
+  );
   const toggleDatePicker = useCallback(() => {
     setDatePickerVisible(prev => !prev);
   }, []);
@@ -1018,7 +1040,8 @@ export default function NewTransactionScreen() {
               placeholder="0"
               placeholderTextColor={mutedTextColor}
               value={draft.amount}
-              onChangeText={setAmount}
+              onChangeText={handleAmountChange}
+              maxLength={AMOUNT_MAX_LENGTH}
               returnKeyType="done"
               selectionColor={primaryColor}
             />

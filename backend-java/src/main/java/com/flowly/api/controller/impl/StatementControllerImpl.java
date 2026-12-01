@@ -23,8 +23,12 @@ public class StatementControllerImpl implements StatementController {
     StatementService statementService;
 
     @Override
-    public ResponseEntity<StatementPreviewResponse> previewStatement(Integer accountId, MultipartFile file) {
-        return ResponseEntity.ok(statementService.previewStatement(accountId, file));
+    public ResponseEntity<StatementPreviewResponse> previewStatement(
+            Integer accountId,
+            MultipartFile file,
+            String timeZone
+    ) {
+        return ResponseEntity.ok(statementService.previewStatement(accountId, file, timeZone));
     }
 
     @Override

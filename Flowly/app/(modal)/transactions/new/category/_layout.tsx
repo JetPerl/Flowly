@@ -27,7 +27,6 @@ export default function CategoryLayout() {
           headerIconColor: colors.textSecondary,
           hintTextColor: colors.textSecondary,
         },
-
         headerLeft: () => (
           <Pressable
             onPress={() => router.back()}
@@ -40,11 +39,7 @@ export default function CategoryLayout() {
               marginLeft: 2,
             }}
           >
-            <Ionicons
-              name="close-outline"
-              size={33}
-              color={colors.textMain}
-            />
+            <Ionicons name="close-outline" size={33} color={colors.textMain} />
           </Pressable>
         ),
         headerRight: () => (
@@ -63,31 +58,9 @@ export default function CategoryLayout() {
                 height: 32,
                 alignItems: 'center',
                 justifyContent: 'center',
-                marginRight: 20,
               }}
             >
-              <Ionicons
-                name="add-outline"
-                size={32}
-                color={colors.textMain}
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push('/transactions/new/account')}
-              hitSlop={8}
-              style={{
-                width: 22,
-                height: 32,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Ionicons
-                name="pencil-outline"
-                size={22}
-                color={colors.textMain}
-              />
+              <Ionicons name="add-outline" size={32} color={colors.textMain} />
             </Pressable>
           </View>
         ),

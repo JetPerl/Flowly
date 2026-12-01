@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
+  DeviceEventEmitter,
+  FlatList,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  type ListRenderItemInfo,
 } from 'react-native';
-import Animated, { FadeInDown, FadeOutUp, Layout } from 'react-native-reanimated';
 import CategoryIcon from '../../../../../src/components/CategoryIcon';
 import { useTransactionDraft } from '../../../../../src/context/_TransactionDraftContext';
 import { apiRequest } from '../../../../../src/api/client';
@@ -26,6 +28,8 @@ type Account = {
 };
 
 const DEFAULT_ACCENT = '#2BAF8C';
+
+let cachedAccounts: Account[] | null = null;
 
 const formatBalance = (value: number | string | null | undefined, currency?: string) => {
   const num = typeof value === 'number' ? value : Number(value);
@@ -47,9 +51,19 @@ export default function TransactionAccountScreen() {
   const params = useLocalSearchParams();
   const colors = useThemeColors();
   const isTarget = params?.target === '1';
+  const pickEvent = typeof params.pickEvent === 'string' ? params.pickEvent : undefined;
+  const paramSelectedId =
+    typeof params.selectedId === 'string' && params.selectedId
+      ? Number(params.selectedId)
+      : null;
+  const excludeAccountId =
+    typeof params.excludeId === 'string' && params.excludeId
+      ? Number(params.excludeId)
+      : null;
+
   const { draft, setAccount, setTargetAccount } = useTransactionDraft();
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [accounts, setAccounts] = useState<Account[]>(() => cachedAccounts ?? []);
+  const [loading, setLoading] = useState(!cachedAccounts);
 
   const accentColor = colors.income || DEFAULT_ACCENT;
   const selectedRowBg = colors.isDark
@@ -57,20 +71,133 @@ export default function TransactionAccountScreen() {
     : '#F2F4F6';
 
   useEffect(() => {
+    let active = true;
     const load = async () => {
       try {
         const data = await apiRequest<Account[]>('/accounts');
-        if (Array.isArray(data)) {
+        if (active && Array.isArray(data)) {
+          cachedAccounts = data;
           setAccounts(data);
         }
       } catch (e) {
         console.warn('Load accounts error', e);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
-    load();
+    void load();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const visibleAccounts = useMemo(
+    () =>
+      excludeAccountId !== null
+        ? accounts.filter(acc => acc.id !== excludeAccountId)
+        : accounts,
+    [accounts, excludeAccountId],
+  );
+
+  const handleSelectAccount = useCallback(
+    (acc: Account) => {
+      const label = acc.name || acc.full_name || acc.short_name || 'Счёт';
+      const next = {
+        id: acc.id,
+        name: label,
+        currency: acc.currency,
+        icon: acc.icon || undefined,
+        color: acc.color || undefined,
+        balance:
+          typeof acc.balance === 'number'
+            ? acc.balance
+            : Number(acc.balance) || null,
+      };
+      if (pickEvent) {
+        router.back();
+        requestAnimationFrame(() => {
+          DeviceEventEmitter.emit(pickEvent, next);
+        });
+        return;
+      }
+      if (isTarget) {
+        setTargetAccount(next);
+      } else {
+        setAccount(next);
+      }
+      router.back();
+    },
+    [isTarget, pickEvent, router, setAccount, setTargetAccount],
+  );
+
+  const keyExtractor = useCallback((item: Account) => String(item.id), []);
+
+  const renderItem = useCallback(
+    ({ item: acc }: ListRenderItemInfo<Account>) => {
+      const label = acc.name || acc.full_name || acc.short_name || 'Счёт';
+      const isSelected = pickEvent
+        ? paramSelectedId === acc.id
+        : isTarget
+          ? draft.targetAccount?.id === acc.id
+          : draft.account?.id === acc.id;
+      const balance = formatBalance(acc.balance, acc.currency);
+      const balanceColor =
+        typeof balance.value === 'number' && balance.value < 0
+          ? colors.expense || colors.textMain
+          : accentColor;
+
+      return (
+        <TouchableOpacity
+          style={[
+            styles.row,
+            {
+              backgroundColor: isSelected ? selectedRowBg : colors.baseSurface,
+              borderBottomColor: colors.divider,
+            },
+            isSelected && styles.rowSelected,
+          ]}
+          activeOpacity={0.7}
+          onPress={() => handleSelectAccount(acc)}
+        >
+          <CategoryIcon
+            name={acc.icon || 'wallet'}
+            color={acc.color || colors.iconPrimary}
+            backgroundColor="transparent"
+            size={28}
+          />
+          <View style={styles.rowTextWrap}>
+            <Text style={[styles.rowTitle, { color: colors.textMain }]}>{label}</Text>
+            {acc.currency ? (
+              <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]}>
+                {acc.currency}
+              </Text>
+            ) : null}
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={[styles.rowBalance, { color: balanceColor }]}>
+              {balance.label}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      );
+    },
+    [
+      accentColor,
+      colors.baseSurface,
+      colors.divider,
+      colors.expense,
+      colors.iconPrimary,
+      colors.textMain,
+      colors.textSecondary,
+      draft.account?.id,
+      draft.targetAccount?.id,
+      handleSelectAccount,
+      isTarget,
+      paramSelectedId,
+      pickEvent,
+      selectedRowBg,
+    ],
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
@@ -88,87 +215,14 @@ export default function TransactionAccountScreen() {
           <ActivityIndicator size="large" color={accentColor} />
         </View>
       ) : (
-        <Animated.ScrollView
+        <FlatList
+          data={visibleAccounts}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
           contentContainerStyle={styles.list}
           contentInsetAdjustmentBehavior="automatic"
-        >
-          {accounts.map(acc => {
-            const label = acc.name || acc.full_name || acc.short_name || 'Счёт';
-            const isSelected = isTarget
-              ? draft.targetAccount?.id === acc.id
-              : draft.account?.id === acc.id;
-            return (
-              <Animated.View
-                key={acc.id}
-                layout={Layout.springify().damping(14).stiffness(160)}
-                entering={FadeInDown.duration(160)}
-                exiting={FadeOutUp.duration(140)}
-              >
-                <TouchableOpacity
-                  style={[
-                    styles.row,
-                    {
-                      backgroundColor: isSelected ? selectedRowBg : colors.baseSurface,
-                      borderBottomColor: colors.divider,
-                    },
-                    isSelected && styles.rowSelected,
-                  ]}
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    const next = {
-                      id: acc.id,
-                      name: label,
-                      currency: acc.currency,
-                      icon: acc.icon || undefined,
-                      color: acc.color || undefined,
-                      balance:
-                        typeof acc.balance === 'number'
-                          ? acc.balance
-                          : Number(acc.balance) || null,
-                    };
-                    if (isTarget) {
-                      setTargetAccount(next);
-                    } else {
-                      setAccount(next);
-                    }
-                    router.back();
-                  }}
-                >
-                  <CategoryIcon
-                    name={acc.icon || 'wallet'}
-                    color={acc.color || colors.iconPrimary}
-                    backgroundColor="transparent"
-                    size={28}
-                  />
-                  <View style={styles.rowTextWrap}>
-                    <Text style={[styles.rowTitle, { color: colors.textMain }]}>
-                      {label}
-                    </Text>
-                    {acc.currency ? (
-                      <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]}>
-                        {acc.currency}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={styles.rowRight}>
-                    {(() => {
-                      const balance = formatBalance(acc.balance, acc.currency);
-                      const balanceColor =
-                        typeof balance.value === 'number' && balance.value < 0
-                          ? colors.expense || colors.textMain
-                          : accentColor;
-                      return (
-                        <Text style={[styles.rowBalance, { color: balanceColor }]}>
-                          {balance.label}
-                        </Text>
-                      );
-                    })()}
-                  </View>
-                </TouchableOpacity>
-              </Animated.View>
-            );
-          })}
-        </Animated.ScrollView>
+          showsVerticalScrollIndicator={false}
+        />
       )}
     </View>
   );
@@ -185,7 +239,6 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingBottom: 24,
-    gap: 0,
   },
   row: {
     flexDirection: 'row',

@@ -1,6 +1,6 @@
 import React from 'react';
 import { router, Stack } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeColors } from '../../../../../src/theme/useThemeColors';
 
@@ -26,7 +26,6 @@ export default function TagsLayout() {
           headerIconColor: colors.textSecondary,
           hintTextColor: colors.textSecondary,
         },
-
         headerLeft: () => (
           <Pressable
             onPress={() => router.back()}
@@ -39,56 +38,8 @@ export default function TagsLayout() {
               marginLeft: 2,
             }}
           >
-            <Ionicons
-              name="close-outline"
-              size={33}
-              color={colors.textMain}
-            />
+            <Ionicons name="close-outline" size={33} color={colors.textMain} />
           </Pressable>
-        ),
-        headerRight: () => (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              marginRight: 6,
-            }}
-          >
-            <Pressable
-              onPress={() => router.push('/transactions/new/category-new')}
-              hitSlop={8}
-              style={{
-                width: 42,
-                height: 32,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginRight: 20,
-              }}
-            >
-              <Ionicons
-                name="add-outline"
-                size={32}
-                color={colors.textMain}
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push('/transactions/new/account')}
-              hitSlop={8}
-              style={{
-                width: 22,
-                height: 32,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Ionicons
-                name="pencil-outline"
-                size={22}
-                color={colors.textMain}
-              />
-            </Pressable>
-          </View>
         ),
       }}
     />
