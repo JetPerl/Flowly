@@ -16,11 +16,20 @@ public record StatementPreviewItemResponse(
         @Schema(description = "Дата и время операции", example = "2026-11-26T14:30:00Z")
         OffsetDateTime dateTime,
 
+        @Schema(description = "Признак наличия точного времени в выписке (false — только дата)", example = "true")
+        boolean hasTime,
+
         @Schema(description = "Сумма операции", example = "42.50")
         BigDecimal amount,
 
         @Schema(description = "ISO-код валюты", example = "BYN")
         String currency,
+
+        @Schema(description = "Исходная сумма операции (если отличается от валюты счёта)", example = "10.00", nullable = true)
+        BigDecimal originalAmount,
+
+        @Schema(description = "Исходная валюта операции", example = "EUR", nullable = true)
+        String originalCurrency,
 
         @Schema(description = "Тип операции", example = "EXPENSE")
         OperationType type,

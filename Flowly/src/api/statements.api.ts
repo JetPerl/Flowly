@@ -27,7 +27,7 @@ export async function previewStatement(
 ): Promise<StatementPreviewResponse> {
   const fileRes = await fetch(file.uri);
   if (!fileRes.ok) {
-    throw new Error(`Не удалось прочитать файл выписки [${fileRes.status}]`);
+    throw new Error('Не удалось прочитать выбранный файл выписки. Попробуйте выбрать его снова.');
   }
   const blob = await fileRes.blob();
   const filename = file.name || file.uri.split('/').pop() || 'statement.pdf';

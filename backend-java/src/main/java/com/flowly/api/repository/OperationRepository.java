@@ -37,7 +37,24 @@ public interface OperationRepository extends JpaRepository<Operation, Integer> {
             OffsetDateTime to
     );
 
+    @Query("""
+            SELECT o.merchant, o.type, o.category.id
+            FROM Operation o
+            WHERE o.account.id IN :accountIds
+              AND o.merchant IS NOT NULL
+              AND o.category IS NOT NULL
+              AND o.transferId IS NULL
+            ORDER BY o.date DESC, o.id DESC
+            """)
+    List<Object[]> findMerchantCategoryHistory(
+            @Param("accountIds") List<Integer> accountIds,
+            Pageable pageable
+    );
+
     @Modifying
     @Query("UPDATE Operation o SET o.category = :fallbackCategory WHERE o.category.id = :categoryId")
     void reassignCategory(@Param("categoryId") Integer categoryId, @Param("fallbackCategory") Category fallbackCategory);
+
+    @Query(value = "SELECT nextval('transfer_id_seq')", nativeQuery = true)
+    Long nextTransferId();
 }

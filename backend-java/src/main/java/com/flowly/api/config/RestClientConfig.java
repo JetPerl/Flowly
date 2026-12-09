@@ -4,9 +4,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 
 @Configuration
@@ -31,10 +33,13 @@ public class RestClientConfig {
     public RestClient statementParserRestClient(
             @Value("${app.statement-parser.base-url:http://localhost:8001}") String baseUrl,
             @Value("${app.statement-parser.connect-timeout:5s}") Duration connectTimeout,
-            @Value("${app.statement-parser.read-timeout:180s}") Duration readTimeout
+            @Value("${app.statement-parser.read-timeout:120s}") Duration readTimeout
     ) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(connectTimeout);
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(connectTimeout)
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(readTimeout);
 
         return RestClient.builder()

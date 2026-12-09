@@ -4,8 +4,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.normalization.normalizer import validate_and_build_response
 from app.schemas import CategoryInput, OperationType
-from app.services.validator import validate_and_build_response
 
 client = TestClient(app)
 
@@ -37,7 +37,8 @@ def test_validator_normalizes_negative_amount_skips_zero_and_verifies_balance() 
     assert res.operations[2].suggested_category_id is None
     assert res.summary.is_balance_verified is True
     assert res.summary.discrepancy == 0.0
-    assert any("amount == 0" in w for w in res.warnings)
+    # Technical zero-row filtering must not leak technical jargon ("amount == 0") into user warnings
+    assert not any("amount == 0" in w for w in res.warnings)
 
 
 def test_health_and_csv_parse_endpoint() -> None:

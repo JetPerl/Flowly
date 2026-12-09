@@ -1,8 +1,8 @@
 import pymupdf
 
+from app.banks.moneyflow_csv import parse_money_flow_csv
+from app.ingestion.document_extractor import extract_document
 from app.schemas import OperationType, TransferDirection
-from app.services.csv_parser import parse_money_flow_csv
-from app.services.extractor import extract_document
 
 
 def test_csv_parser_counts_incoming_transfer_in_total_income():
@@ -24,13 +24,20 @@ def test_csv_parser_counts_incoming_transfer_in_total_income():
 
 
 def test_mixed_pdf_renders_all_pages_for_vision():
+    import io
+
+    from PIL import Image
+
     doc = pymupdf.open()
     p1 = doc.new_page()
     p1.insert_text(
         (50, 72),
         "Digital bank statement page with enough text to stay above the OCR threshold 1234567890",
     )
-    doc.new_page()  # Пустая/скан-страница без текстового слоя (< 50 символов)
+    p2 = doc.new_page()  # Скан-страница с растровым изображением без текстового слоя
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 100), color="white").save(buf, format="PNG")
+    p2.insert_image(pymupdf.Rect(20, 20, 220, 120), stream=buf.getvalue())
     pdf_bytes = doc.tobytes()
     doc.close()
 

@@ -10,7 +10,6 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
     "openai>=3.60.0",
-    "pandas>=3.1.1",
     "pdfplumber>=0.11.11",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.3",
@@ -20,18 +19,12 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
 ]
 
-[project.scripts]
-statement-parser = "statement_parser:main"
-
-[build-system]
-requires = ["uv_build>=0.13.10,<0.14.0"]
-build-backend = "uv_build"
-
 [dependency-groups]
 dev = [
     "fpdf2>=2.9.0",
     "httpx>=0.29.0",
     "matplotlib>=3.11.2",
+    "pandas>=3.1.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

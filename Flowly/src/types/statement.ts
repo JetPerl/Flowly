@@ -16,8 +16,11 @@ export interface ParserStatementSummary {
 export interface StatementPreviewItemResponse {
   index: number;
   dateTime: string;
+  hasTime?: boolean;
   amount: number;
   currency: string;
+  originalAmount?: number | null;
+  originalCurrency?: string | null;
   type: StatementOperationType;
   transferDirection?: TransferDirection | null;
   merchant?: string | null;

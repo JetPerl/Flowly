@@ -113,6 +113,38 @@ function isAuthEndpoint(path: string): boolean {
   );
 }
 
+const MULTIPART_TIMEOUT_MS = 130_000;
+
+function extractFriendlyErrorMessage(status: number, rawText: string, fallback: string): string {
+  let candidate = '';
+  try {
+    const parsed = JSON.parse(rawText);
+    candidate = String(parsed?.message || parsed?.detail || '').trim();
+  } catch {
+    candidate = '';
+  }
+
+  if (candidate && candidate.length <= 240) {
+    const low = candidate.toLowerCase();
+    const leaksInternal =
+      low.includes('internalservererror') ||
+      low.includes('ratelimiterror') ||
+      low.includes('traceback') ||
+      low.includes('exception') ||
+      low.includes('<!doctype') ||
+      low.includes('<html') ||
+      /\b(502|503|504|500|429)\b/.test(low);
+    if (!leaksInternal) {
+      return candidate;
+    }
+  }
+
+  if (status >= 500 || status === 429) {
+    return 'Сервис временно перегружен. Попробуйте ещё раз чуть позже.';
+  }
+  return fallback;
+}
+
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {},
@@ -155,7 +187,13 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
-    throw new Error(`API Error [${response.status}]: ${errorText}`);
+    throw new Error(
+      extractFriendlyErrorMessage(
+        response.status,
+        errorText,
+        'Не удалось выполнить запрос. Попробуйте ещё раз.',
+      ),
+    );
   }
 
   if (response.status === 204) {
@@ -243,6 +281,7 @@ export async function apiMultipartRequest<T>(
   endpoint: string,
   buildFormData: () => FormData,
   isRetry = false,
+  timeoutMs = MULTIPART_TIMEOUT_MS,
 ): Promise<T> {
   const token = await getAuthToken();
 
@@ -251,32 +290,47 @@ export async function apiMultipartRequest<T>(
     ? cleanEndpoint
     : `${API_PREFIX}${cleanEndpoint}`;
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: buildFormData(),
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: buildFormData(),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Обработка выписки заняла слишком много времени. Попробуйте ещё раз чуть позже.');
+    }
+    throw new Error('Не удалось загрузить файл. Проверьте подключение к интернету и попробуйте снова.');
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+  }
 
   if (response.status === 401 && !isRetry && !isAuthEndpoint(path)) {
     const nextToken = await refreshAccessTokenSingleFlight();
     if (nextToken) {
-      return apiMultipartRequest<T>(endpoint, buildFormData, true);
+      return apiMultipartRequest<T>(endpoint, buildFormData, true, timeoutMs);
     }
   }
 
   if (!response.ok) {
     const rawText = await response.text().catch(() => '');
-    let message = rawText;
-    try {
-      const parsed = JSON.parse(rawText);
-      message = parsed?.message || parsed?.detail || parsed?.error || rawText;
-    } catch {
-      // plain text error
-    }
-    throw new Error(message || `API Error [${response.status}]`);
+    throw new Error(
+      extractFriendlyErrorMessage(
+        response.status,
+        rawText,
+        'Не удалось обработать выписку. Попробуйте ещё раз чуть позже.',
+      ),
+    );
   }
 
   return response.json();

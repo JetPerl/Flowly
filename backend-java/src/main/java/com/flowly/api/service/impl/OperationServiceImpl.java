@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -53,6 +54,9 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class OperationServiceImpl implements OperationService {
+
+    private static final AtomicInteger TRANSFER_ID_FALLBACK =
+            new AtomicInteger((int) (System.currentTimeMillis() % 900_000_000L) + 100_000);
 
     OperationRepository operationRepository;
     AccountRepository accountRepository;
@@ -114,6 +118,114 @@ public class OperationServiceImpl implements OperationService {
             return createTransfer(request, userId, operationDate, isPinned, operationTags);
         }
         return createSingleOperation(request, userId, operationDate, isPinned, operationTags);
+    }
+
+    @Override
+    @Transactional
+    public List<OperationResponse> createOperationsBatch(List<OperationCreateRequest> requests) {
+        if (requests == null || requests.isEmpty()) {
+            return List.of();
+        }
+
+        Integer userId = SecurityUtils.getCurrentUserId();
+        Set<Integer> accountIds = new LinkedHashSet<>();
+        Set<Integer> categoryIds = new LinkedHashSet<>();
+        Set<Integer> tagIds = new LinkedHashSet<>();
+
+        for (OperationCreateRequest request : requests) {
+            validateCreateRequest(request);
+            accountIds.add(request.accountId().intValue());
+            if (request.type() == OperationType.TRANSFER && request.relatedAccountId() != null) {
+                accountIds.add(request.relatedAccountId().intValue());
+            } else if (request.categoryId() != null) {
+                categoryIds.add(request.categoryId().intValue());
+            }
+            if (request.tagIds() != null) {
+                for (Long tagId : request.tagIds()) {
+                    if (tagId != null) {
+                        tagIds.add(tagId.intValue());
+                    }
+                }
+            }
+        }
+
+        Map<Integer, Account> lockedAccounts = lockOwnedAccounts(accountIds, userId);
+        Map<Integer, UserCategory> categoryOverrides = loadCategoryOverrides(userId);
+        Map<Integer, UserTag> tagOverrides = loadTagOverrides(userId);
+        Map<Integer, Category> categoriesById = preloadAccessibleCategories(categoryIds, userId, categoryOverrides);
+        Map<Integer, Tag> tagsById = preloadAccessibleTags(tagIds, userId, tagOverrides);
+
+        List<Operation> operationsToSave = new ArrayList<>(requests.size() * 2);
+        List<Operation> primaryOperations = new ArrayList<>(requests.size());
+
+        for (OperationCreateRequest request : requests) {
+            OffsetDateTime operationDate = request.dateTime() != null ? request.dateTime() : OffsetDateTime.now();
+            boolean isPinned = Boolean.TRUE.equals(request.isPinned());
+            List<Tag> operationTags = resolvePreloadedTags(request.tagIds(), tagsById);
+
+            if (request.type() == OperationType.TRANSFER) {
+                Account sourceAccount = lockedAccounts.get(request.accountId().intValue());
+                Account targetAccount = lockedAccounts.get(request.relatedAccountId().intValue());
+                BigDecimal incomingAmount = request.targetAmount() != null ? request.targetAmount() : request.amount();
+
+                int transferId = nextTransferId();
+                String expenseCurrency = request.currency() != null ? request.currency() : sourceAccount.getCurrency();
+                String incomeCurrency = targetAccount.getCurrency();
+
+                BigDecimal sourceDebit = rateService.convert(request.amount(), expenseCurrency, sourceAccount.getCurrency());
+                BigDecimal targetCredit = rateService.convert(incomingAmount, incomeCurrency, targetAccount.getCurrency());
+
+                applyDeltaUnchecked(sourceAccount, sourceDebit.negate());
+                applyDeltaUnchecked(targetAccount, targetCredit);
+
+                Operation expensePart = operationMapper.toTransferLeg(
+                        request, sourceAccount, targetAccount.getName(), request.amount(),
+                        OperationType.EXPENSE, expenseCurrency, targetAccount.getId(), transferId,
+                        operationDate, isPinned, operationTags
+                );
+                Operation incomePart = operationMapper.toTransferLeg(
+                        request, targetAccount, sourceAccount.getName(), incomingAmount,
+                        OperationType.INCOME, incomeCurrency, sourceAccount.getId(), transferId,
+                        operationDate, isPinned, operationTags
+                );
+
+                operationsToSave.add(expensePart);
+                operationsToSave.add(incomePart);
+                primaryOperations.add(expensePart);
+            } else {
+                Account sourceAccount = lockedAccounts.get(request.accountId().intValue());
+                Category category = request.categoryId() != null
+                        ? categoriesById.get(request.categoryId().intValue())
+                        : null;
+                validateCategoryTypeMatches(category, request.type());
+
+                String operationCurrency = request.currency() != null ? request.currency() : sourceAccount.getCurrency();
+                BigDecimal convertedAmount = rateService.convert(request.amount(), operationCurrency, sourceAccount.getCurrency());
+                BigDecimal delta = calculateSignedDelta(request.type(), convertedAmount);
+
+                applyDeltaUnchecked(sourceAccount, delta);
+
+                Operation operation = operationMapper.toEntity(
+                        request, sourceAccount, category, operationCurrency, operationDate, isPinned, operationTags
+                );
+                operationsToSave.add(operation);
+                primaryOperations.add(operation);
+            }
+        }
+
+        for (Account account : lockedAccounts.values()) {
+            if (account.getType() == AccountType.CASH && account.getBalance() != null
+                    && account.getBalance().compareTo(BigDecimal.ZERO) < 0) {
+                throw new BusinessValidationException("Баланс наличного счета не может быть отрицательным");
+            }
+        }
+
+        accountRepository.saveAll(lockedAccounts.values());
+        operationRepository.saveAll(operationsToSave);
+
+        return primaryOperations.stream()
+                .map(op -> buildEnrichedResponse(op, categoryOverrides, tagOverrides))
+                .toList();
     }
 
     @Override
@@ -278,7 +390,7 @@ public class OperationServiceImpl implements OperationService {
         Account sourceAccount = lockedAccounts.get(sourceAccountId);
         Account targetAccount = lockedAccounts.get(targetAccountId);
 
-        int transferId = (int) (System.currentTimeMillis() % 1_000_000_000L);
+        int transferId = nextTransferId();
         String expenseCurrency = request.currency() != null ? request.currency() : sourceAccount.getCurrency();
         String incomeCurrency = targetAccount.getCurrency();
 
@@ -320,6 +432,7 @@ public class OperationServiceImpl implements OperationService {
         Category category = request.categoryId() != null
                 ? resolveAccessibleCategory(request.categoryId().intValue(), userId)
                 : null;
+        validateCategoryTypeMatches(category, request.type());
 
         String operationCurrency = request.currency() != null ? request.currency() : sourceAccount.getCurrency();
         BigDecimal convertedAmount = rateService.convert(request.amount(), operationCurrency, sourceAccount.getCurrency());
@@ -367,14 +480,105 @@ public class OperationServiceImpl implements OperationService {
     }
 
     private void applyDeltaToAccount(Account account, BigDecimal delta) {
-        BigDecimal currentBalance = account.getBalance() != null ? account.getBalance() : BigDecimal.ZERO;
-        BigDecimal nextBalance = currentBalance.add(delta);
-
-        if (account.getType() == AccountType.CASH && nextBalance.compareTo(BigDecimal.ZERO) < 0) {
+        applyDeltaUnchecked(account, delta);
+        if (account.getType() == AccountType.CASH && account.getBalance().compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessValidationException("Баланс наличного счета не может быть отрицательным");
         }
+    }
 
-        account.setBalance(nextBalance);
+    private void applyDeltaUnchecked(Account account, BigDecimal delta) {
+        BigDecimal currentBalance = account.getBalance() != null ? account.getBalance() : BigDecimal.ZERO;
+        account.setBalance(currentBalance.add(delta));
+    }
+
+    private int nextTransferId() {
+        Long seqValue = operationRepository.nextTransferId();
+        if (seqValue != null && seqValue > 0) {
+            return seqValue.intValue();
+        }
+        return TRANSFER_ID_FALLBACK.getAndIncrement();
+    }
+
+    private void validateCategoryTypeMatches(Category category, OperationType operationType) {
+        if (category == null || operationType == null || operationType == OperationType.TRANSFER || category.getType() == null) {
+            return;
+        }
+        if (!category.getType().name().equals(operationType.name())) {
+            throw new BusinessValidationException(
+                    "Тип категории (" + category.getType() + ") не соответствует типу операции (" + operationType + ")"
+            );
+        }
+    }
+
+    private Map<Integer, Category> preloadAccessibleCategories(
+            Set<Integer> categoryIds,
+            Integer userId,
+            Map<Integer, UserCategory> categoryOverrides
+    ) {
+        if (categoryIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Category> found = categoryRepository.findAllById(categoryIds);
+        Map<Integer, Category> byId = new LinkedHashMap<>(found.size());
+        for (Category category : found) {
+            CategoryAccessPolicy.assertAccessible(category, userId);
+            UserCategory override = categoryOverrides.get(category.getId());
+            boolean isHidden = (override != null && Boolean.TRUE.equals(override.getIsHidden()))
+                    || Boolean.TRUE.equals(category.getIsHidden());
+            if (isHidden) {
+                throw new BusinessValidationException("Нельзя привязать операцию к скрытой категории");
+            }
+            byId.put(category.getId(), category);
+        }
+        for (Integer requestedId : categoryIds) {
+            if (!byId.containsKey(requestedId)) {
+                throw new ResourceNotFoundException("Категория с ID " + requestedId + " не найдена");
+            }
+        }
+        return byId;
+    }
+
+    private Map<Integer, Tag> preloadAccessibleTags(
+            Set<Integer> tagIds,
+            Integer userId,
+            Map<Integer, UserTag> tagOverrides
+    ) {
+        if (tagIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Tag> foundTags = tagRepository.findAllById(tagIds);
+        if (foundTags.size() != tagIds.size()) {
+            throw new ResourceNotFoundException("Одна или несколько указанных меток не найдены");
+        }
+        Map<Integer, Tag> byId = new LinkedHashMap<>(foundTags.size());
+        for (Tag tag : foundTags) {
+            boolean isSystem = Boolean.TRUE.equals(tag.getIsSystem()) && tag.getUser() == null;
+            boolean isOwner = tag.getUser() != null && userId != null && userId.equals(tag.getUser().getId());
+            if (!isSystem && !isOwner) {
+                throw new ForbiddenAccessException("У вас нет прав для использования метки с ID " + tag.getId());
+            }
+            UserTag override = tag.getId() != null ? tagOverrides.get(tag.getId()) : null;
+            boolean isHidden = (override != null && Boolean.TRUE.equals(override.getIsHidden()))
+                    || Boolean.TRUE.equals(tag.getIsArchived());
+            if (isHidden) {
+                throw new BusinessValidationException("Нельзя привязать операцию к скрытой метке с ID " + tag.getId());
+            }
+            byId.put(tag.getId(), tag);
+        }
+        return byId;
+    }
+
+    private List<Tag> resolvePreloadedTags(List<Long> tagIds, Map<Integer, Tag> tagsById) {
+        if (tagIds == null || tagIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return tagIds.stream()
+                .filter(Objects::nonNull)
+                .map(Long::intValue)
+                .distinct()
+                .map(tagsById::get)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
     private List<Integer> resolveUserAccountIds(Integer userId, Integer requestedAccountId) {
