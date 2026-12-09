@@ -57,8 +57,11 @@ public interface StatementMapper {
 
     @Mapping(target = "index", source = "ctx.index")
     @Mapping(target = "dateTime", source = "ctx.dateTime")
+    @Mapping(target = "hasTime", source = "ctx.hasTime")
     @Mapping(target = "amount", source = "op.amount")
     @Mapping(target = "currency", expression = "java(op.currency() != null ? op.currency() : ctx.fallbackCurrency())")
+    @Mapping(target = "originalAmount", source = "op.originalAmount")
+    @Mapping(target = "originalCurrency", source = "op.originalCurrency")
     @Mapping(target = "type", source = "ctx.opType")
     @Mapping(target = "transferDirection", source = "ctx.transferDirection")
     @Mapping(target = "merchant", source = "op.merchant")

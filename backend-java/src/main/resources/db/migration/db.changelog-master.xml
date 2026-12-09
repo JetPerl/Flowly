@@ -40,5 +40,6 @@
 
     <include file="2026/11/30/2026-11-30_relax_legacy_accounts_account_group_not_null.sql" relativeToChangelogFile="true"/>
     <include file="2026/11/30/2026-11-30_drop_legacy_accounts_account_group_column.sql" relativeToChangelogFile="true"/>
+    <include file="2026/12/08/2026-12-08_add_transfer_id_sequence.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

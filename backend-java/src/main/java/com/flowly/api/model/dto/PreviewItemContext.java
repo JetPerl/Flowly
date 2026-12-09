@@ -16,6 +16,9 @@ public record PreviewItemContext(
         @Schema(description = "Дата и время операции с часовым поясом", example = "2026-11-26T14:30:00Z")
         OffsetDateTime dateTime,
 
+        @Schema(description = "Признак наличия точного времени операции в выписке", example = "true")
+        boolean hasTime,
+
         @Schema(description = "Валюта импортируемого счёта по умолчанию", example = "BYN")
         String fallbackCurrency,
 

@@ -15,7 +15,7 @@ import {
 } from '../../utils/operationHelpers';
 import { useThemeColors } from '../../theme/useThemeColors';
 
-type DateDisplayMode = 'full' | 'time' | 'raw';
+type DateDisplayMode = 'full' | 'date' | 'time' | 'raw';
 
 type Props = {
   item: HistoryItem;
@@ -74,6 +74,10 @@ const formatOperationMetaDate = (
   const day = date.getDate();
   const month = MONTHS_GENITIVE[date.getMonth()];
   const year = date.getFullYear();
+
+  if (mode === 'date') {
+    return `${weekday}, ${day} ${month} ${year} г.`;
+  }
 
   return `${weekday}, ${day} ${month} ${year} г., ${hours}:${minutes}`;
 };

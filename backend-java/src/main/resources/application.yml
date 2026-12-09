@@ -54,6 +54,6 @@ app:
   statement-parser:
     base-url: ${STATEMENT_PARSER_URL:http://localhost:8001}
     connect-timeout: 5s
-    read-timeout: ${STATEMENT_PARSER_READ_TIMEOUT:180s}
+    read-timeout: ${STATEMENT_PARSER_READ_TIMEOUT:120s}
     default-mode: hybrid
     default-prompt-strategy: zero_shot

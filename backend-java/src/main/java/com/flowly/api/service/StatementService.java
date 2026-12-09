@@ -8,7 +8,7 @@ import org.springframework.web.multipart.MultipartFile;
 public interface StatementService {
 
     default StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file) {
-        return previewStatement(accountId, file, null);
+        return previewStatement(accountId, file, "Europe/Minsk");
     }
 
     StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file, String timeZone);

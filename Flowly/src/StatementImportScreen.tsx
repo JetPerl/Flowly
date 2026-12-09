@@ -162,6 +162,39 @@ function getFileFormatLabel(file: StatementUploadFile): string {
   return 'Файл';
 }
 
+const FORBIDDEN_NOTICE_SUBSTRINGS = [
+  'чанк',
+  'vision-пакет',
+  'internalservererror',
+  'ratelimiterror',
+  'permissiondeniederror',
+  'error code:',
+  '503',
+  '429',
+  'llm',
+  'tesseract',
+  'детерминированн',
+  'fallback',
+  'amount == 0',
+];
+
+function sanitizeUserWarnings(warnings?: string[] | null): string[] {
+  if (!Array.isArray(warnings)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of warnings) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) continue;
+    const low = trimmed.toLowerCase();
+    if (FORBIDDEN_NOTICE_SUBSTRINGS.some(tok => low.includes(tok))) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      clean.push(trimmed);
+    }
+  }
+  return clean;
+}
+
 function buildHistoryItem(
   item: EditableImportItem,
   preview: StatementPreviewResponse,
@@ -189,9 +222,22 @@ function buildHistoryItem(
     item.type === 'INCOME' ||
     (item.type === 'TRANSFER' && item.transferDirection === 'INCOMING');
 
+  const originalSuffix =
+    item.originalAmount !== null &&
+    item.originalAmount !== undefined &&
+    item.originalCurrency &&
+    item.originalCurrency.toUpperCase() !== currency
+      ? `исходно ${formatMoney(item.originalAmount, item.originalCurrency)}`
+      : null;
+  const effectiveNote = [item.note, originalSuffix].filter(Boolean).join(' · ') || undefined;
+
   if (isPairedTransfer) {
     const fromAcc = isIncoming ? relatedAccount : importedAccount;
     const toAcc = isIncoming ? importedAccount : relatedAccount;
+    const sameCurrency =
+      !fromAcc?.currency ||
+      !toAcc?.currency ||
+      fromAcc.currency.toUpperCase() === toAcc.currency.toUpperCase();
 
     return {
       id: `preview-${item.index}`,
@@ -214,11 +260,11 @@ function buildHistoryItem(
       transferToAccountIcon: toAcc?.icon || 'wallet',
       transferFromAccountColor: fromAcc?.color || null,
       transferToAccountColor: toAcc?.color || null,
-      transferFromLabel: `− ${formatted}`,
-      transferToLabel: `+ ${formatted}`,
+      transferFromLabel: isIncoming && !sameCurrency ? `− ${fromAcc?.currency || ''}` : `− ${formatted}`,
+      transferToLabel: !isIncoming && !sameCurrency ? `+ ${toAcc?.currency || ''}` : `+ ${formatted}`,
       dateTime: item.dateTime,
       timestamp,
-      note: item.note || undefined,
+      note: effectiveNote,
       place: item.city || undefined,
       recipient: item.merchant || undefined,
     };
@@ -232,12 +278,19 @@ function buildHistoryItem(
         : 'Исходящий перевод'
       : 'Без категории';
 
+  const fallbackCategoryIcon =
+    item.type === 'TRANSFER'
+      ? isIncoming
+        ? 'other-2'
+        : 'other-1'
+      : 'uncategorized';
+
   return {
     id: `preview-${item.index}`,
     type: resolvedType,
     category: item.categoryName || fallbackCategoryTitle,
     categoryId: item.categoryId,
-    categoryIcon: catMeta?.icon || 'uncategorized',
+    categoryIcon: catMeta?.icon || fallbackCategoryIcon,
     merchant: item.merchant || '',
     amountLabel: `${resolvedType === 'income' ? '+ ' : '− '}${formatted}`,
     amountValue: item.amount,
@@ -249,7 +302,7 @@ function buildHistoryItem(
     accountColor: importedAccount?.color || null,
     dateTime: item.dateTime,
     timestamp,
-    note: item.note || undefined,
+    note: effectiveNote,
     place: item.city || undefined,
     recipient: item.merchant || undefined,
   };
@@ -265,7 +318,9 @@ type ImportOperationRowProps = {
   fallbackCurrency: string;
   isDark: boolean;
   textMain: string;
+  textSecondary: string;
   dividerColor: string;
+  neutralPillBg: string;
   warningBg: string;
   warningText: string;
   onToggle: (index: number) => void;
@@ -283,7 +338,9 @@ const ImportOperationRow = memo<ImportOperationRowProps>(
     fallbackCurrency,
     isDark,
     textMain,
+    textSecondary,
     dividerColor,
+    neutralPillBg,
     warningBg,
     warningText,
     onToggle,
@@ -294,9 +351,12 @@ const ImportOperationRow = memo<ImportOperationRowProps>(
       [item, preview, accountsById, categoriesById, fallbackCurrency],
     );
 
-    const isPairedTransfer = item.type === 'TRANSFER' && item.relatedAccountId !== null;
-    const needsCategory = item.selected && !isPairedTransfer && !item.categoryId;
-    const hasBadges = item.duplicateStatus !== 'NONE' || item.isPending || needsCategory;
+    const isUnlinkedTransfer = item.type === 'TRANSFER' && item.relatedAccountId === null;
+    // Option A: unlinked transfers import smoothly without blocking; only non-transfer rows prompt for category
+    const needsCategory = item.selected && item.type !== 'TRANSFER' && !item.categoryId;
+    const showOptionalLinkPill = item.selected && isUnlinkedTransfer && !item.categoryId;
+    const hasBadges =
+      item.duplicateStatus !== 'NONE' || item.isPending || needsCategory || showOptionalLinkPill;
 
     const handleToggle = useCallback(() => {
       onToggle(item.index);
@@ -359,7 +419,7 @@ const ImportOperationRow = memo<ImportOperationRowProps>(
                 accountsById={accountsById}
                 onPress={handlePress}
                 showDivider={!isLast && !hasBadges}
-                dateDisplay="full"
+                dateDisplay={item.hasTime === false ? 'date' : 'full'}
               />
             </View>
           </View>
@@ -388,6 +448,16 @@ const ImportOperationRow = memo<ImportOperationRowProps>(
                   >
                     <Text style={[styles.badgeText, { color: warningText }]}>
                       Выбрать категорию
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+                {showOptionalLinkPill ? (
+                  <TouchableOpacity
+                    onPress={handlePress}
+                    style={[styles.badge, { backgroundColor: neutralPillBg }]}
+                  >
+                    <Text style={[styles.badgeText, { color: textSecondary }]}>
+                      Привязать счёт
                     </Text>
                   </TouchableOpacity>
                 ) : null}
@@ -538,17 +608,24 @@ export default function StatementImportScreen() {
         if (targetIndex === null || !picked?.id) return;
 
         setItems(prev =>
-          prev.map(item =>
-            item.index === targetIndex
-              ? {
-                ...item,
-                relatedAccountId: null,
-                relatedAccountName: null,
-                categoryId: Number(picked.id),
-                categoryName: picked.name,
-              }
-              : item,
-          ),
+          prev.map(item => {
+            if (item.index !== targetIndex) return item;
+            const nextType: StatementOperationType =
+              item.type === 'TRANSFER'
+                ? item.transferDirection === 'INCOMING'
+                  ? 'INCOME'
+                  : 'EXPENSE'
+                : item.type;
+            return {
+              ...item,
+              type: nextType,
+              transferDirection: null,
+              relatedAccountId: null,
+              relatedAccountName: null,
+              categoryId: Number(picked.id),
+              categoryName: picked.name,
+            };
+          }),
         );
 
         setCategories(prev => {
@@ -702,7 +779,7 @@ export default function StatementImportScreen() {
     } catch (err: any) {
       Alert.alert(
         'Не удалось разобрать выписку',
-        err?.message || 'Проверьте формат файла и доступность сервиса парсинга.',
+        err?.message || 'Проверьте формат файла и попробуйте ещё раз чуть позже.',
       );
     } finally {
       setIsParsing(false);
@@ -746,8 +823,8 @@ export default function StatementImportScreen() {
     }
 
     const missingCategory = selectedItems.find(item => {
-      const isPairedTransfer = item.type === 'TRANSFER' && item.relatedAccountId !== null;
-      return !isPairedTransfer && !item.categoryId;
+      // Option A: unlinked transfers import cleanly without blocking; only EXPENSE/INCOME rows require a category
+      return item.type !== 'TRANSFER' && !item.categoryId;
     });
 
     if (missingCategory) {
@@ -761,6 +838,21 @@ export default function StatementImportScreen() {
     const operationsPayload: StatementConfirmItemRequest[] = selectedItems.map(item => {
       const effectiveType: StatementOperationType = item.type;
       const isPairedTransfer = effectiveType === 'TRANSFER' && item.relatedAccountId !== null;
+      const relatedAccount =
+        isPairedTransfer && item.relatedAccountId !== null
+          ? accountsById[item.relatedAccountId]
+          : undefined;
+      const resolvedTargetAmount =
+        isPairedTransfer &&
+        item.originalAmount !== null &&
+        item.originalAmount !== undefined &&
+        item.originalAmount > 0 &&
+        item.originalCurrency &&
+        relatedAccount?.currency &&
+        item.originalCurrency.toUpperCase() === relatedAccount.currency.toUpperCase()
+          ? Number(item.originalAmount)
+          : null;
+
       return {
         type: effectiveType,
         transferDirection:
@@ -769,7 +861,7 @@ export default function StatementImportScreen() {
         currency: item.currency || preview.accountCurrency,
         categoryId: isPairedTransfer ? null : item.categoryId,
         relatedAccountId: isPairedTransfer ? item.relatedAccountId : null,
-        targetAmount: null,
+        targetAmount: resolvedTargetAmount,
         dateTime: item.dateTime,
         merchant: item.merchant || null,
         place: item.city || null,
@@ -811,7 +903,7 @@ export default function StatementImportScreen() {
     } finally {
       setIsConfirming(false);
     }
-  }, [items, preview, router]);
+  }, [accountsById, items, preview, router]);
 
   const resetToUpload = useCallback(() => {
     setPreview(null);
@@ -835,7 +927,9 @@ export default function StatementImportScreen() {
           fallbackCurrency={fallbackCurrency}
           isDark={colors.isDark}
           textMain={colors.textMain}
+          textSecondary={colors.textSecondary}
           dividerColor={colors.divider}
+          neutralPillBg={neutralPillBg}
           warningBg={warningBg}
           warningText={warningText}
           onToggle={toggleItemSelected}
@@ -849,9 +943,11 @@ export default function StatementImportScreen() {
       colors.divider,
       colors.isDark,
       colors.textMain,
+      colors.textSecondary,
       fallbackCurrency,
       handleOperationPress,
       items.length,
+      neutralPillBg,
       preview,
       toggleItemSelected,
       warningBg,
@@ -864,12 +960,19 @@ export default function StatementImportScreen() {
 
     const importedAccount = accountsById[preview.accountId];
     const periodLabel = formatPeriodRange(preview.periodFrom, preview.periodTo);
-    const hasBalanceCheck =
-      preview.summary?.isBalanceVerified !== null &&
-      preview.summary?.isBalanceVerified !== undefined;
     const isBalanceOk = Boolean(preview.summary?.isBalanceVerified);
+    const hasDiscrepancy =
+      preview.summary?.discrepancy !== null && preview.summary?.discrepancy !== undefined;
+    const hasBalanceCheck = isBalanceOk || hasDiscrepancy;
+    const hasOpeningOrClosing =
+      (preview.summary?.openingBalance !== null && preview.summary?.openingBalance !== undefined) ||
+      (preview.summary?.closingBalance !== null && preview.summary?.closingBalance !== undefined);
     const allSelected = items.length > 0 && selectedCount === items.length;
     const noneSelected = selectedCount === 0;
+    const safeNotices = sanitizeUserWarnings(preview.warnings);
+    const hasAttentionNotice = safeNotices.some(w =>
+      w.toLowerCase().includes('валюта выписки') || w.toLowerCase().includes('нескольким счетам'),
+    );
 
     return (
       <>
@@ -944,7 +1047,30 @@ export default function StatementImportScreen() {
                       : `Расхождение ${formatMoney(preview.summary?.discrepancy, preview.statementCurrency)}`}
                   </Text>
                 </View>
-              ) : null}
+              ) : (
+                <View style={[styles.metaChip, { backgroundColor: neutralPillBg }]}>
+                  <Ionicons name="information-circle-outline" size={14} color={colors.textSecondary} />
+                  <Text style={[styles.metaChipText, { color: colors.textSecondary }]} numberOfLines={1}>
+                    Остаток не указан
+                  </Text>
+                </View>
+              )}
+            </View>
+          ) : null}
+
+          {hasOpeningOrClosing ? (
+            <View style={styles.sourceFooterRow}>
+              <Text style={[styles.metaChipText, { color: colors.textSecondary }]} numberOfLines={1}>
+                {`Остаток: ${
+                  preview.summary?.openingBalance !== null && preview.summary?.openingBalance !== undefined
+                    ? formatMoney(preview.summary.openingBalance, preview.statementCurrency)
+                    : '—'
+                } → ${
+                  preview.summary?.closingBalance !== null && preview.summary?.closingBalance !== undefined
+                    ? formatMoney(preview.summary.closingBalance, preview.statementCurrency)
+                    : '—'
+                }`}
+              </Text>
             </View>
           ) : null}
         </SurfaceCard>
@@ -1023,17 +1149,28 @@ export default function StatementImportScreen() {
           </View>
         </SurfaceCard>
 
-        {preview.warnings && preview.warnings.length > 0 ? (
-          <View style={[styles.warningsCard, { backgroundColor: warningBg }]}>
+        {safeNotices.length > 0 ? (
+          <View
+            style={[
+              styles.warningsCard,
+              { backgroundColor: hasAttentionNotice ? warningBg : neutralPillBg },
+            ]}
+          >
             <Ionicons
-              name="alert-circle-outline"
+              name={hasAttentionNotice ? 'alert-circle-outline' : 'information-circle-outline'}
               size={18}
-              color={warningText}
+              color={hasAttentionNotice ? warningText : colors.textSecondary}
               style={styles.warningIcon}
             />
             <View style={styles.warningsList}>
-              {preview.warnings.map((w, idx) => (
-                <Text key={idx} style={[styles.warningLine, { color: warningText }]}>
+              {safeNotices.map((w, idx) => (
+                <Text
+                  key={idx}
+                  style={[
+                    styles.warningLine,
+                    { color: hasAttentionNotice ? warningText : colors.textSecondary },
+                  ]}
+                >
                   {w}
                 </Text>
               ))}
@@ -1342,7 +1479,7 @@ export default function StatementImportScreen() {
           data={items}
           keyExtractor={keyExtractor}
           renderItem={renderOperationItem}
-          ListHeaderComponent={listHeader}
+          ListHeaderComponent={listHeader ?? undefined}
           ListEmptyComponent={listEmpty}
           ListFooterComponent={listFooter}
           contentContainerStyle={[

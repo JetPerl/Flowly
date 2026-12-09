@@ -12,10 +12,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import psutil
 
-from app.config import settings
+from app.core.config import settings
+from app.llm.extractor import LLMStatementParser
+from app.orchestration.pipeline import parse_statement_bytes
 from app.schemas import CategoryInput
-from app.services.llm_parser import LLMStatementParser
-from app.services.pipeline import parse_statement_bytes
 
 DATA_DIR = Path("experiments/data")
 REPORTS_DIR = Path("experiments/reports")

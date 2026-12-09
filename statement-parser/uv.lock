@@ -1771,11 +1771,10 @@ wheels = [
 [[package]]
 name = "statement-parser"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "openai" },
-    { name = "pandas" },
     { name = "pdfplumber" },
     { name = "pillow" },
     { name = "pydantic-settings" },
@@ -1790,6 +1789,7 @@ dev = [
     { name = "fpdf2" },
     { name = "httpx" },
     { name = "matplotlib" },
+    { name = "pandas" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -1798,7 +1798,6 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "openai", specifier = ">=3.60.0" },
-    { name = "pandas", specifier = ">=3.1.1" },
     { name = "pdfplumber", specifier = ">=0.11.11" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic-settings", specifier = ">=2.16.3" },
@@ -1813,6 +1812,7 @@ dev = [
     { name = "fpdf2", specifier = ">=2.9.0" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "pandas", specifier = ">=3.1.1" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.6" },
 ]
