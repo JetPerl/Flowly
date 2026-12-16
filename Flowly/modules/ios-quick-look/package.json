@@ -1,0 +1,8 @@
+{
+  "name": "ios-quick-look",
+  "version": "1.0.0",
+  "description": "Native iOS QLPreviewController image gallery preview for Expo",
+  "main": "index.ts",
+  "private": true
+}
+

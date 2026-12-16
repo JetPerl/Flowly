@@ -56,15 +56,19 @@ public class CategoryServiceImpl implements CategoryService {
                 .stream()
                 .collect(Collectors.toMap(uc -> uc.getCategory().getId(), uc -> uc));
 
-        List<EffectiveCategory> effectiveList = new ArrayList<>();
+        Map<Integer, EffectiveCategory> resolvedById = new HashMap<>(accessible.size());
         for (Category category : accessible) {
             UserCategory override = overridesByCategoryId.get(category.getId());
             EffectiveCategory effective = resolveEffectiveCategory(category, override);
+            resolvedById.put(effective.id(), effective);
+        }
 
+        List<EffectiveCategory> effectiveList = new ArrayList<>();
+        for (EffectiveCategory effective : resolvedById.values()) {
             if (type != null && effective.type() != type) {
                 continue;
             }
-            if (!includeHidden && Boolean.TRUE.equals(effective.isHidden())) {
+            if (!includeHidden && isEffectivelyHidden(effective, resolvedById)) {
                 continue;
             }
             effectiveList.add(effective);
@@ -307,6 +311,29 @@ public class CategoryServiceImpl implements CategoryService {
                 customized,
                 hidden
         );
+    }
+
+    private boolean isEffectivelyHidden(
+            EffectiveCategory item,
+            Map<Integer, EffectiveCategory> resolvedById
+    ) {
+        if (Boolean.TRUE.equals(item.isHidden())) {
+            return true;
+        }
+        Set<Integer> visited = new HashSet<>();
+        visited.add(item.id());
+        Integer parentId = item.parentId();
+        while (parentId != null && visited.add(parentId)) {
+            EffectiveCategory parent = resolvedById.get(parentId);
+            if (parent == null) {
+                break;
+            }
+            if (Boolean.TRUE.equals(parent.isHidden())) {
+                return true;
+            }
+            parentId = parent.parentId();
+        }
+        return false;
     }
 
     private List<CategoryDto> buildTree(List<EffectiveCategory> items) {

@@ -1,62 +1,39 @@
 import React from 'react';
-import { router, Stack } from 'expo-router';
-import { DeviceEventEmitter, Pressable } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { useThemeColors } from '../../../src/theme/useThemeColors';
+import { Stack } from 'expo-router';
+import { APP_FONT_FAMILY, usePagePalette } from '@/shared/theme';
 
 export default function ProfileTabLayout() {
-  const colors = useThemeColors();
+  const pagePalette = usePagePalette();
 
   return (
     <Stack
       id="profile-stack"
       screenOptions={{
         headerTransparent: true,
+        headerShadowVisible: false,
         headerStyle: { backgroundColor: 'transparent' },
-        headerTintColor: colors.textMain,
-        headerTitleStyle: { color: colors.textMain },
-        contentStyle: { backgroundColor: colors.baseSurface },
+        headerTintColor: pagePalette.textPrimary,
+        headerBackButtonDisplayMode: 'minimal',
+        headerTitleStyle: {
+          color: pagePalette.textPrimary,
+          fontFamily: APP_FONT_FAMILY,
+          fontSize: 17,
+          fontWeight: '600',
+        },
+        contentStyle: { backgroundColor: pagePalette.background },
       }}
     >
       <Stack.Screen
         name="index"
         options={{
           title: '',
-          headerShown: true,
-          headerRight: () => (
-            <Pressable style={{ paddingHorizontal: 8 }} hitSlop={8} onPress={() => { }}>
-              <Ionicons name="ellipsis-horizontal" size={22} color={colors.textMain} />
-            </Pressable>
-          ),
+          headerShown: false,
         }}
       />
       <Stack.Screen
         name="currency-list"
         options={{
           title: 'Основная валюта',
-          headerSearchBarOptions: {
-            placeholder: 'Поиск',
-            placement: 'stacked',
-            hideWhenScrolling: false,
-            barTintColor: colors.elevatedSurface,
-            tintColor: colors.textMain,
-            textColor: colors.textMain,
-            headerIconColor: colors.textSecondary,
-            hintTextColor: colors.textSecondary,
-            onChangeText: ({ nativeEvent }) =>
-              DeviceEventEmitter.emit('currency-search', nativeEvent.text),
-            onCancelButtonPress: () => DeviceEventEmitter.emit('currency-search', ''),
-          },
-          headerRight: () => (
-            <Pressable style={{ paddingHorizontal: 8 }} hitSlop={8} onPress={() => { }}>
-              <Ionicons name="ellipsis-horizontal" size={22} color={colors.textMain} />
-            </Pressable>
-          ),
-          headerLeft: () => (
-            <Pressable style={{ paddingHorizontal: 3 }} hitSlop={8} onPress={() => router.back()}>
-              <Ionicons name="chevron-back-outline" size={28} color={colors.textMain} />
-            </Pressable>
-          ),
         }}
       />
       <Stack.Screen
@@ -69,11 +46,12 @@ export default function ProfileTabLayout() {
         name="statement-import"
         options={{
           title: 'Импорт выписки',
-          headerLeft: () => (
-            <Pressable style={{ paddingHorizontal: 3 }} hitSlop={8} onPress={() => router.back()}>
-              <Ionicons name="chevron-back-outline" size={28} color={colors.textMain} />
-            </Pressable>
-          ),
+        }}
+      />
+      <Stack.Screen
+        name="theme"
+        options={{
+          title: 'Тема',
         }}
       />
     </Stack>

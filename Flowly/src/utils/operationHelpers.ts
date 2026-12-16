@@ -14,6 +14,7 @@ export interface HistoryItem {
   category: string;
   categoryId?: number | null;
   categoryIcon?: string | null;
+  categoryColor?: string | null;
   merchant: string;
   amountLabel: string;
   amountValue?: number | null;
@@ -174,12 +175,17 @@ export function mapApiOperationToHistoryItem(
     op?.icon ||
     null;
 
-  const categoryColor =
+  const rawCategoryColor =
     op?.categoryColor ||
     op?.category_color ||
     op?.color ||
     op?.category?.color ||
-    primaryColor;
+    null;
+  const resolvedCategoryColor =
+    typeof rawCategoryColor === 'string' && rawCategoryColor.trim().length > 0
+      ? rawCategoryColor.trim()
+      : null;
+  const categoryColor = resolvedCategoryColor || primaryColor;
 
   const recipient = op?.recipient || op?.merchant || op?.counterparty || '';
 
@@ -212,6 +218,7 @@ export function mapApiOperationToHistoryItem(
     category: categoryName,
     categoryId,
     categoryIcon,
+    categoryColor: resolvedCategoryColor,
     merchant: op?.merchant || '',
     amountLabel,
     amountValue: amountNumber,
@@ -245,178 +252,133 @@ export function mergeTransferItems(
 ): HistoryItem[] {
   const grouped: Record<string, HistoryItem[]> = {};
   const standalone: HistoryItem[] = [];
-  const transferlessIncome: HistoryItem[] = [];
-  const transferlessExpense: HistoryItem[] = [];
+
+  const getItemTimestamp = (item: HistoryItem): number | null => {
+    if (typeof item.timestamp === 'number' && Number.isFinite(item.timestamp)) {
+      return item.timestamp;
+    }
+    const parsed = new Date(item.dateTime).getTime();
+    return Number.isFinite(parsed) ? parsed : null;
+  };
 
   const makePairKey = (item: HistoryItem): string | null => {
-    if (!item.accountId || !item.relatedAccountId) return null;
+    if (!item.accountId || !item.relatedAccountId || item.accountId === item.relatedAccountId) {
+      return null;
+    }
     const a = String(item.accountId);
     const b = String(item.relatedAccountId);
     const sorted = [a, b].sort().join('-');
-    const t = new Date(item.dateTime).getTime();
-    return `${sorted}-${Number.isFinite(t) ? t : ''}`;
+    const t = getItemTimestamp(item);
+    if (t === null) return null;
+    return `${sorted}-${t}`;
   };
 
   items.forEach(item => {
     const tId = item.transferId;
+    if (tId !== null && tId !== undefined) {
+      const key = `tid-${String(tId)}`;
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(item);
+      return;
+    }
+
     const pairKey = makePairKey(item);
-    if (tId === null || tId === undefined) {
-      if (!pairKey) {
-        if (item.type === 'income') {
-          transferlessIncome.push(item);
-        } else if (item.type === 'expense') {
-          transferlessExpense.push(item);
-        } else {
-          standalone.push(item);
-        }
-        return;
-      }
+    if (pairKey) {
       const key = `pair-${pairKey}`;
       if (!grouped[key]) grouped[key] = [];
       grouped[key].push(item);
       return;
     }
-    const key = String(tId);
-    if (!grouped[key]) grouped[key] = [];
-    grouped[key].push(item);
+
+    // Never merge unrelated income/expense operations that have neither transferId nor relatedAccountId.
+    standalone.push(item);
   });
+
+  const formatSide = (val: number, symbol: string, incoming: boolean) =>
+    `${incoming ? '+ ' : '− '}${Math.abs(val).toLocaleString('ru-RU', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} ${symbol}`;
 
   const merged: HistoryItem[] = [];
 
   Object.entries(grouped).forEach(([key, group]) => {
     if (group.length < 2) {
-      merged.push(...group);
+      standalone.push(...group);
       return;
     }
-    const expense = group.find(g => g.type === 'expense') || group[0];
-    const income =
-      group.find(g => g.type === 'income') || group.find(g => g !== expense) || group[0];
 
-    const from = expense;
-    const to = income === expense ? group[1] || expense : income;
+    const expenses = group.filter(g => g.type === 'expense');
+    const incomes = group.filter(g => g.type === 'income');
+    const others = group.filter(g => g.type !== 'expense' && g.type !== 'income');
 
-    const amountFrom =
-      typeof from.amountValue === 'number'
-        ? from.amountValue
-        : Number(sanitizeNumericInput(from.amountLabel)) || 0;
-    const amountTo =
-      typeof to.amountValue === 'number'
-        ? to.amountValue
-        : Number(sanitizeNumericInput(to.amountLabel)) || 0;
+    const pairCount = Math.min(expenses.length, incomes.length);
+    if (pairCount === 0) {
+      standalone.push(...group);
+      return;
+    }
 
-    const symbolFrom = getCurrencySymbol(from.currency);
-    const symbolTo = getCurrencySymbol(to.currency);
+    for (let i = 0; i < pairCount; i += 1) {
+      const from = expenses[i];
+      const to = incomes[i];
 
-    const formatSide = (val: number, symbol: string, incoming: boolean) =>
-      `${incoming ? '+ ' : '− '}${Math.abs(val).toLocaleString('ru-RU', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })} ${symbol}`;
-
-    const fromLabel = formatSide(amountFrom, symbolFrom, false);
-    const toLabel = formatSide(amountTo, symbolTo, true);
-
-    const mergedTimestamp =
-      typeof from.timestamp === 'number' && !Number.isNaN(from.timestamp)
-        ? from.timestamp
-        : typeof to.timestamp === 'number' && !Number.isNaN(to.timestamp)
-          ? to.timestamp
-          : new Date(from.dateTime || to.dateTime || Date.now()).getTime();
-    const mergedPinned = Boolean(from.isPinned || to.isPinned);
-
-    merged.push({
-      ...from,
-      id: `transfer-${key}`,
-      amountLabel: `${fromLabel} → ${toLabel}`,
-      account: from.account,
-      accountId: from.accountId,
-      relatedAccountId: to.accountId ?? null,
-      recipient: to.account || to.merchant || '',
-      category: 'Перевод',
-      categoryIcon: 'transfer',
-      color: primaryColor,
-      tags: [],
-      note: from.note || to.note || '',
-      place: from.place || to.place || '',
-      transferFromLabel: fromLabel,
-      transferToLabel: toLabel,
-      transferFromAccountName: from.account,
-      transferToAccountName: to.account,
-      transferFromAccountIcon: from.accountIcon || 'wallet',
-      transferFromAccountColor: from.accountColor || fallbackAccountColor,
-      transferToAccountIcon: to.accountIcon || 'wallet',
-      transferToAccountColor: to.accountColor || primaryColor,
-      type: 'transfer',
-      timestamp: mergedTimestamp,
-      transferOperationIds: [from.id, to.id].filter(Boolean).map(String),
-      isPinned: mergedPinned,
-    });
-  });
-
-  // Хитрый случай: перевод без transfer_id, но две операции с одинаковой датой
-  const incomeUsed = new Set<string>();
-  transferlessExpense.forEach(exp => {
-    const match = transferlessIncome.find(inc => {
-      if (incomeUsed.has(inc.id)) return false;
-      return inc.dateTime === exp.dateTime;
-    });
-    if (match) {
-      incomeUsed.add(match.id);
       const amountFrom =
-        typeof exp.amountValue === 'number'
-          ? exp.amountValue
-          : Number(sanitizeNumericInput(exp.amountLabel)) || 0;
+        typeof from.amountValue === 'number'
+          ? from.amountValue
+          : Number(sanitizeNumericInput(from.amountLabel)) || 0;
       const amountTo =
-        typeof match.amountValue === 'number'
-          ? match.amountValue
-          : Number(sanitizeNumericInput(match.amountLabel)) || 0;
+        typeof to.amountValue === 'number'
+          ? to.amountValue
+          : Number(sanitizeNumericInput(to.amountLabel)) || 0;
 
-      const symbolFrom = getCurrencySymbol(exp.currency);
-      const symbolTo = getCurrencySymbol(match.currency);
-
-      const formatSide = (val: number, symbol: string, incoming: boolean) =>
-        `${incoming ? '+ ' : '− '}${Math.abs(val).toLocaleString('ru-RU', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })} ${symbol}`;
+      const symbolFrom = getCurrencySymbol(from.currency);
+      const symbolTo = getCurrencySymbol(to.currency);
 
       const fromLabel = formatSide(amountFrom, symbolFrom, false);
       const toLabel = formatSide(amountTo, symbolTo, true);
 
+      const mergedTimestamp =
+        getItemTimestamp(from) ?? getItemTimestamp(to) ?? Date.now();
+      const mergedPinned = Boolean(from.isPinned || to.isPinned);
+
       merged.push({
-        ...exp,
-        id: `transfer-matched-${exp.id}-${match.id}`,
+        ...from,
+        id: pairCount === 1 ? `transfer-${key}` : `transfer-${key}-${i}`,
         amountLabel: `${fromLabel} → ${toLabel}`,
-        account: exp.account,
-        accountId: exp.accountId,
-        relatedAccountId: match.accountId ?? null,
-        recipient: match.account || match.merchant || '',
+        account: from.account,
+        accountId: from.accountId,
+        relatedAccountId: to.accountId ?? null,
+        recipient: to.account || to.merchant || '',
         category: 'Перевод',
         categoryIcon: 'transfer',
         color: primaryColor,
         tags: [],
-        note: exp.note || match.note || '',
-        place: exp.place || match.place || '',
+        note: from.note || to.note || '',
+        place: from.place || to.place || '',
         transferFromLabel: fromLabel,
         transferToLabel: toLabel,
-        transferFromAccountName: exp.account,
-        transferToAccountName: match.account,
-        transferFromAccountIcon: exp.accountIcon || 'wallet',
-        transferFromAccountColor: exp.accountColor || fallbackAccountColor,
-        transferToAccountIcon: match.accountIcon || 'wallet',
-        transferToAccountColor: match.accountColor || primaryColor,
+        transferFromAccountName: from.account,
+        transferToAccountName: to.account,
+        transferFromAccountIcon: from.accountIcon || 'wallet',
+        transferFromAccountColor: from.accountColor || fallbackAccountColor,
+        transferToAccountIcon: to.accountIcon || 'wallet',
+        transferToAccountColor: to.accountColor || primaryColor,
         type: 'transfer',
-        transferOperationIds: [exp.id, match.id].filter(Boolean).map(String),
-        isPinned: Boolean(exp.isPinned || match.isPinned),
+        timestamp: mergedTimestamp,
+        transferOperationIds: [from.id, to.id].filter(Boolean).map(String),
+        isPinned: mergedPinned,
       });
-    } else {
-      standalone.push(exp);
     }
-  });
 
-  transferlessIncome.forEach(inc => {
-    if (!incomeUsed.has(inc.id)) {
-      standalone.push(inc);
+    // Preserve any leftover unpaired rows so no operation is ever silently dropped
+    if (expenses.length > pairCount) {
+      standalone.push(...expenses.slice(pairCount));
+    }
+    if (incomes.length > pairCount) {
+      standalone.push(...incomes.slice(pairCount));
+    }
+    if (others.length > 0) {
+      standalone.push(...others);
     }
   });
 

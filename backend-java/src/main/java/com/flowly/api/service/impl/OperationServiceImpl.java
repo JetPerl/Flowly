@@ -79,11 +79,25 @@ public class OperationServiceImpl implements OperationService {
         }
 
         int pageSize = (limit != null) ? limit : 20;
-        List<Operation> operations = operationRepository.findOperationsWithCursor(
-                accountIds,
-                CursorCodec.decode(cursor),
-                PageRequest.of(0, pageSize + 1)
-        );
+        CursorCodec.OperationCursor decodedCursor = CursorCodec.decodeComposite(cursor);
+        PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
+        List<Operation> operations;
+        if (decodedCursor == null) {
+            operations = operationRepository.findFirstPage(accountIds, pageRequest);
+        } else if (decodedCursor.date() != null) {
+            operations = operationRepository.findOperationsAfterDateAndId(
+                    accountIds,
+                    decodedCursor.date(),
+                    decodedCursor.id(),
+                    pageRequest
+            );
+        } else {
+            operations = operationRepository.findOperationsWithCursor(
+                    accountIds,
+                    decodedCursor.id(),
+                    pageRequest
+            );
+        }
 
         boolean hasNext = operations.size() > pageSize;
         if (hasNext) {
@@ -91,7 +105,9 @@ public class OperationServiceImpl implements OperationService {
         }
 
         List<OperationResponse> items = enrichOperations(operations, userId);
-        String nextCursor = (hasNext && !operations.isEmpty()) ? CursorCodec.encode(operations.getLast().getId()) : null;
+        String nextCursor = (hasNext && !operations.isEmpty())
+                ? CursorCodec.encode(operations.getLast().getDate(), operations.getLast().getId())
+                : null;
 
         return new OperationPageResponse(items, new PageInfoResponse(items.size(), hasNext, nextCursor));
     }

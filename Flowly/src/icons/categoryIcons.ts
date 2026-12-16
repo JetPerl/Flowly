@@ -263,31 +263,11 @@ const getIconComponent = (mod?: IconModule): ComponentType<SvgProps> | undefined
 };
 
 const missingIconsLogged = new Set<string>();
-const resolvedIconsLogged = new Set<string>();
-let sampleIconModuleLogged = false;
-const iconResolutionLogged = new Set<string>();
 
 export const resolveCategoryIcon = (name?: string | null): ComponentType<SvgProps> | undefined => {
-  if (__DEV__ && !sampleIconModuleLogged) {
-    sampleIconModuleLogged = true;
-    const sample = require('../../assets/icons/categories/accessories.svg');
-    console.log('[CategoryIcon][sample] module type', typeof sample, 'keys', Object.keys(sample || {}));
-  }
-
   const key = sanitizeCategoryIconName(name);
   const iconModule = (categoryIcons as Record<string, IconModule | undefined>)[key];
   const component = getIconComponent(iconModule);
-
-  if (__DEV__ && key && !iconResolutionLogged.has(key)) {
-    iconResolutionLogged.add(key);
-    const modDefault = (iconModule as any)?.default;
-    console.log('[CategoryIcon][resolve]', key, {
-      modType: typeof iconModule,
-      modKeys: iconModule ? Object.keys(iconModule as any) : [],
-      modDefaultType: typeof modDefault,
-      componentType: typeof component,
-    });
-  }
 
   if (!component && key && __DEV__ && !missingIconsLogged.has(key)) {
     missingIconsLogged.add(key);

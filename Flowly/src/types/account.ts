@@ -16,3 +16,20 @@ export interface AccountResponse {
   icon: string | null;
 }
 
+export interface AccountCreateRequest {
+  name: string;
+  balance: number;
+  currency: string;
+  type: AccountType;
+  color: string;
+  icon: string;
+}
+
+export interface AccountUpdateRequest {
+  name?: string | null;
+  balance?: number | null;
+  currency?: string | null;
+  type?: AccountType | null;
+  color?: string | null;
+  icon?: string | null;
+}

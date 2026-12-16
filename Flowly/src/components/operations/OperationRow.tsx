@@ -7,13 +7,13 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 import OperationIcon from './OperationIcon';
 import {
   getOperationSubtitle,
   getOperationTitle,
   type HistoryItem,
 } from '../../utils/operationHelpers';
-import { useThemeColors } from '../../theme/useThemeColors';
 
 type DateDisplayMode = 'full' | 'date' | 'time' | 'raw';
 
@@ -91,6 +91,7 @@ export const OperationRow: React.FC<Props> = ({
   alignItems = 'flex-start',
 }) => {
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
   const subtitle = getOperationSubtitle(item);
   const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
   const transferFromLabel = item.transferFromLabel || item.amountLabel;
@@ -113,7 +114,7 @@ export const OperationRow: React.FC<Props> = ({
           <View style={styles.historyTitleRow}>
             <View style={styles.historyTitleLeft}>
               <Text
-                style={[styles.historyTitle, { color: colors.textMain }]}
+                style={[styles.historyTitle, { color: pagePalette.textPrimary }]}
                 numberOfLines={1}
               >
                 {getOperationTitle(item)}
@@ -124,14 +125,14 @@ export const OperationRow: React.FC<Props> = ({
                     <Ionicons
                       name="camera"
                       size={14}
-                      color={colors.textSecondary}
+                      color={pagePalette.textSecondary}
                     />
                   ) : null}
                   {item.isPinned ? (
                     <MaterialCommunityIcons
                       name="pin"
                       size={14}
-                      color={colors.textSecondary}
+                      color={pagePalette.textSecondary}
                     />
                   ) : null}
                 </View>
@@ -154,7 +155,7 @@ export const OperationRow: React.FC<Props> = ({
 
           <View style={styles.historyMetaRow}>
             <Text
-              style={[styles.historyMeta, { color: colors.textSecondary }]}
+              style={[styles.historyMeta, { color: pagePalette.textSecondary }]}
               numberOfLines={1}
             >
               {metaDateLabel}
@@ -171,7 +172,7 @@ export const OperationRow: React.FC<Props> = ({
 
           {subtitle ? (
             <Text
-              style={[styles.historySubtitle, { color: colors.textSecondary }]}
+              style={[styles.historySubtitle, { color: pagePalette.textSecondary }]}
               numberOfLines={1}
             >
               {subtitle}
@@ -221,9 +222,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   historyTitle: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
     lineHeight: 22,
     fontWeight: '600',
+    letterSpacing: -0.31,
     flexShrink: 1,
     minWidth: 0,
   },
@@ -235,12 +238,15 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   historyTitleAmount: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
     lineHeight: 22,
-    fontWeight: '600',
+    fontWeight: '400',
+    letterSpacing: -0.31,
     flexShrink: 0,
     maxWidth: '45%',
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   historyMetaRow: {
     flexDirection: 'row',
@@ -249,24 +255,30 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   historyMeta: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 14,
     lineHeight: 19,
+    letterSpacing: -0.15,
     flex: 1,
     minWidth: 0,
     fontVariant: ['tabular-nums'],
   },
   historyMetaAmount: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 14,
     lineHeight: 19,
-    fontWeight: '500',
+    fontWeight: '400',
+    letterSpacing: -0.15,
     marginTop: -1,
     flexShrink: 0,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   historySubtitle: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 14,
     lineHeight: 19,
+    letterSpacing: -0.15,
     maxWidth: '70%',
   },
   historyItemDivider: {

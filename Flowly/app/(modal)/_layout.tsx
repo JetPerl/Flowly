@@ -1,9 +1,9 @@
 import React from 'react';
 import { Stack } from 'expo-router';
-import { useThemeColors } from '../../src/theme/useThemeColors';
+import { MODAL_TYPOGRAPHY, useModalPalette } from '@/shared/theme';
 
 export default function ModalLayout() {
-  const colors = useThemeColors();
+  const modalPalette = useModalPalette();
 
   return (
     <Stack
@@ -11,14 +11,18 @@ export default function ModalLayout() {
       screenOptions={{
         headerShown: false,
         presentation: 'modal',
-        headerTintColor: colors.textMain,
-        headerTitleStyle: { color: colors.textMain },
+        headerTintColor: modalPalette.textPrimary,
+        headerTitleStyle: {
+          ...MODAL_TYPOGRAPHY.headerTitle,
+          color: modalPalette.textPrimary,
+        },
         headerStyle: { backgroundColor: 'transparent' },
-        contentStyle: { backgroundColor: colors.baseSurface },
+        contentStyle: { backgroundColor: modalPalette.background },
       }}
     >
       <Stack.Screen name="transactions/new" />
       <Stack.Screen name="security-code" />
+      <Stack.Screen name="operations-filter" />
     </Stack>
   );
 }

@@ -1,0 +1,696 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
+import {
+  Keyboard,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { Stack } from 'expo-router';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import SegmentedControl from '@react-native-segmented-control/segmented-control';
+import {
+  APP_FONT_FAMILY,
+  MODAL_TYPOGRAPHY,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
+import { AMOUNT_KEYPAD_HEIGHT, AmountKeypad } from './components/AmountKeypad';
+import { AmountSection } from './components/AmountSection';
+import {
+  SaveOperationButton,
+  TransactionActionsSection,
+} from './components/TransactionActionsSection';
+import { TransactionDetailsSection } from './components/TransactionDetailsSection';
+import { TransferCardsSection } from './components/TransferCardsSection';
+import {
+  applyCalculatorKey,
+  expressionHasOperator,
+  type KeypadKey,
+} from './domain/amountCalculator';
+import {
+  formatAccountBalance,
+  OPERATION_LABELS,
+} from './domain/transactionFormHelpers';
+import { useTransactionForm } from './hooks/useTransactionForm';
+
+const NativeSegmentedControl = SegmentedControl as React.ComponentType<{
+  values: string[];
+  selectedIndex: number;
+  appearance: 'dark' | 'light';
+  onChange: (event: { nativeEvent: { selectedSegmentIndex: number } }) => void;
+  style?: object;
+}>;
+
+export function TransactionFormScreen() {
+  const colors = useThemeColors();
+  const modalPalette = useModalPalette();
+  const insets = useSafeAreaInsets();
+  const [hasPendingExpression, setHasPendingExpression] = useState(false);
+  const form = useTransactionForm({ hasPendingExpression });
+  const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  const scrollY = useSharedValue(0);
+  const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const handleScroll = useAnimatedScrollHandler({
+    onScroll: event => {
+      scrollY.value = event.contentOffset.y;
+    },
+  });
+
+  const topHeaderBlurAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [4, 30], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const [expression, setExpression] = useState<string>(() => form.draft.amount || '');
+  const expressionRef = useRef(expression);
+  expressionRef.current = expression;
+  const [targetExpression, setTargetExpression] = useState<string>(
+    () => form.transferTargetAmount || '',
+  );
+  const targetExpressionRef = useRef(targetExpression);
+  targetExpressionRef.current = targetExpression;
+  const [shakeTrigger, setShakeTrigger] = useState(0);
+  const [targetShakeTrigger, setTargetShakeTrigger] = useState(0);
+  const [isKeypadOpen, setIsKeypadOpen] = useState<boolean>(
+    () => !form.canModifyExisting,
+  );
+  const lastSyncedAmountRef = useRef<string>(form.draft.amount || '');
+  const lastSyncedTargetAmountRef = useRef<string>(form.transferTargetAmount || '');
+
+  useEffect(() => {
+    setHasPendingExpression(
+      expressionHasOperator(expression) || expressionHasOperator(targetExpression),
+    );
+  }, [expression, targetExpression]);
+
+  // Keep source expression synchronized when draft.amount changes externally (hydration,
+  // reverse currency conversion from target card, or account swap) without clobbering active typing.
+  useEffect(() => {
+    const incoming = form.draft.amount || '';
+    if (incoming !== lastSyncedAmountRef.current) {
+      lastSyncedAmountRef.current = incoming;
+      expressionRef.current = incoming;
+      setExpression(incoming);
+    }
+  }, [form.draft.amount]);
+
+  // Keep target expression synchronized when converted target amount changes externally.
+  useEffect(() => {
+    const incoming = form.transferTargetAmount || '';
+    if (incoming !== lastSyncedTargetAmountRef.current) {
+      lastSyncedTargetAmountRef.current = incoming;
+      targetExpressionRef.current = incoming;
+      setTargetExpression(incoming);
+    }
+  }, [form.transferTargetAmount]);
+
+  useEffect(() => {
+    if (form.canModifyExisting) {
+      setIsKeypadOpen(false);
+    }
+  }, [form.canModifyExisting]);
+
+  const commitActiveExpression = useCallback(
+    (field: 'source' | 'target') => {
+      if (field === 'target') {
+        if (!expressionHasOperator(targetExpressionRef.current)) return;
+        const committed = applyCalculatorKey(targetExpressionRef.current, '=');
+        if (!committed.rejected) {
+          targetExpressionRef.current = committed.expression;
+          setTargetExpression(committed.expression);
+          lastSyncedTargetAmountRef.current = committed.numericAmount;
+          form.handleTargetAmountChange(committed.numericAmount);
+        }
+        return;
+      }
+
+      if (!expressionHasOperator(expressionRef.current)) return;
+      const committed = applyCalculatorKey(expressionRef.current, '=');
+      if (!committed.rejected) {
+        expressionRef.current = committed.expression;
+        setExpression(committed.expression);
+        lastSyncedAmountRef.current = committed.numericAmount;
+        form.handleAmountChange(committed.numericAmount);
+      }
+    },
+    [form],
+  );
+
+  const dismissCustomKeypad = useCallback(() => {
+    setIsKeypadOpen(false);
+  }, []);
+
+  const openCustomKeypad = useCallback(() => {
+    Keyboard.dismiss();
+    if (form.datePickerVisible) {
+      form.toggleDatePicker();
+    }
+    setIsKeypadOpen(true);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    });
+  }, [form]);
+
+  const handlePressSourceAmount = useCallback(() => {
+    if (form.isTransfer && form.activeTransferField === 'target') {
+      commitActiveExpression('target');
+    }
+    form.setActiveTransferField('source');
+    openCustomKeypad();
+  }, [commitActiveExpression, form, openCustomKeypad]);
+
+  const handlePressTargetAmount = useCallback(() => {
+    if (form.isTransfer && form.activeTransferField === 'source') {
+      commitActiveExpression('source');
+    }
+    form.setActiveTransferField('target');
+    openCustomKeypad();
+  }, [commitActiveExpression, form, openCustomKeypad]);
+
+  const handleSwapTransferAccounts = useCallback(() => {
+    commitActiveExpression('source');
+    commitActiveExpression('target');
+    form.handleSwapTransferAccounts();
+  }, [commitActiveExpression, form]);
+
+  const handleKeypadPress = useCallback(
+    (key: KeypadKey) => {
+      const editingTarget = form.isTransfer && form.activeTransferField === 'target';
+
+      if (editingTarget) {
+        const result = applyCalculatorKey(targetExpressionRef.current, key);
+        if (result.rejected) {
+          setTargetShakeTrigger(n => n + 1);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
+            () => {},
+          );
+        }
+        if (result.expression !== targetExpressionRef.current) {
+          targetExpressionRef.current = result.expression;
+          setTargetExpression(result.expression);
+        }
+        if (result.numericAmount !== lastSyncedTargetAmountRef.current) {
+          lastSyncedTargetAmountRef.current = result.numericAmount;
+          form.handleTargetAmountChange(result.numericAmount);
+        }
+        return;
+      }
+
+      const result = applyCalculatorKey(expressionRef.current, key);
+      if (result.rejected) {
+        setShakeTrigger(n => n + 1);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
+          () => {},
+        );
+      }
+      if (result.expression !== expressionRef.current) {
+        expressionRef.current = result.expression;
+        setExpression(result.expression);
+      }
+      if (result.numericAmount !== lastSyncedAmountRef.current) {
+        lastSyncedAmountRef.current = result.numericAmount;
+        form.handleAmountChange(result.numericAmount);
+      }
+    },
+    [form],
+  );
+
+  const handleSavePress = useCallback(() => {
+    if (form.isTransfer && form.activeTransferField === 'target') {
+      commitActiveExpression('target');
+    } else {
+      commitActiveExpression('source');
+    }
+    form.handleSave();
+  }, [commitActiveExpression, form]);
+
+  const scrollNoteIntoView = useCallback(() => {
+    setIsKeypadOpen(false);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 140);
+    });
+  }, []);
+
+  const handleOpenAccountPicker = useCallback(() => {
+    setIsKeypadOpen(false);
+    form.openAccountPicker();
+  }, [form]);
+
+  const handleOpenTargetAccountPicker = useCallback(() => {
+    setIsKeypadOpen(false);
+    form.openTargetAccountPicker();
+  }, [form]);
+
+  const handleOpenCategoryPicker = useCallback(() => {
+    setIsKeypadOpen(false);
+    form.openCategoryPicker();
+  }, [form]);
+
+  const handleOpenTagsPicker = useCallback(() => {
+    setIsKeypadOpen(false);
+    form.openTagsPicker();
+  }, [form]);
+
+  const handleToggleDatePicker = useCallback(() => {
+    setIsKeypadOpen(false);
+    Keyboard.dismiss();
+    form.toggleDatePicker();
+  }, [form]);
+
+  const rateColor = colors.isDark ? '#60A5FA' : '#2563EB';
+
+  const headerTitleText = form.isTransfer
+    ? 'Перевод'
+    : form.draft.type === 'income'
+      ? 'Доход'
+      : 'Расход';
+
+  const headerBalanceLabel = useMemo(() => {
+    if (form.isTransfer) return null;
+    if (
+      form.sourceAccountBalance === null ||
+      form.sourceAccountBalance === undefined
+    ) {
+      return null;
+    }
+    return `Баланс: ${formatAccountBalance(
+      form.sourceAccountBalance,
+      form.draft.account?.currency,
+    )}`;
+  }, [form.draft.account?.currency, form.isTransfer, form.sourceAccountBalance]);
+
+  const renderHeaderTitle = useMemo(() => {
+    if (form.isTransfer) {
+      if (!form.headerRateLabel) {
+        return undefined;
+      }
+      const rateLabel = form.headerRateLabel;
+      return () => (
+        <View style={styles.headerTitleWrap}>
+          <Text
+            style={[styles.headerTitleMain, { color: modalPalette.textPrimary }]}
+            numberOfLines={1}
+          >
+            {headerTitleText}
+          </Text>
+          <View style={styles.headerRateRow}>
+            <MaterialIcons name="trending-up" size={16} color={rateColor} />
+            <Text
+              style={[styles.headerRateText, { color: rateColor }]}
+              numberOfLines={1}
+            >
+              {rateLabel}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    if (!headerBalanceLabel) {
+      return undefined;
+    }
+    const balanceLabel = headerBalanceLabel;
+    return () => (
+      <View style={styles.headerTitleWrap}>
+        <Text
+          style={[styles.headerTitleMain, { color: modalPalette.textPrimary }]}
+          numberOfLines={1}
+        >
+          {headerTitleText}
+        </Text>
+        <Text
+          style={[styles.headerBalanceText, { color: modalPalette.textSecondary }]}
+          numberOfLines={1}
+        >
+          {balanceLabel}
+        </Text>
+      </View>
+    );
+  }, [
+    form.headerRateLabel,
+    form.isTransfer,
+    headerBalanceLabel,
+    headerTitleText,
+    modalPalette.textPrimary,
+    modalPalette.textSecondary,
+    rateColor,
+  ]);
+
+  const modalBg = modalPalette.background;
+  const topHeaderFeatherHeight = 108;
+  const topHeaderBlurTint = modalPalette.isDark ? 'dark' : 'light';
+  const topHeaderBlurBands = useMemo(
+    () => [
+      { key: 'b1', height: 38, intensity: 18 },
+      { key: 'b2', height: 50, intensity: 15 },
+      { key: 'b3', height: 60, intensity: 12 },
+      { key: 'b4', height: 68, intensity: 9 },
+      { key: 'b5', height: 76, intensity: 6 },
+      { key: 'b6', height: 84, intensity: 4 },
+      { key: 'b7', height: 91, intensity: 2 },
+      { key: 'b8', height: 97, intensity: 1 },
+    ],
+    [],
+  );
+  const topHeaderVeilColors = useMemo<
+    [string, string, string, string, string, string, string, string]
+  >(
+    () =>
+      modalPalette.isDark
+        ? [
+            'rgba(28, 28, 30, 0.90)',
+            'rgba(28, 28, 30, 0.78)',
+            'rgba(28, 28, 30, 0.56)',
+            'rgba(28, 28, 30, 0.34)',
+            'rgba(28, 28, 30, 0.16)',
+            'rgba(28, 28, 30, 0.06)',
+            'rgba(28, 28, 30, 0.02)',
+            'rgba(28, 28, 30, 0)',
+          ]
+        : [
+            'rgba(247, 247, 247, 0.90)',
+            'rgba(247, 247, 247, 0.78)',
+            'rgba(247, 247, 247, 0.56)',
+            'rgba(247, 247, 247, 0.34)',
+            'rgba(247, 247, 247, 0.16)',
+            'rgba(247, 247, 247, 0.06)',
+            'rgba(247, 247, 247, 0.02)',
+            'rgba(247, 247, 247, 0)',
+          ],
+    [modalPalette.isDark],
+  );
+  const bottomGradientColors = useMemo<[string, string]>(
+    () =>
+      modalPalette.isDark
+        ? ['rgba(28, 28, 30, 0)', modalPalette.background]
+        : ['rgba(247, 247, 247, 0)', modalPalette.background],
+    [modalPalette.background, modalPalette.isDark],
+  );
+  const keypadVisible = isKeypadOpen;
+  const bottomBarPaddingBottom = keypadVisible
+    ? Math.max(insets.bottom + 4, 14)
+    : Math.max(insets.bottom + 14, 28);
+
+  return (
+    <>
+      <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
+      <Stack.Screen
+        options={{
+          title: headerTitleText,
+          headerTitle: renderHeaderTitle,
+          headerTintColor: modalPalette.textPrimary,
+          headerTitleStyle: {
+            ...MODAL_TYPOGRAPHY.headerTitle,
+            color: modalPalette.textPrimary,
+          },
+          contentStyle: { backgroundColor: modalPalette.background },
+          unstable_headerLeftItems: () => [
+            {
+              type: 'button',
+              label: 'Закрыть',
+              icon: {
+                type: 'sfSymbol',
+                name: 'xmark',
+              },
+              onPress: form.closeModal,
+            },
+          ],
+          unstable_headerRightItems: () => [
+            {
+              type: 'button',
+              label: 'Шаблоны',
+              onPress: () => {},
+            },
+          ],
+        }}
+      />
+
+      <View style={[styles.container, { backgroundColor: modalBg }]}>
+        <Animated.ScrollView
+          ref={scrollRef}
+          style={styles.scroll}
+          contentInsetAdjustmentBehavior="never"
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={handleScroll}
+          onScrollBeginDrag={keypadVisible ? dismissCustomKeypad : undefined}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingBottom:
+                (keypadVisible ? AMOUNT_KEYPAD_HEIGHT : 0) +
+                92 +
+                bottomBarPaddingBottom,
+            },
+          ]}
+        >
+          <View style={styles.segmentWrap}>
+            <NativeSegmentedControl
+              values={OPERATION_LABELS}
+              selectedIndex={form.selectedSegmentIndex}
+              appearance={colors.isDark ? 'dark' : 'light'}
+              onChange={event =>
+                form.handleSegmentChange(event.nativeEvent.selectedSegmentIndex)
+              }
+              style={styles.segmentedControl}
+            />
+          </View>
+
+          {form.isTransfer ? (
+            <TransferCardsSection
+              sourceAccount={form.draft.account}
+              targetAccount={form.draft.targetAccount}
+              sourceBalance={form.sourceAccountBalance}
+              targetBalance={form.targetAccountBalance}
+              sourceExpression={expression}
+              targetExpression={targetExpression}
+              sourceCurrencySymbol={form.sourceCurrencySymbol}
+              targetCurrencySymbol={form.targetCurrencySymbol}
+              activeField={form.activeTransferField}
+              isKeypadOpen={keypadVisible}
+              sourceShakeTrigger={shakeTrigger}
+              targetShakeTrigger={targetShakeTrigger}
+              onPressSourceAmount={handlePressSourceAmount}
+              onPressTargetAmount={handlePressTargetAmount}
+              onOpenSourceAccountPicker={handleOpenAccountPicker}
+              onOpenTargetAccountPicker={handleOpenTargetAccountPicker}
+              onSwapAccounts={handleSwapTransferAccounts}
+            />
+          ) : (
+            <AmountSection
+              type={form.draft.type === 'income' ? 'income' : 'expense'}
+              account={form.draft.account}
+              expression={expression}
+              currencySymbol={form.amountCurrencySymbol}
+              shakeTrigger={shakeTrigger}
+              isKeypadOpen={keypadVisible}
+              onPressAmount={openCustomKeypad}
+              onOpenAccountPicker={handleOpenAccountPicker}
+            />
+          )}
+
+          <TransactionDetailsSection
+            draft={form.draft}
+            isTransfer={form.isTransfer}
+            formattedDateLabel={form.formattedDateLabel}
+            safeDate={form.safeDate}
+            datePickerVisible={form.datePickerVisible}
+            noteInputRef={noteInputRef}
+            onOpenCategoryPicker={handleOpenCategoryPicker}
+            onToggleDatePicker={handleToggleDatePicker}
+            onDateChange={form.handleDateChange}
+            onTimeChange={form.handleTimeChange}
+            onOpenTagsPicker={handleOpenTagsPicker}
+            onRecipientChange={form.setRecipient}
+            onRecipientFocus={dismissCustomKeypad}
+            onNoteChange={form.setNote}
+            onNoteFocus={scrollNoteIntoView}
+          />
+
+          <TransactionActionsSection
+            isSaving={form.isSaving}
+            isDeleting={form.isDeleting}
+            isPinned={form.isPinned}
+            canModifyExisting={form.canModifyExisting}
+            resolvedPhotoUri={form.resolvedPhotoUri}
+            onDuplicate={form.handleDuplicate}
+            onTogglePinned={form.togglePinned}
+            onTakePhoto={form.handleTakePhoto}
+            onPickPhoto={form.handlePickPhoto}
+            onRemovePhoto={form.handleRemovePhoto}
+            onDelete={form.handleDelete}
+          />
+        </Animated.ScrollView>
+
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.topHeaderBlurOverlay,
+            { height: topHeaderFeatherHeight },
+            topHeaderBlurAnimatedStyle,
+          ]}
+        >
+          {Platform.OS === 'ios'
+            ? topHeaderBlurBands.map(band => (
+                <BlurView
+                  key={band.key}
+                  intensity={band.intensity}
+                  tint={topHeaderBlurTint}
+                  pointerEvents="none"
+                  style={[styles.topHeaderBlurFill, { height: band.height }]}
+                />
+              ))
+            : null}
+          <LinearGradient
+            pointerEvents="none"
+            colors={topHeaderVeilColors}
+            locations={[0, 0.32, 0.50, 0.64, 0.76, 0.86, 0.94, 1]}
+            style={[
+              styles.topHeaderBlurFill,
+              { height: topHeaderFeatherHeight },
+            ]}
+          />
+        </Animated.View>
+
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.bottomDock,
+            { paddingBottom: bottomBarPaddingBottom },
+          ]}
+        >
+          <LinearGradient
+            pointerEvents="none"
+            colors={bottomGradientColors}
+            locations={keypadVisible ? [0, 0.14] : [0, 0.45]}
+            style={StyleSheet.absoluteFill}
+          />
+
+          <View
+            style={[
+              styles.saveButtonWrap,
+              keypadVisible && styles.saveButtonWrapAboveKeypad,
+            ]}
+          >
+            <SaveOperationButton
+              isSaving={form.isSaving}
+              isDeleting={form.isDeleting}
+              onSave={handleSavePress}
+            />
+          </View>
+
+          <AmountKeypad
+            visible={keypadVisible}
+            onKeyPress={handleKeypadPress}
+          />
+        </View>
+      </View>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingTop: 80,
+  },
+  topHeaderBlurOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  topHeaderBlurFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  bottomDock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 8,
+  },
+  saveButtonWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+  },
+  saveButtonWrapAboveKeypad: {
+    paddingBottom: 6,
+  },
+  segmentWrap: {
+    marginHorizontal: 20,
+    paddingTop: 16,
+    marginBottom: 14,
+  },
+  segmentedControl: {
+    width: '100%',
+    height: 36,
+  },
+  headerTitleWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitleMain: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    fontWeight: '600',
+    lineHeight: 20,
+    letterSpacing: -0.31,
+  },
+  headerBalanceText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    fontWeight: '400',
+    lineHeight: 16,
+    letterSpacing: -0.08,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  headerRateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 1,
+  },
+  headerRateText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+});
+
+export default TransactionFormScreen;

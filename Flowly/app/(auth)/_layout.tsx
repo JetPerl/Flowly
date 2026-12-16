@@ -1,19 +1,19 @@
 import React from 'react';
 import { Stack } from 'expo-router';
-import { useThemeColors } from '../../src/theme/useThemeColors';
+import { usePagePalette } from '@/shared/theme';
 
 export const unstable_settings = {
   anchor: 'welcome',
 };
 
 export default function AuthLayout() {
-  const colors = useThemeColors();
+  const pagePalette = usePagePalette();
 
   return (
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: colors.baseSurface },
+        contentStyle: { backgroundColor: pagePalette.background },
       }}
     >
       <Stack.Screen name="welcome" />

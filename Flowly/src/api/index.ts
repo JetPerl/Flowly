@@ -7,4 +7,5 @@ export * from './rates.api';
 export * from './operations.api';
 export * from './files.api';
 export * from './auth.api';
+export * from './users.api';
 export * from './statements.api';

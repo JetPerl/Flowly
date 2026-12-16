@@ -1,12 +1,19 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useThemeColors } from '../../../theme/useThemeColors';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { APP_FONT_FAMILY, HERO_CONTROL_SURFACE, useThemeColors } from '@/shared/theme';
+
+export type QuickActionIcon =
+  | { family?: 'ionicons'; name: keyof typeof Ionicons.glyphMap; size?: number }
+  | { family: 'material'; name: keyof typeof MaterialIcons.glyphMap; size?: number }
+  | { family: 'fa6'; name: string; size?: number };
 
 export type QuickActionItem = {
   key: string;
   label: string;
-  iconName: keyof typeof Ionicons.glyphMap;
+  icon: QuickActionIcon;
   onPress: () => void;
 };
 
@@ -15,12 +22,23 @@ type QuickActionsProps = {
   iconColor?: string;
 };
 
+function renderActionIcon(icon: QuickActionIcon, color: string) {
+  const size = icon.size ?? 24;
+  if (icon.family === 'material') {
+    return <MaterialIcons name={icon.name} size={size} color={color} />;
+  }
+  if (icon.family === 'fa6') {
+    return <FontAwesome6 name={icon.name} size={size} color={color} />;
+  }
+  return <Ionicons name={icon.name} size={size} color={color} />;
+}
+
 export const QuickActions: React.FC<QuickActionsProps> = ({
   actions,
   iconColor,
 }) => {
   const colors = useThemeColors();
-  const resolvedIconColor = iconColor ?? colors.quickActionIcon;
+  const resolvedIconColor = iconColor ?? HERO_CONTROL_SURFACE.foreground;
 
   return (
     <View style={styles.row}>
@@ -34,19 +52,16 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
           <View
             style={[
               styles.iconBox,
-              {
-                backgroundColor: colors.glassSurface,
-                borderColor: colors.glassBorder,
-                shadowOpacity: colors.isDark ? 0 : 0.08,
-                elevation: colors.isDark ? 0 : 4,
-              },
+              colors.isDark ? styles.iconBoxDark : styles.iconBoxLight,
             ]}
           >
-            <Ionicons name={action.iconName} size={24} color={resolvedIconColor} />
+            {renderActionIcon(action.icon, resolvedIconColor)}
           </View>
           <Text
-            style={[styles.label, { color: colors.heroTextMain }]}
+            style={styles.label}
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
           >
             {action.label}
           </Text>
@@ -61,10 +76,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    marginTop: 16,
+    gap: 8,
+    marginTop: 10,
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 4,
     paddingBottom: 6,
   },
   item: { flex: 1, alignItems: 'center' },
@@ -72,17 +87,22 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
+  },
+  iconBoxLight: {
+    backgroundColor: HERO_CONTROL_SURFACE.backgroundLight,
+  },
+  iconBoxDark: {
+    backgroundColor: HERO_CONTROL_SURFACE.backgroundDark,
   },
   label: {
+    fontFamily: APP_FONT_FAMILY,
     marginTop: 8,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
+    letterSpacing: -0.1,
     textAlign: 'center',
+    color: HERO_CONTROL_SURFACE.foreground,
   },
 });

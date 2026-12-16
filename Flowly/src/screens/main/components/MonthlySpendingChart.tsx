@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Dimensions, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { CurveType, LineChart } from 'react-native-gifted-charts';
-import { useThemeColors } from '../../../theme/useThemeColors';
+import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 import { SurfaceCard } from '../../../components/SurfaceCard';
 
 type TrendPoint = {
@@ -52,8 +52,9 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
     textMainColor,
 }) => {
     const colors = useThemeColors();
-    const resolvedTextMain = textMainColor ?? colors.textMain;
-    const resolvedTextSecondary = textSecondaryColor ?? colors.textSecondary;
+    const pagePalette = usePagePalette();
+    const resolvedTextMain = textMainColor ?? pagePalette.textPrimary;
+    const resolvedTextSecondary = textSecondaryColor ?? pagePalette.textSecondary;
 
     const [chartWidth, setChartWidth] = useState(
         Math.max(Dimensions.get('window').width - 64, 240),
@@ -180,10 +181,10 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
                         },
                     ]}
                 >
-                    <Text style={[styles.tooltipLabel, { color: colors.textSecondary }]}>
+                    <Text style={[styles.tooltipLabel, { color: resolvedTextSecondary }]}>
                         {label}
                     </Text>
-                    <Text style={[styles.tooltipValue, { color: colors.textMain }]}>
+                    <Text style={[styles.tooltipValue, { color: resolvedTextMain }]}>
                         {formatCurrency(val, true, currency)}
                     </Text>
                 </View>
@@ -197,8 +198,8 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
             colors.isDark,
             colors.elevatedSurface,
             colors.border,
-            colors.textSecondary,
-            colors.textMain,
+            resolvedTextSecondary,
+            resolvedTextMain,
         ],
     );
 
@@ -346,14 +347,18 @@ const styles = StyleSheet.create({
         minWidth: 0,
     },
     eyebrow: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 13,
         lineHeight: 18,
         fontWeight: '500',
+        letterSpacing: -0.08,
     },
     title: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 19,
         lineHeight: 24,
         fontWeight: '700',
+        letterSpacing: -0.35,
         marginTop: 3,
     },
     totalBlock: {
@@ -361,13 +366,17 @@ const styles = StyleSheet.create({
         flexShrink: 0,
     },
     totalLabel: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 13,
         lineHeight: 18,
+        letterSpacing: -0.08,
     },
     totalValue: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 21,
         lineHeight: 26,
         fontWeight: '700',
+        letterSpacing: -0.35,
         marginTop: 3,
         fontVariant: ['tabular-nums'],
     },
@@ -384,11 +393,13 @@ const styles = StyleSheet.create({
         zIndex: 2,
     },
     yAxisText: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 11,
         marginLeft: -4,
         fontVariant: ['tabular-nums'],
     },
     xAxisText: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 11,
         textAlign: 'center',
         minWidth: 22,
@@ -406,10 +417,12 @@ const styles = StyleSheet.create({
         elevation: 3,
     },
     tooltipLabel: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 11,
         opacity: 0.9,
     },
     tooltipValue: {
+        fontFamily: APP_FONT_FAMILY,
         fontSize: 14,
         fontWeight: '700',
         marginTop: 2,

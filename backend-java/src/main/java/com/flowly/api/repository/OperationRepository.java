@@ -20,6 +20,36 @@ public interface OperationRepository extends JpaRepository<Operation, Integer> {
             JOIN FETCH o.account
             LEFT JOIN FETCH o.category
             WHERE o.account.id IN :accountIds
+            ORDER BY o.date DESC, o.id DESC
+            """)
+    List<Operation> findFirstPage(
+            @Param("accountIds") List<Integer> accountIds,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT o FROM Operation o
+            JOIN FETCH o.account
+            LEFT JOIN FETCH o.category
+            WHERE o.account.id IN :accountIds
+              AND (
+                o.date < :cursorDate
+                OR (o.date = :cursorDate AND o.id < :cursorId)
+              )
+            ORDER BY o.date DESC, o.id DESC
+            """)
+    List<Operation> findOperationsAfterDateAndId(
+            @Param("accountIds") List<Integer> accountIds,
+            @Param("cursorDate") OffsetDateTime cursorDate,
+            @Param("cursorId") Integer cursorId,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT o FROM Operation o
+            JOIN FETCH o.account
+            LEFT JOIN FETCH o.category
+            WHERE o.account.id IN :accountIds
               AND (:cursor IS NULL OR o.id < :cursor)
             ORDER BY o.date DESC, o.id DESC
             """)

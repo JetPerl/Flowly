@@ -1,85 +1,34 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
-  useColorScheme,
-  useWindowDimensions,
   View,
 } from 'react-native';
-import {
-  cancelAnimation,
-  Easing,
-  useDerivedValue,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
-import {
-  Canvas,
-  LinearGradient,
-  RadialGradient,
-  Rect,
-  vec,
-} from '@shopify/react-native-skia';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SECURITY_CODE_LENGTH, sanitizeSecurityCode } from '../../../src/securityCode';
 import { useSecurityCode } from '../../../src/security/SecurityCodeProvider';
-import { buildFlowlyPalette } from '../../../src/theme/backdropPalette';
-import { useThemeColors } from '../../../src/theme/useThemeColors';
-
-const LINEAR_POSITIONS = [0, 0.26, 0.54, 0.8, 1];
-const RADIAL_POSITIONS = [0, 0.48, 1];
+import {
+  APP_FONT_FAMILY,
+  MODAL_TYPOGRAPHY,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 
 export default function SecurityCodeScreen() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
   const colors = useThemeColors();
-  const palette = useMemo(() => buildFlowlyPalette('emerald', colorScheme), [colorScheme]);
-  const { width, height } = useWindowDimensions();
+  const modalPalette = useModalPalette();
 
   const [code, setCode] = useState('');
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<any>(null);
   const { enable } = useSecurityCode();
-
-  const driftA = useSharedValue(0);
-  const driftB = useSharedValue(0);
-
-  useEffect(() => {
-    driftA.value = withRepeat(
-      withTiming(1, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
-      -1,
-      true,
-    );
-    driftB.value = withRepeat(
-      withTiming(1, { duration: 10500, easing: Easing.inOut(Easing.sin) }),
-      -1,
-      true,
-    );
-    return () => {
-      cancelAnimation(driftA);
-      cancelAnimation(driftB);
-    };
-  }, [driftA, driftB]);
-
-  const glow1Center = useDerivedValue(() =>
-    vec(width * 0.84 - driftA.value * 36, -height * 0.03 + driftB.value * 26),
-  );
-  const glow2Center = useDerivedValue(() =>
-    vec(width * 0.1 + driftB.value * 34, height * 0.16 - driftA.value * 22),
-  );
-  const glow3Center = useDerivedValue(() =>
-    vec(
-      width * 0.5 + (driftA.value - 0.5) * 44,
-      height * 0.34 + (driftB.value - 0.5) * 28,
-    ),
-  );
 
   useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 200);
@@ -101,50 +50,15 @@ export default function SecurityCodeScreen() {
     }
   }, [code, enable, router, saving]);
 
-  const cardBg = colors.isDark
-    ? 'rgba(21, 26, 32, 0.92)'
-    : 'rgba(255, 255, 255, 0.94)';
-  const cellBg = colors.isDark ? colors.elevatedSurface : '#FFFFFF';
-  const primaryColor = colors.income;
+  const cardBg = modalPalette.block;
+  const cellBg = modalPalette.isDark ? modalPalette.blockElevated : modalPalette.background;
+  const primaryBtnBg = modalPalette.isDark ? '#FFFFFF' : modalPalette.textPrimary;
+  const primaryBtnText = modalPalette.isDark ? '#121417' : '#FFFFFF';
+  const activeBorderColor = modalPalette.textPrimary;
 
   return (
-    <View style={[styles.bg, { backgroundColor: palette.baseSurface }]}>
-      <StatusBar barStyle={palette.isDark ? 'light-content' : 'dark-content'} />
-
-      <Canvas pointerEvents="none" style={[StyleSheet.absoluteFill, { width, height }]}>
-        <Rect x={0} y={0} width={width} height={height}>
-          <LinearGradient
-            start={vec(width * 0.12, 0)}
-            end={vec(width * 0.88, height)}
-            colors={palette.gradientColors}
-            positions={LINEAR_POSITIONS}
-          />
-        </Rect>
-        <Rect x={0} y={0} width={width} height={height}>
-          <RadialGradient
-            c={glow1Center}
-            r={width * 1.12}
-            colors={palette.glowPrimaryColors}
-            positions={RADIAL_POSITIONS}
-          />
-        </Rect>
-        <Rect x={0} y={0} width={width} height={height}>
-          <RadialGradient
-            c={glow2Center}
-            r={width * 0.92}
-            colors={palette.glowSecondaryColors}
-            positions={RADIAL_POSITIONS}
-          />
-        </Rect>
-        <Rect x={0} y={0} width={width} height={height}>
-          <RadialGradient
-            c={glow3Center}
-            r={width * 0.78}
-            colors={palette.glowAccentColors}
-            positions={RADIAL_POSITIONS}
-          />
-        </Rect>
-      </Canvas>
+    <View style={[styles.bg, { backgroundColor: modalPalette.background }]}>
+      <StatusBar barStyle={modalPalette.isDark ? 'light-content' : 'dark-content'} />
 
       <SafeAreaView style={styles.safe}>
         <Stack.Screen
@@ -152,8 +66,11 @@ export default function SecurityCodeScreen() {
             title: 'Защитный код',
             headerTransparent: true,
             headerShown: true,
-            headerTintColor: palette.heroTextMain,
-            headerTitleStyle: { color: palette.heroTextMain },
+            headerTintColor: modalPalette.textPrimary,
+            headerTitleStyle: {
+              ...MODAL_TYPOGRAPHY.headerTitle,
+              color: modalPalette.textPrimary,
+            },
           }}
         />
         <KeyboardAvoidingView
@@ -166,16 +83,16 @@ export default function SecurityCodeScreen() {
                 styles.card,
                 {
                   backgroundColor: cardBg,
-                  borderColor: colors.border,
+                  borderColor: modalPalette.blockBorder,
                   shadowOpacity: colors.isDark ? 0 : 0.08,
                   elevation: colors.isDark ? 0 : 4,
                 },
               ]}
             >
-              <Text style={[styles.title, { color: colors.textMain }]}>
+              <Text style={[styles.title, { color: modalPalette.textPrimary }]}>
                 Введите защитный код
               </Text>
-              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              <Text style={[styles.subtitle, { color: modalPalette.textSecondary }]}>
                 Придумайте 4-значный код для блокировки приложения. Держите его в секрете.
               </Text>
 
@@ -191,10 +108,10 @@ export default function SecurityCodeScreen() {
                           styles.codeCell,
                           {
                             backgroundColor: cellBg,
-                            borderColor: active ? primaryColor : colors.border,
+                            borderColor: active ? activeBorderColor : modalPalette.blockBorder,
                           },
                           active && {
-                            shadowColor: primaryColor,
+                            shadowColor: activeBorderColor,
                             shadowOpacity: colors.isDark ? 0 : 0.14,
                             shadowRadius: 6,
                             shadowOffset: { width: 0, height: 2 },
@@ -202,7 +119,7 @@ export default function SecurityCodeScreen() {
                           },
                         ]}
                       >
-                        <Text style={[styles.codeCellText, { color: colors.textMain }]}>
+                        <Text style={[styles.codeCellText, { color: modalPalette.textPrimary }]}>
                           {filled ? '•' : ''}
                         </Text>
                       </View>
@@ -230,18 +147,18 @@ export default function SecurityCodeScreen() {
                 <Pressable
                   style={[
                     styles.buttonPrimary,
-                    { backgroundColor: primaryColor },
+                    { backgroundColor: primaryBtnBg },
                     (code.length !== SECURITY_CODE_LENGTH || saving) && styles.buttonDisabled,
                   ]}
                   disabled={code.length !== SECURITY_CODE_LENGTH || saving}
                   onPress={handleComplete}
                 >
-                  <Text style={styles.buttonPrimaryText}>
+                  <Text style={[styles.buttonPrimaryText, { color: primaryBtnText }]}>
                     {saving ? 'Сохранение...' : 'Сохранить'}
                   </Text>
                 </Pressable>
                 <Pressable style={styles.buttonGhost} onPress={() => router.back()}>
-                  <Text style={[styles.buttonGhostText, { color: colors.textMain }]}>
+                  <Text style={[styles.buttonGhostText, { color: modalPalette.textPrimary }]}>
                     Отмена
                   </Text>
                 </Pressable>
@@ -282,12 +199,16 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
   },
   title: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 22,
     fontWeight: '700',
+    letterSpacing: -0.35,
   },
   subtitle: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 15,
     lineHeight: 22,
+    letterSpacing: -0.23,
   },
   codeWrap: {
     marginTop: 12,
@@ -306,6 +227,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   codeCellText: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 26,
     fontWeight: '700',
   },
@@ -329,16 +251,19 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   buttonPrimaryText: {
-    color: '#FFFFFF',
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
+    letterSpacing: -0.31,
   },
   buttonGhost: {
     alignItems: 'center',
     paddingVertical: 10,
   },
   buttonGhostText: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 15,
     fontWeight: '600',
+    letterSpacing: -0.23,
   },
 });

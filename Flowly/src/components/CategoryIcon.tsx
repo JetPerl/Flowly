@@ -43,7 +43,7 @@ const normalizeColor = (value?: string | null): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
-const CategoryIcon: React.FC<Props> = ({
+const CategoryIconComponent: React.FC<Props> = ({
   name,
   size = 22,
   color,
@@ -61,36 +61,26 @@ const CategoryIcon: React.FC<Props> = ({
     : false;
   const shouldApplyFill = isFillOnlyIcon;
   const IconComponent = normalizedName ? resolveCategoryIcon(normalizedName) : undefined;
-  const iconModule = normalizedName
-    ? (categoryIcons as Record<string, any>)[normalizedName]
-    : undefined;
 
   const containerBackground = backgroundColor ?? undefined;
   const fallbackBackground = fallbackColor ?? backgroundColor ?? undefined;
 
   let iconUri: string | null = null;
-  if (iconModule) {
-    try {
-      const resolved = Image.resolveAssetSource(iconModule);
-      iconUri = resolved?.uri || null;
-    } catch {
-      // ignore resolution errors and fall back to a plain circle
+  if (!IconComponent && normalizedName) {
+    const iconModule = (categoryIcons as Record<string, any>)[normalizedName];
+    if (iconModule) {
+      try {
+        const resolved = Image.resolveAssetSource(iconModule);
+        iconUri = resolved?.uri || null;
+      } catch {
+        // ignore resolution errors and fall back to a plain circle
+      }
     }
   }
 
   const innerSize = Math.round(size * 0.72);
 
   if (!IconComponent && !iconUri) {
-    if (__DEV__ && normalizedName) {
-      console.warn(
-        '[CategoryIcon] Fallback',
-        normalizedName,
-        'mod type',
-        typeof iconModule,
-        'keys',
-        iconModule ? Object.keys(iconModule) : [],
-      );
-    }
     return (
       <View
         style={[
@@ -162,5 +152,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E5E7EB',
   },
 });
+
+const CategoryIcon = React.memo(CategoryIconComponent);
 
 export default CategoryIcon;
