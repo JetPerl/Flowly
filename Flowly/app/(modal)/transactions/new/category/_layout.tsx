@@ -1,11 +1,10 @@
 import React from 'react';
 import { router, Stack } from 'expo-router';
-import { Pressable, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useThemeColors } from '../../../../../src/theme/useThemeColors';
+import { MODAL_TYPOGRAPHY, useModalPalette } from '@/shared/theme';
+import { createModalHeaderButtons } from '@/shared/ui';
 
 export default function CategoryLayout() {
-  const colors = useThemeColors();
+  const modalPalette = useModalPalette();
 
   return (
     <Stack
@@ -16,54 +15,25 @@ export default function CategoryLayout() {
         headerShown: true,
         headerTransparent: true,
         headerShadowVisible: false,
-        headerTintColor: colors.textMain,
-        headerTitleStyle: { color: colors.textMain },
-        contentStyle: { backgroundColor: colors.baseSurface },
+        headerTintColor: modalPalette.textPrimary,
+        headerTitleStyle: {
+          ...MODAL_TYPOGRAPHY.headerTitle,
+          color: modalPalette.textPrimary,
+        },
+        contentStyle: { backgroundColor: modalPalette.background },
         headerSearchBarOptions: {
           placeholder: 'Поиск',
           placement: 'stacked',
           hideWhenScrolling: false,
-          textColor: colors.textMain,
-          headerIconColor: colors.textSecondary,
-          hintTextColor: colors.textSecondary,
+          textColor: modalPalette.textPrimary,
+          headerIconColor: modalPalette.textSecondary,
+          hintTextColor: modalPalette.textSecondary,
         },
-        headerLeft: () => (
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={8}
-            style={{
-              width: 32,
-              height: 33,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginLeft: 2,
-            }}
-          >
-            <Ionicons name="close-outline" size={33} color={colors.textMain} />
-          </Pressable>
-        ),
-        headerRight: () => (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              marginRight: 6,
-            }}
-          >
-            <Pressable
-              onPress={() => router.push('/transactions/new/category-new')}
-              hitSlop={8}
-              style={{
-                width: 42,
-                height: 32,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Ionicons name="add-outline" size={32} color={colors.textMain} />
-            </Pressable>
-          </View>
-        ),
+        ...createModalHeaderButtons({
+          tintColor: modalPalette.textPrimary,
+          onClose: () => router.back(),
+          onAdd: () => router.push('/transactions/new/category-new'),
+        }),
       }}
     />
   );

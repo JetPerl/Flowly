@@ -1,0 +1,7 @@
+{
+  "name": "ios-page-control",
+  "version": "1.0.0",
+  "description": "Minimal native iOS UIPageControl view for Flowly BalanceSlider",
+  "main": "index.tsx",
+  "private": true
+}

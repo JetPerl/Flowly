@@ -12,15 +12,16 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 // @ts-ignore
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
-import CrossIcon from '../../../../assets/icons/menu/cross.svg';
+import CrossIcon from '../../../../../assets/icons/menu/cross.svg';
 import {
   getCurrentLocation,
   requestLocationPermission,
   type ReverseGeocodeResult,
   type UserLocationEvent,
-} from '../../../../src/location/locationService';
-import { useTransactionDraft } from '../../../../src/context/_TransactionDraftContext';
-import { useThemeColors } from '../../../../src/theme/useThemeColors';
+} from '@/location/locationService';
+import { useTransactionDraft } from '@/context/_TransactionDraftContext';
+import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
+import { createModalHeaderButtons } from '@/shared/ui';
 
 type LocationSearchResult = {
   title: string;
@@ -103,6 +104,7 @@ const formatAddressLabel = (title: string, subtitle?: string) =>
 export default function TransactionLocationScreen() {
   const router = useRouter();
   const colors = useThemeColors();
+  const modalPalette = useModalPalette();
   const accentColor = colors.income || '#2BAF8C';
   const { draft, setPlace } = useTransactionDraft();
   const [mapRegion, setMapRegion] = useState<Region>(defaultRegion);
@@ -207,20 +209,22 @@ export default function TransactionLocationScreen() {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
+    <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
       <Stack.Screen
         options={{
           title: 'Место',
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={handleSave}
-              disabled={!selectedLocation}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              style={{ opacity: selectedLocation ? 1 : 0.4 }}
-            >
-              <Text style={[styles.headerActionText, { color: accentColor }]}>Сохранить</Text>
-            </TouchableOpacity>
-          ),
+          headerTintColor: modalPalette.textPrimary,
+          headerTitleStyle: {
+            ...MODAL_TYPOGRAPHY.headerTitle,
+            color: modalPalette.textPrimary,
+          },
+          ...createModalHeaderButtons({
+            tintColor: modalPalette.textPrimary,
+            onClose: () => router.back(),
+            onSave: handleSave,
+            saveDisabled: !selectedLocation,
+            saveAccentColor: accentColor,
+          }),
         }}
       />
 
@@ -228,16 +232,16 @@ export default function TransactionLocationScreen() {
         style={[
           styles.searchWrapper,
           {
-            borderColor: colors.border,
-            backgroundColor: colors.cardSurface,
+            borderColor: modalPalette.blockBorder,
+            backgroundColor: modalPalette.block,
           },
         ]}
       >
-        <Text style={[styles.searchIcon, { color: colors.textSecondary }]}>🔍</Text>
+        <Text style={[styles.searchIcon, { color: modalPalette.textSecondary }]}>🔍</Text>
         <TextInput
-          style={[styles.searchInput, { color: colors.textMain }]}
+          style={[styles.searchInput, { color: modalPalette.textPrimary }]}
           placeholder="Выберите место или адрес"
-          placeholderTextColor={colors.textSecondary}
+          placeholderTextColor={modalPalette.textSecondary}
           value={locationSearch}
           onChangeText={text => {
             setLocationSearch(text);
@@ -247,7 +251,11 @@ export default function TransactionLocationScreen() {
           returnKeyType="search"
         />
         {locationSearchLoading ? (
-          <ActivityIndicator size="small" color={accentColor} style={{ marginLeft: 6 }} />
+          <ActivityIndicator
+            size="small"
+            color={modalPalette.textSecondary}
+            style={{ marginLeft: 6 }}
+          />
         ) : null}
         {locationSearch.length > 0 ? (
           <TouchableOpacity
@@ -257,7 +265,7 @@ export default function TransactionLocationScreen() {
             }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <CrossIcon width={16} height={16} stroke={colors.textSecondary} />
+            <CrossIcon width={16} height={16} stroke={modalPalette.textSecondary} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -289,9 +297,9 @@ export default function TransactionLocationScreen() {
         </MapView>
         <LinearGradient
           colors={
-            colors.isDark
-              ? ['rgba(18,20,23,0.92)', 'rgba(18,20,23,0.55)', 'rgba(18,20,23,0.0)']
-              : ['rgba(255,255,255,0.96)', 'rgba(255,255,255,0.88)', 'rgba(255,255,255,0.0)']
+            modalPalette.isDark
+              ? ['rgba(28,28,30,0.92)', 'rgba(28,28,30,0.55)', 'rgba(28,28,30,0.0)']
+              : ['rgba(247,247,247,0.96)', 'rgba(247,247,247,0.88)', 'rgba(247,247,247,0.0)']
           }
           style={styles.mapGradient}
           pointerEvents="none"
@@ -303,8 +311,8 @@ export default function TransactionLocationScreen() {
           style={[
             styles.suggestions,
             {
-              backgroundColor: colors.elevatedSurface,
-              borderColor: colors.border,
+              backgroundColor: modalPalette.block,
+              borderColor: modalPalette.blockBorder,
               borderWidth: StyleSheet.hairlineWidth,
             },
           ]}
@@ -320,8 +328,8 @@ export default function TransactionLocationScreen() {
                 activeOpacity={0.7}
                 onPress={() => selectLocationResult(item)}
               >
-                <Text style={[styles.suggestionTitle, { color: colors.textMain }]}>{item.title}</Text>
-                <Text style={[styles.suggestionSubtitle, { color: colors.textSecondary }]}>
+                <Text style={[styles.suggestionTitle, { color: modalPalette.textPrimary }]}>{item.title}</Text>
+                <Text style={[styles.suggestionSubtitle, { color: modalPalette.textSecondary }]}>
                   {item.subtitle}
                 </Text>
               </TouchableOpacity>
@@ -330,25 +338,25 @@ export default function TransactionLocationScreen() {
         </View>
       ) : null}
 
-      <View style={[styles.infoCard, { backgroundColor: colors.cardSurface, borderTopColor: colors.border }]}>
+      <View style={[styles.infoCard, { backgroundColor: modalPalette.block, borderTopColor: modalPalette.blockBorder }]}>
         {selectedAddress ? (
           <View style={styles.infoRow}>
             <Text style={styles.infoPin}>📍</Text>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.infoTitle, { color: colors.textMain }]}>{selectedAddress.title}</Text>
+              <Text style={[styles.infoTitle, { color: modalPalette.textPrimary }]}>{selectedAddress.title}</Text>
               {selectedAddress.subtitle ? (
-                <Text style={[styles.infoSubtitle, { color: colors.textSecondary }]}>
+                <Text style={[styles.infoSubtitle, { color: modalPalette.textSecondary }]}>
                   {selectedAddress.subtitle}
                 </Text>
               ) : null}
             </View>
           </View>
         ) : selectedLocation ? (
-          <Text style={[styles.infoPlaceholder, { color: colors.textSecondary }]}>
+          <Text style={[styles.infoPlaceholder, { color: modalPalette.textSecondary }]}>
             Выбрана точка на карте
           </Text>
         ) : (
-          <Text style={[styles.infoPlaceholder, { color: colors.textSecondary }]}>
+          <Text style={[styles.infoPlaceholder, { color: modalPalette.textSecondary }]}>
             Долгий тап по карте или выберите подсказку
           </Text>
         )}
@@ -374,8 +382,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerActionText: {
-    fontSize: 16,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.rowTitleMedium,
   },
   searchWrapper: {
     flexDirection: 'row',
@@ -393,7 +400,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
+    ...MODAL_TYPOGRAPHY.rowTitle,
   },
   mapWrapper: {
     flex: 1,
@@ -429,11 +436,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   suggestionTitle: {
-    fontSize: 16,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.rowTitleMedium,
   },
   suggestionSubtitle: {
-    fontSize: 13,
+    ...MODAL_TYPOGRAPHY.secondary,
     marginTop: 4,
   },
   infoCard: {
@@ -451,15 +457,14 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   infoTitle: {
-    fontSize: 16,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.rowTitleMedium,
   },
   infoSubtitle: {
-    fontSize: 13,
+    ...MODAL_TYPOGRAPHY.secondary,
     marginTop: 2,
   },
   infoPlaceholder: {
-    fontSize: 14,
+    ...MODAL_TYPOGRAPHY.secondary,
   },
   saveButton: {
     borderRadius: 14,
@@ -468,7 +473,6 @@ const styles = StyleSheet.create({
   },
   saveButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.rowTitleMedium,
   },
 });

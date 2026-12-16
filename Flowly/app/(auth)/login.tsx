@@ -14,11 +14,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../../src/auth/AuthContext';
-import { useThemeColors } from '../../src/theme/useThemeColors';
+import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
   const { login } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -47,15 +48,15 @@ export default function LoginScreen() {
     }
   };
 
-  const inputBg = colors.isDark ? '#191B20' : colors.cardSurface;
-  const activeBtnBg = colors.isDark ? '#FFFFFF' : '#0B0D10';
-  const activeBtnText = colors.isDark ? '#0B0D10' : '#FFFFFF';
-  const disabledBtnBg = colors.isDark ? '#2C2F36' : '#E2E6EC';
-  const disabledBtnText = colors.isDark ? '#7A7F88' : '#94A3B8';
+  const inputBg = pagePalette.block;
+  const activeBtnBg = pagePalette.isDark ? '#FFFFFF' : '#0B0D10';
+  const activeBtnText = pagePalette.isDark ? '#0B0D10' : '#FFFFFF';
+  const disabledBtnBg = pagePalette.isDark ? '#242426' : '#E2E6EC';
+  const disabledBtnText = pagePalette.textSecondary;
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.baseSurface }]}>
-      <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
+    <SafeAreaView style={[styles.container, { backgroundColor: pagePalette.background }]}>
+      <StatusBar barStyle={pagePalette.isDark ? 'light-content' : 'dark-content'} />
       <Stack.Screen
         options={{
           headerShown: true,
@@ -63,7 +64,7 @@ export default function LoginScreen() {
           headerTitle: '',
           headerBackTitle: '',
           headerBackButtonDisplayMode: 'minimal',
-          headerTintColor: colors.textMain,
+          headerTintColor: pagePalette.textPrimary,
           headerStyle: { backgroundColor: 'transparent' },
         }}
       />
@@ -73,8 +74,8 @@ export default function LoginScreen() {
       >
         <View style={styles.inner}>
           <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.textMain }]}>С возвращением</Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            <Text style={[styles.title, { color: pagePalette.textPrimary }]}>С возвращением</Text>
+            <Text style={[styles.subtitle, { color: pagePalette.textSecondary }]}>
               Введите email и пароль, связанные с вашим аккаунтом Flowly
             </Text>
           </View>
@@ -85,19 +86,19 @@ export default function LoginScreen() {
                 styles.input,
                 {
                   backgroundColor: inputBg,
-                  color: colors.textMain,
-                  borderColor: colors.border,
-                  borderWidth: colors.isDark ? 0 : StyleSheet.hairlineWidth,
+                  color: pagePalette.textPrimary,
+                  borderColor: pagePalette.blockBorder,
+                  borderWidth: pagePalette.isDark ? 0 : StyleSheet.hairlineWidth,
                 },
               ]}
               value={email}
               onChangeText={setEmail}
               placeholder="Укажите свой email"
-              placeholderTextColor={colors.textSecondary}
+              placeholderTextColor={pagePalette.textSecondary}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
-              keyboardAppearance={colors.isDark ? 'dark' : 'light'}
+              keyboardAppearance={pagePalette.isDark ? 'dark' : 'light'}
             />
 
             <View style={styles.passwordWrap}>
@@ -107,19 +108,19 @@ export default function LoginScreen() {
                   styles.passwordInput,
                   {
                     backgroundColor: inputBg,
-                    color: colors.textMain,
-                    borderColor: colors.border,
-                    borderWidth: colors.isDark ? 0 : StyleSheet.hairlineWidth,
+                    color: pagePalette.textPrimary,
+                    borderColor: pagePalette.blockBorder,
+                    borderWidth: pagePalette.isDark ? 0 : StyleSheet.hairlineWidth,
                   },
                 ]}
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Введите пароль"
-                placeholderTextColor={colors.textSecondary}
+                placeholderTextColor={pagePalette.textSecondary}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
-                keyboardAppearance={colors.isDark ? 'dark' : 'light'}
+                keyboardAppearance={pagePalette.isDark ? 'dark' : 'light'}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(prev => !prev)}
@@ -129,7 +130,7 @@ export default function LoginScreen() {
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={20}
-                  color={colors.textSecondary}
+                  color={pagePalette.textSecondary}
                 />
               </TouchableOpacity>
             </View>
@@ -138,7 +139,7 @@ export default function LoginScreen() {
               onPress={() => router.push('/(auth)/register')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.underlineLink, { color: colors.textSecondary }]}>
+              <Text style={[styles.underlineLink, { color: pagePalette.textSecondary }]}>
                 Нет аккаунта Flowly?
               </Text>
             </TouchableOpacity>
@@ -161,7 +162,7 @@ export default function LoginScreen() {
               ]}
             >
               {submitting ? (
-                <ActivityIndicator color={canSubmit ? activeBtnText : colors.textMain} />
+                <ActivityIndicator color={canSubmit ? activeBtnText : pagePalette.textPrimary} />
               ) : (
                 <Text
                   style={[
@@ -198,11 +199,13 @@ const styles = StyleSheet.create({
     marginBottom: 26,
   },
   title: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 32,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
   subtitle: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
     lineHeight: 22,
   },
@@ -210,6 +213,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   input: {
+    fontFamily: APP_FONT_FAMILY,
     height: 54,
     borderRadius: 16,
     paddingHorizontal: 16,
@@ -229,11 +233,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   underlineLink: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 15,
     textDecorationLine: 'underline',
     marginTop: 2,
   },
   errorText: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 13,
     marginTop: 12,
   },
@@ -248,6 +254,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   continueBtnText: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 17,
     fontWeight: '600',
   },

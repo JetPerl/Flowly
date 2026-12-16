@@ -8,15 +8,17 @@ import React, {
   type ReactNode,
 } from 'react';
 import { DeviceEventEmitter } from 'react-native';
+import { clearQueryCache, queryClient, queryKeys } from '@/core/query';
 import {
   AUTH_SESSION_EXPIRED_EVENT,
   clearSessionTokens,
   getAuthToken,
   getRefreshToken,
-} from '../api/client';
-import { loginUser, logoutUser, registerUser } from '../api/auth.api';
-import { fetchCurrentUser, updateCurrentUser } from '../api/users.api';
-import type { LoginRequest, RegisterRequest, UserProfile } from '../types/auth';
+  isApiError,
+} from '@/services/http';
+import { loginUser, logoutUser, registerUser } from '@/api/auth.api';
+import { fetchCurrentUser, updateCurrentUser } from '@/entities/user/api';
+import type { LoginRequest, RegisterRequest, UserProfile } from '@/types/auth';
 
 type AuthContextValue = {
   isAuthenticated: boolean;
@@ -41,11 +43,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const profile = await fetchCurrentUser();
       setUser(profile);
       setIsAuthenticated(true);
+      queryClient.setQueryData(queryKeys.user.me(), profile);
       return profile;
-    } catch (err: any) {
-      const message = String(err?.message || '');
-      if (message.includes('[401]') || message.includes('[403]')) {
+    } catch (err: unknown) {
+      if (isApiError(err) && (err.kind === 'unauthorized' || err.kind === 'forbidden')) {
         await clearSessionTokens(false);
+        clearQueryCache();
         setUser(null);
         setIsAuthenticated(false);
       }
@@ -83,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(AUTH_SESSION_EXPIRED_EVENT, () => {
+      clearQueryCache();
       setIsAuthenticated(false);
       setUser(null);
     });
@@ -121,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await logoutUser();
+    clearQueryCache();
     setUser(null);
     setIsAuthenticated(false);
   }, []);
@@ -129,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const normalized = currency.trim().toUpperCase();
     const updated = await updateCurrentUser({ baseCurrency: normalized });
     setUser(updated);
+    queryClient.setQueryData(queryKeys.user.me(), updated);
     return updated;
   }, []);
 

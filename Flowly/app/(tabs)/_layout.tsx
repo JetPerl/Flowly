@@ -11,12 +11,12 @@ export default function TabLayout() {
       Platform.OS === 'ios'
         ? DynamicColorIOS({
             dark: '#FFFFFF',
-            light: '#2BAF8C',
+            light: '#000000',
           })
         : colors.isDark
           ? '#FFFFFF'
-          : colors.income,
-    [colors.income, colors.isDark],
+          : '#000000',
+    [colors.isDark],
   );
 
   return (

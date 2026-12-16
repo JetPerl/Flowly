@@ -10,13 +10,26 @@ type Props = {
   accountsById?: Record<number, any>;
   size?: number;
   transferSize?: number;
+  ringColor?: string;
 };
+
+function getTintedCircleBg(
+  hexColor: string | null,
+  isDark: boolean,
+  fallbackBg: string,
+): string {
+  if (hexColor && /^#[0-9a-fA-F]{6}$/.test(hexColor)) {
+    return `${hexColor}${isDark ? '26' : '1C'}`;
+  }
+  return fallbackBg;
+}
 
 export const OperationIcon: React.FC<Props> = ({
   item,
   accountsById = {},
   size = 44,
   transferSize = 24,
+  ringColor,
 }) => {
   const colors = useThemeColors();
   const isTransfer = item.type === 'transfer' || item.transferId;
@@ -31,8 +44,14 @@ export const OperationIcon: React.FC<Props> = ({
       (item.relatedAccountId ? accountsById[item.relatedAccountId]?.icon : null) ||
       'wallet';
     const fromColor =
-      item.transferFromAccountColor || item.accountColor || '#F8D7B5';
-    const toColor = item.transferToAccountColor || '#F3B0B5';
+      item.transferFromAccountColor ||
+      (item.accountId ? accountsById[item.accountId]?.color : null) ||
+      item.accountColor ||
+      '#F8D7B5';
+    const toColor =
+      item.transferToAccountColor ||
+      (item.relatedAccountId ? accountsById[item.relatedAccountId]?.color : null) ||
+      '#F3B0B5';
 
     return (
       <TransferIcon
@@ -40,11 +59,23 @@ export const OperationIcon: React.FC<Props> = ({
         toIcon={toIcon}
         fromColor={fromColor}
         toColor={toColor}
+        ringColor={ringColor}
         size={size}
         transferSize={transferSize}
       />
     );
   }
+
+  const realCategoryColor =
+    typeof item.categoryColor === 'string' && item.categoryColor.trim().length > 0
+      ? item.categoryColor.trim()
+      : null;
+  const iconColor = realCategoryColor || colors.iconPrimary;
+  const circleBg = getTintedCircleBg(
+    realCategoryColor,
+    colors.isDark,
+    colors.iconSurface,
+  );
 
   return (
     <View
@@ -54,13 +85,13 @@ export const OperationIcon: React.FC<Props> = ({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: colors.iconSurface,
+          backgroundColor: circleBg,
         },
       ]}
     >
       <CategoryIcon
         name={item.categoryIcon || 'wallet'}
-        color={colors.iconPrimary}
+        color={iconColor}
         backgroundColor="transparent"
         fallbackColor="transparent"
         size={size - 10}

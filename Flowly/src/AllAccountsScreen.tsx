@@ -1,442 +1,884 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  DeviceEventEmitter,
+  FlatList,
+  Platform,
+  Pressable,
   RefreshControl,
-  SectionList,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
+  type ListRenderItemInfo,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useNavigation, useRouter } from 'expo-router';
-import { getAccounts, getOperations, getRates } from './api';
-import { useMainCurrency } from './currency/CurrencyContext';
+import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
 import {
-  OperationIcon,
-} from './components/operations';
-import {
-  DEFAULT_MAIN_CURRENCY,
-  computeSectionTotalLabel,
-  getCurrencySymbol,
-  getOperationSubtitle,
-  getOperationTitle,
-  itemMatchesQuery,
-  mapApiOperationToHistoryItem,
-  mergeTransferItems,
-  type HistoryItem,
-  type HistorySection,
-} from './utils';
-import type { AccountResponse } from './types';
-import { useThemeColors } from './theme/useThemeColors';
+  MONTH_BAR_HEIGHT,
+  OperationsMonthStrip,
+  computeSectionTopOffset,
+  formatOperationOrgAndNote,
+  formatOperationTimeHHMM,
+  resolveTopSectionAtScrollOffset,
+  setOperationsFilterSession,
+  useOperationsFeed,
+  type DayFeedSection,
+  type MonthTabItem,
+} from '@/features/operations';
+import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import { OperationIcon } from './components/operations';
+import { getOperationTitle, type HistoryItem } from './utils';
 
-const DEFAULT_ACCENT = '#2BAF8C';
-
-const formatSectionDateRu = (date: Date): string => {
-  const formatted = new Intl.DateTimeFormat('ru-RU', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-};
-
-const formatDateTimeCommaRu = (date: Date): string => {
-  const shortDate = new Intl.DateTimeFormat('ru-RU', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
-  const datePart = shortDate.charAt(0).toUpperCase() + shortDate.slice(1);
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  return `${datePart}, ${hh}:${mm}`;
-};
+const NAV_ROW_HEIGHT = 44;
+const LIST_TOP_GAP = 6;
+const SF_PRO_FONT = APP_FONT_FAMILY;
+// Phase 1: filter fades out while search capsule collapses vertically (height)
+const FILTER_FADE_START = 0;
+const FILTER_FADE_END = 28;
+const SEARCH_COLLAPSE_START = 0;
+const SEARCH_COLLAPSE_END = 42;
+const SEARCH_CONTENT_FADE_START = 4;
+const SEARCH_CONTENT_FADE_END = 24;
+const SEARCH_FADE_START = 22;
+const SEARCH_FADE_END = 42;
+// Phase 2: large title collapses and unified header (compact title + month capsules) opens as one piece
+const LARGE_TITLE_FADE_START = 30;
+const LARGE_TITLE_FADE_END = 62;
+const UNIFIED_HEADER_START = 38;
+const UNIFIED_HEADER_END = 72;
+const UNIFIED_HEADER_INTERACTIVE_Y = 48;
 
 const AllAccountsScreen = () => {
   const router = useRouter();
-  const navigation = useNavigation();
   const colors = useThemeColors();
-  const { mainCurrency } = useMainCurrency();
-  const MAIN_CURRENCY = (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase();
-  const mainCurrencySymbol = getCurrencySymbol(MAIN_CURRENCY);
+  const pagePalette = usePagePalette();
+  const insets = useSafeAreaInsets();
+  const liquidGlassEnabled = useMemo(
+    () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
+    [],
+  );
 
-  const [accountsById, setAccountsById] = useState<Record<number, AccountResponse>>({});
-  const [ratesMap, setRatesMap] = useState<Record<string, number>>({ [MAIN_CURRENCY]: 1 });
-  const [rawItems, setRawItems] = useState<any[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const {
+    accountsList,
+    accountsById,
+    sections,
+    monthTabs,
+    selectedAccountIds,
+    setSelectedAccountIds,
+    loading,
+    loadingMore,
+    loadMoreError,
+    hasNextPage,
+    refreshing,
+    searchQuery,
+    setSearchQuery,
+    hasQuery,
+    handleRefresh,
+    handleLoadMore,
+  } = useOperationsFeed(100);
 
-  const sections = useMemo<HistorySection[]>(() => {
-    if (!rawItems.length) return [];
+  const [unifiedHeaderVisible, setUnifiedHeaderVisible] = useState(false);
+  const [activeMonthKey, setActiveMonthKey] = useState<string | null>(null);
 
-    const groups: Record<string, any[]> = {};
-    rawItems.forEach(op => {
-      const rawDate: string | undefined = op?.dateTime || op?.date_time || op?.date;
-      const dateKey = rawDate ? rawDate.split('T')[0] : 'unknown';
-      if (!groups[dateKey]) {
-        groups[dateKey] = [];
+  const flatListRef = useRef<FlatList<DayFeedSection>>(null);
+  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const sectionsRef = useRef<DayFeedSection[]>(sections);
+  const sectionHeightsRef = useRef<Record<string, number>>({});
+  const listHeaderHeightRef = useRef(0);
+  const activeDayIdRef = useRef<string | null>(null);
+  const activeMonthKeyRef = useRef<string | null>(null);
+  const unifiedHeaderVisibleRef = useRef(false);
+  const isProgrammaticScrollRef = useRef(false);
+  const programmaticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scrollY = useSharedValue(0);
+  const unifiedRevealProgress = useSharedValue(0);
+
+  const hasMonthTabs = monthTabs.length > 0;
+  const headerHeight = insets.top + NAV_ROW_HEIGHT;
+  const listTopPadding = headerHeight + LIST_TOP_GAP;
+  const stickyTotalHeight = headerHeight + MONTH_BAR_HEIGHT;
+  const unifiedHeaderHeight = hasMonthTabs ? stickyTotalHeight : headerHeight;
+  const listTopPaddingRef = useRef(listTopPadding);
+  const stickyTotalHeightRef = useRef(stickyTotalHeight);
+  listTopPaddingRef.current = listTopPadding;
+  stickyTotalHeightRef.current = stickyTotalHeight;
+  const hasActiveFilter =
+    selectedAccountIds !== null &&
+    selectedAccountIds.length > 0 &&
+    selectedAccountIds.length < accountsList.length;
+
+  useEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
+
+  // Clear cached section heights whenever filtering/searching changes the card sizes
+  useEffect(() => {
+    sectionHeightsRef.current = {};
+  }, [searchQuery, selectedAccountIds]);
+
+  useEffect(() => {
+    return () => {
+      if (programmaticTimerRef.current) {
+        clearTimeout(programmaticTimerRef.current);
       }
-      groups[dateKey].push(op);
-    });
+    };
+  }, []);
 
-    return Object.entries(groups)
-      .sort(([dateA], [dateB]) => (dateA < dateB ? 1 : -1))
-      .map(([dateKey, groupOps]) => {
-        const parsedDate = dateKey !== 'unknown' ? new Date(dateKey) : new Date();
-        const mappedItems = groupOps.map(op => {
-          const item = mapApiOperationToHistoryItem(op, accountsById, DEFAULT_ACCENT);
-          const rawDate: string | undefined =
-            op?.dateTime || op?.date_time || op?.date || op?.created_at;
-          const d = rawDate ? new Date(rawDate) : null;
-          return {
-            ...item,
-            dateTime: d && !Number.isNaN(d.getTime()) ? formatDateTimeCommaRu(d) : item.dateTime,
-          };
-        });
-
-        const mergedItems = mergeTransferItems(mappedItems, DEFAULT_ACCENT).sort((x, y) => {
-          const ax =
-            typeof x.timestamp === 'number' && !Number.isNaN(x.timestamp)
-              ? x.timestamp
-              : new Date(x.dateTime).getTime();
-          const ay =
-            typeof y.timestamp === 'number' && !Number.isNaN(y.timestamp)
-              ? y.timestamp
-              : new Date(y.dateTime).getTime();
-          return (Number.isFinite(ay) ? ay : 0) - (Number.isFinite(ax) ? ax : 0);
-        });
-
-        return {
-          id: dateKey,
-          dateLabel: formatSectionDateRu(parsedDate),
-          totalLabel: computeSectionTotalLabel(
-            mergedItems,
-            ratesMap,
-            MAIN_CURRENCY,
-            mainCurrencySymbol,
-          ),
-          items: mergedItems,
-        };
-      })
-      .filter(sec => sec.items.length > 0);
-  }, [accountsById, MAIN_CURRENCY, mainCurrencySymbol, ratesMap, rawItems]);
-
-  const loadMeta = useCallback(async () => {
-    try {
-      const [accounts, rates] = await Promise.all([
-        getAccounts(),
-        getRates().catch(() => ({ [MAIN_CURRENCY]: 1 })),
-      ]);
-
-      const map: Record<number, AccountResponse> = {};
-      (Array.isArray(accounts) ? accounts : []).forEach(acc => {
-        if (typeof acc?.id === 'number') {
-          map[acc.id] = acc;
-        }
-      });
-      setAccountsById(map);
-
-      if (rates && typeof rates === 'object') {
-        setRatesMap(prev => ({ ...prev, ...rates }));
-      }
-    } catch (e) {
-      console.warn('Ошибка загрузки счетов или курсов', e);
+  // Initialize active date & month to the newest visible section when data arrives or filter resets
+  useEffect(() => {
+    if (sections.length === 0) {
+      activeDayIdRef.current = null;
+      activeMonthKeyRef.current = null;
+      setActiveMonthKey(null);
+      return;
     }
-  }, [MAIN_CURRENCY]);
+    const validDayIds = new Set(sections.map(s => s.id));
+    if (!activeDayIdRef.current || !validDayIds.has(activeDayIdRef.current)) {
+      activeDayIdRef.current = sections[0].id;
+    }
+    const validKeys = new Set(monthTabs.map(t => t.monthKey));
+    if (!activeMonthKeyRef.current || !validKeys.has(activeMonthKeyRef.current)) {
+      const newestKey = sections[0].monthKey;
+      activeMonthKeyRef.current = newestKey;
+      setActiveMonthKey(newestKey);
+    }
+  }, [monthTabs, sections]);
 
-  const loadHistory = useCallback(async (cursor?: string | null) => {
-    try {
-      if (cursor) {
-        setLoadingMore(true);
-      } else {
-        setLoading(true);
+  const applyTopSectionFromScroll = useCallback(
+    (section: DayFeedSection, triggerHaptic: boolean) => {
+      if (section.id && section.id !== activeDayIdRef.current) {
+        const hadPreviousDay = activeDayIdRef.current !== null;
+        activeDayIdRef.current = section.id;
+        if (triggerHaptic && hadPreviousDay) {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+        }
       }
 
-      const data = await getOperations({ limit: 20, cursor });
-      const items = Array.isArray(data?.items) ? data.items : [];
-      setNextCursor(data?.pageInfo?.hasNext ? data.pageInfo.nextCursor : null);
+      if (
+        section.monthKey &&
+        section.monthKey !== 'unknown' &&
+        section.monthKey !== activeMonthKeyRef.current
+      ) {
+        activeMonthKeyRef.current = section.monthKey;
+        setActiveMonthKey(section.monthKey);
+      }
+    },
+    [],
+  );
 
-      setRawItems(prev => {
-        const base = cursor ? prev : [];
-        const dedup = new Map<string, any>();
-        [...base, ...items].forEach(op => {
-          if (op?.id !== undefined && op?.id !== null) {
-            dedup.set(String(op.id), op);
-          }
-        });
-        return Array.from(dedup.values());
-      });
-    } catch (e) {
-      console.warn('Ошибка загрузки операций', e);
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
+  const handleScrollBeginDrag = useCallback(() => {
+    if (isProgrammaticScrollRef.current) {
+      isProgrammaticScrollRef.current = false;
+      if (programmaticTimerRef.current) {
+        clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = null;
+      }
     }
   }, []);
 
-  const handleRefresh = useCallback(async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    await Promise.allSettled([loadMeta(), loadHistory(null)]);
-    setRefreshing(false);
-  }, [loadHistory, loadMeta, refreshing]);
+  const handleScrollOffsetChange = useCallback(
+    (y: number) => {
+      const shouldShowUnified = y >= UNIFIED_HEADER_INTERACTIVE_Y;
+      if (shouldShowUnified !== unifiedHeaderVisibleRef.current) {
+        unifiedHeaderVisibleRef.current = shouldShowUnified;
+        setUnifiedHeaderVisible(shouldShowUnified);
+      }
 
-  useEffect(() => {
-    const savedSub = DeviceEventEmitter.addListener('operation:saved', handleRefresh);
-    const deletedSub = DeviceEventEmitter.addListener('operation:deleted', handleRefresh);
-    return () => {
-      savedSub.remove();
-      deletedSub.remove();
-    };
-  }, [handleRefresh]);
+      if (isProgrammaticScrollRef.current) return;
 
-  useEffect(() => {
-    loadMeta();
-    loadHistory(null);
-  }, [loadHistory, loadMeta]);
+      const contentTopOffset = listTopPadding + listHeaderHeightRef.current;
+      const probeY = y + stickyTotalHeight + 6;
+      const topSection = resolveTopSectionAtScrollOffset(
+        sectionsRef.current,
+        sectionHeightsRef.current,
+        contentTopOffset,
+        probeY,
+      );
 
-  useEffect(() => {
-    navigation.setOptions({
-      headerTintColor: colors.textMain,
-      headerTitleStyle: { color: colors.textMain },
-      headerSearchBarOptions: {
-        placeholder: 'Поиск',
-        placement: 'stacked',
-        hideWhenScrolling: true,
-        textColor: colors.textMain,
-        headerIconColor: colors.textSecondary,
-        hintTextColor: colors.textSecondary,
-        onChangeText: ({ nativeEvent }: any) => setSearchQuery(nativeEvent.text),
-        onCancelButtonPress: () => setSearchQuery(''),
-      },
-    });
-  }, [navigation, colors.textMain, colors.textSecondary]);
+      if (topSection) {
+        applyTopSectionFromScroll(topSection, y >= UNIFIED_HEADER_START);
+      }
+    },
+    [applyTopSectionFromScroll, listTopPadding, stickyTotalHeight],
+  );
 
-  const hasQuery = searchQuery.trim().length > 0;
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: event => {
+      const y = event.contentOffset.y;
+      scrollY.value = y;
+      unifiedRevealProgress.value = interpolate(
+        y,
+        [UNIFIED_HEADER_START, UNIFIED_HEADER_END],
+        [0, 1],
+        Extrapolation.CLAMP,
+      );
+      scheduleOnRN(handleScrollOffsetChange, y);
+    },
+    onBeginDrag: () => {
+      scheduleOnRN(handleScrollBeginDrag);
+    },
+  });
 
-  const sectionsForList = useMemo(() => {
-    const list = hasQuery
-      ? sections
-        .map(sec => ({
-          ...sec,
-          items: sec.items.filter(item => itemMatchesQuery(item, searchQuery)),
-        }))
-        .filter(sec => sec.items.length > 0)
-      : sections;
-    return list.map(sec => ({ ...sec, data: sec.items }));
-  }, [hasQuery, searchQuery, sections]);
+  const handleSelectMonthTab = useCallback(
+    (tab: MonthTabItem) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+
+      const targetSection = sections[tab.firstSectionIndex];
+      if (targetSection) {
+        activeDayIdRef.current = targetSection.id;
+      }
+      activeMonthKeyRef.current = tab.monthKey;
+      setActiveMonthKey(tab.monthKey);
+
+      isProgrammaticScrollRef.current = true;
+      if (programmaticTimerRef.current) {
+        clearTimeout(programmaticTimerRef.current);
+      }
+      programmaticTimerRef.current = setTimeout(() => {
+        isProgrammaticScrollRef.current = false;
+        programmaticTimerRef.current = null;
+      }, 700);
+
+      if (tab.firstSectionIndex >= 0 && tab.firstSectionIndex < sections.length) {
+        const contentTopOffset = listTopPadding + listHeaderHeightRef.current;
+        const exactTop = computeSectionTopOffset(
+          sections,
+          sectionHeightsRef.current,
+          contentTopOffset,
+          tab.firstSectionIndex,
+        );
+
+        if (exactTop !== null) {
+          flatListRef.current?.scrollToOffset({
+            offset: Math.max(0, exactTop - stickyTotalHeight - 6),
+            animated: true,
+          });
+        } else {
+          flatListRef.current?.scrollToIndex({
+            index: tab.firstSectionIndex,
+            animated: true,
+            viewPosition: 0,
+            viewOffset: stickyTotalHeight + 6,
+          });
+        }
+      }
+    },
+    [listTopPadding, sections, stickyTotalHeight],
+  );
+
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 1,
+    minimumViewTime: 0,
+  }).current;
+
+  // Fallback when jumping past unmeasured virtualized sections
+  const handleViewableItemsChanged = useRef(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: Array<{
+        item: unknown;
+        index?: number | null;
+        isViewable: boolean;
+      }>;
+    }) => {
+      if (isProgrammaticScrollRef.current || viewableItems.length === 0) return;
+
+      const contentTopOffset = listTopPaddingRef.current + listHeaderHeightRef.current;
+      const probeY = scrollY.value + stickyTotalHeightRef.current + 6;
+      const exactResolved = resolveTopSectionAtScrollOffset(
+        sectionsRef.current,
+        sectionHeightsRef.current,
+        contentTopOffset,
+        probeY,
+      );
+      if (exactResolved) return;
+
+      let topToken: {
+        item: DayFeedSection;
+        index: number;
+      } | null = null;
+      for (const token of viewableItems) {
+        if (!token.isViewable || typeof token.index !== 'number') continue;
+        if (topToken === null || token.index < topToken.index) {
+          topToken = {
+            item: token.item as DayFeedSection,
+            index: token.index,
+          };
+        }
+      }
+
+      const topSection = topToken?.item;
+      if (!topSection) return;
+
+      if (topSection.id && topSection.id !== activeDayIdRef.current) {
+        const hadPreviousDay = activeDayIdRef.current !== null;
+        activeDayIdRef.current = topSection.id;
+        if (unifiedHeaderVisibleRef.current && hadPreviousDay) {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+        }
+      }
+
+      const topMonthKey = topSection.monthKey;
+      if (
+        topMonthKey &&
+        topMonthKey !== 'unknown' &&
+        topMonthKey !== activeMonthKeyRef.current
+      ) {
+        activeMonthKeyRef.current = topMonthKey;
+        setActiveMonthKey(topMonthKey);
+      }
+    },
+  ).current;
+
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      flatListRef.current?.scrollToOffset({
+        offset: Math.max(0, info.averageItemLength * info.index),
+        animated: true,
+      });
+      setTimeout(() => {
+        flatListRef.current?.scrollToIndex({
+          index: info.index,
+          animated: true,
+          viewPosition: 0,
+          viewOffset: stickyTotalHeight + 6,
+        });
+      }, 120);
+    },
+    [stickyTotalHeight],
+  );
 
   const openOperationInModal = useCallback(
     (item: HistoryItem) => {
-      const accountMeta = item.accountId ? accountsById[item.accountId] : undefined;
-      const targetMeta = item.relatedAccountId ? accountsById[item.relatedAccountId] : undefined;
-      const parsedDate =
-        typeof item.timestamp === 'number' && Number.isFinite(item.timestamp)
-          ? new Date(item.timestamp)
-          : item.dateTime
-            ? new Date(item.dateTime)
-            : null;
-      const parsedAmount = Number(item.amountLabel?.replace(/[^\d.-]/g, ''));
-      const normalizedAmount =
-        item.amountValue ?? (Number.isFinite(parsedAmount) ? parsedAmount : 0);
-
-      const payload: Record<string, any> = {
-        id: item.id,
-        type: item.type,
-        amount: normalizedAmount,
-        amountLabel: item.amountLabel,
-        currency: item.currency,
-        recipient: item.recipient || item.merchant || '',
-        place: item.place || '',
-        note: item.note || '',
-        tags: item.tags || [],
-        transferOperationIds: item.transferOperationIds,
-        transferId: item.transferId,
-        date_time:
-          parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : undefined,
-        category: item.categoryId
-          ? {
-            id: item.categoryId,
-            name: item.category,
-            icon: item.categoryIcon || null,
-            color: item.color || null,
-          }
-          : null,
-        account: accountMeta
-          ? {
-            id: accountMeta.id,
-            name: accountMeta.name || item.account || 'Счёт',
-            currency: accountMeta.currency || item.currency,
-            icon: accountMeta.icon || item.accountIcon || null,
-            color: accountMeta.color || item.accountColor || null,
-          }
-          : null,
-        targetAccount:
-          item.type === 'transfer'
-            ? {
-              id: targetMeta?.id ?? item.relatedAccountId ?? null,
-              name: targetMeta?.name || item.transferToAccountName || 'Счёт',
-              currency: targetMeta?.currency || item.currency,
-              icon: targetMeta?.icon || item.transferToAccountIcon || 'wallet',
-              color:
-                targetMeta?.color || item.transferToAccountColor || item.accountColor || null,
-            }
-            : null,
-        photo_url: item.photoUrl || null,
-        is_pinned: item.isPinned ?? false,
-      };
-
       router.push({
         pathname: '/transactions/new',
-        params: { operation: encodeURIComponent(JSON.stringify(payload)), edit: '1' },
+        params: {
+          operation: encodeOperationModalParam(item, accountsById),
+          edit: '1',
+        },
       });
     },
     [accountsById, router],
   );
 
-  const pillBg = colors.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(33, 33, 33, 0.06)';
+  const openFiltersModal = useCallback(() => {
+    setOperationsFilterSession({
+      accounts: accountsList,
+      selectedAccountIds,
+      onApply: setSelectedAccountIds,
+    });
+    router.push('/operations-filter');
+  }, [accountsList, router, selectedAccountIds, setSelectedAccountIds]);
 
-  const renderSectionHeader = ({ section }: { section: HistorySection & { data: HistoryItem[] } }) => (
-    <View style={[styles.sectionHeader, { backgroundColor: colors.baseSurface }]}>
-      <View style={styles.sectionHeaderRow}>
-        <View style={styles.sectionHeaderContent}>
-          <Text style={[styles.sectionTitle, { color: colors.textMain }]}>
-            {section.dateLabel}
-          </Text>
-        </View>
-        {section.totalLabel ? (
-          <View style={[styles.sectionTotalPill, { backgroundColor: pillBg }]}>
-            <Text style={[styles.sectionTotalText, { color: colors.textSecondary }]}>
-              {section.totalLabel}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-      <View style={[styles.sectionHeaderDivider, { backgroundColor: colors.divider }]} />
-    </View>
+  // Phase 1: filter fades out & search capsule smoothly collapses vertically (in height)
+  const searchCapsuleAnimatedStyle = useAnimatedStyle(() => {
+    const h = interpolate(
+      scrollY.value,
+      [SEARCH_COLLAPSE_START, SEARCH_COLLAPSE_END],
+      [44, 8],
+      Extrapolation.CLAMP,
+    );
+    return {
+      height: h,
+      borderRadius: h / 2,
+      opacity: interpolate(
+        scrollY.value,
+        [SEARCH_FADE_START, SEARCH_FADE_END],
+        [1, 0],
+        Extrapolation.CLAMP,
+      ),
+    };
+  });
+
+  const searchContentAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [SEARCH_CONTENT_FADE_START, SEARCH_CONTENT_FADE_END],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
+  const filterSlotAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [FILTER_FADE_START, FILTER_FADE_END],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+    transform: [
+      {
+        scale: interpolate(
+          scrollY.value,
+          [FILTER_FADE_START, FILTER_FADE_END],
+          [1, 0.84],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+  }));
+
+  // Phase 2: large title collapses simultaneously as the unified header (compact title + month capsules) opens as one piece
+  const largeTitleAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+    transform: [
+      {
+        scale: interpolate(
+          scrollY.value,
+          [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
+          [1, 0.94],
+          Extrapolation.CLAMP,
+        ),
+      },
+      {
+        translateY: interpolate(
+          scrollY.value,
+          [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
+          [0, -6],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+  }));
+
+  const unifiedHeaderAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: unifiedRevealProgress.value,
+    transform: [
+      { translateY: interpolate(unifiedRevealProgress.value, [0, 1], [-10, 0]) },
+    ],
+  }));
+
+  // Same translateY as unifiedHeaderAnimatedStyle, WITHOUT opacity animation,
+  // so GlassView inside OperationsMonthStrip always keeps ancestor alpha = 1 on iOS 26.
+  const monthStripMotionStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: interpolate(unifiedRevealProgress.value, [0, 1], [-10, 0]) },
+    ],
+  }));
+
+  const screenBg = pagePalette.background;
+  const cardBg = pagePalette.block;
+  const secondaryTextColor = pagePalette.textSecondary;
+  const filterBlue = colors.isDark ? '#3B82F6' : '#2563EB';
+  const blurTint = colors.isDark ? 'dark' : 'default';
+  const headerFeatherHeight = unifiedHeaderHeight + 40;
+  // Ultra-fine progressive blur ramp ending at intensity 1 well above the gradient's smooth ease-out tail
+  const progressiveBlurBands = useMemo(
+    () => [
+      { key: 'b1', height: Math.max(0, unifiedHeaderHeight - 44), intensity: 16 },
+      { key: 'b2', height: Math.max(0, unifiedHeaderHeight - 32), intensity: 14 },
+      { key: 'b3', height: Math.max(0, unifiedHeaderHeight - 20), intensity: 11 },
+      { key: 'b4', height: Math.max(0, unifiedHeaderHeight - 10), intensity: 8 },
+      { key: 'b5', height: Math.max(0, unifiedHeaderHeight - 2), intensity: 6 },
+      { key: 'b6', height: unifiedHeaderHeight + 5, intensity: 4 },
+      { key: 'b7', height: unifiedHeaderHeight + 11, intensity: 3 },
+      { key: 'b8', height: unifiedHeaderHeight + 17, intensity: 2 },
+      { key: 'b9', height: unifiedHeaderHeight + 22, intensity: 1 },
+    ],
+    [unifiedHeaderHeight],
+  );
+  const headerVeilColors = useMemo<
+    [string, string, string, string, string, string, string, string]
+  >(
+    () =>
+      colors.isDark
+        ? [
+          'rgba(0, 0, 0, 0.88)',
+          'rgba(0, 0, 0, 0.72)',
+          'rgba(0, 0, 0, 0.48)',
+          'rgba(0, 0, 0, 0.28)',
+          'rgba(0, 0, 0, 0.14)',
+          'rgba(0, 0, 0, 0.06)',
+          'rgba(0, 0, 0, 0.02)',
+          'rgba(0, 0, 0, 0)',
+        ]
+        : [
+          'rgba(245, 246, 250, 0.88)',
+          'rgba(245, 246, 250, 0.72)',
+          'rgba(245, 246, 250, 0.48)',
+          'rgba(245, 246, 250, 0.28)',
+          'rgba(245, 246, 250, 0.14)',
+          'rgba(245, 246, 250, 0.06)',
+          'rgba(245, 246, 250, 0.02)',
+          'rgba(245, 246, 250, 0)',
+        ],
+    [colors.isDark],
+  );
+  const androidVeilColors = useMemo<
+    [string, string, string, string, string, string]
+  >(
+    () =>
+      colors.isDark
+        ? [
+          'rgba(0, 0, 0, 0.98)',
+          'rgba(0, 0, 0, 0.94)',
+          'rgba(0, 0, 0, 0.72)',
+          'rgba(0, 0, 0, 0.34)',
+          'rgba(0, 0, 0, 0.08)',
+          'rgba(0, 0, 0, 0)',
+        ]
+        : [
+          'rgba(245, 246, 250, 0.98)',
+          'rgba(245, 246, 250, 0.94)',
+          'rgba(245, 246, 250, 0.72)',
+          'rgba(245, 246, 250, 0.34)',
+          'rgba(245, 246, 250, 0.08)',
+          'rgba(245, 246, 250, 0)',
+        ],
+    [colors.isDark],
   );
 
-  const renderHistoryRow = ({ item }: { item: HistoryItem }) => {
-    const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
-    const title = isTransfer
-      ? `${item.transferFromAccountName || item.account || 'Счёт'} → ${item.transferToAccountName || 'Счёт'}`
-      : getOperationTitle(item);
-    const subtitle = getOperationSubtitle(item);
-    const transferFromLabel = item.transferFromLabel || item.amountLabel;
-    const transferToLabel = item.transferToLabel || '';
+  const renderOperationRow = useCallback(
+    (item: HistoryItem) => {
+      const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
+      const title = getOperationTitle(item);
+      const timeLabel = formatOperationTimeHHMM(item);
+      const accountLabel = isTransfer
+        ? `${item.transferFromAccountName || item.account || 'Счёт'} → ${item.transferToAccountName || item.recipient || 'Счёт'}`
+        : item.account || 'Счёт';
+      const metaLine = timeLabel ? `${timeLabel} · ${accountLabel}` : accountLabel;
+      const orgAndNote = formatOperationOrgAndNote(item);
+      const transferFromLabel = item.transferFromLabel || item.amountLabel;
+      const transferToLabel = item.transferToLabel || '';
+      const hasFlags = Boolean(item.photoUrl || item.isPinned);
 
-    return (
-      <TouchableOpacity
-        style={styles.historyRow}
-        activeOpacity={0.7}
-        onPress={() => openOperationInModal(item)}
-      >
-        <OperationIcon item={item} accountsById={accountsById} />
-        <View style={[styles.historyContent, { borderBottomColor: colors.divider }]}>
-          <View style={styles.historyTitleRow}>
-            <View style={styles.historyTitleLeft}>
-              <Text
-                style={[styles.historyTitle, { color: colors.textMain }]}
-                numberOfLines={1}
-              >
-                {title}
-              </Text>
-              <View style={styles.historyFlags}>
-                {item.photoUrl ? (
-                  <Ionicons
-                    name="camera"
-                    size={14}
-                    color={colors.textSecondary}
-                    style={styles.historyFlagIcon}
-                  />
-                ) : null}
-                {item.isPinned ? (
-                  <MaterialCommunityIcons
-                    name="pin"
-                    size={14}
-                    color={colors.textSecondary}
-                    style={styles.historyFlagIcon}
-                  />
+      return (
+        <TouchableOpacity
+          key={item.id}
+          style={styles.historyRow}
+          activeOpacity={0.7}
+          onPress={() => openOperationInModal(item)}
+        >
+          <View style={styles.iconWrapper}>
+            <OperationIcon
+              item={item}
+              accountsById={accountsById}
+              ringColor={cardBg}
+            />
+          </View>
+
+          <View style={styles.historyContent}>
+            <View style={styles.historyTitleRow}>
+              <View style={styles.historyTitleLeft}>
+                <Text
+                  style={[styles.historyTitle, { color: colors.textMain }]}
+                  numberOfLines={1}
+                >
+                  {title}
+                </Text>
+                {hasFlags ? (
+                  <View style={styles.historyFlags}>
+                    {item.photoUrl ? (
+                      <Ionicons
+                        name="camera"
+                        size={14}
+                        color={secondaryTextColor}
+                      />
+                    ) : null}
+                    {item.isPinned ? (
+                      <MaterialCommunityIcons
+                        name="pin"
+                        size={14}
+                        color={secondaryTextColor}
+                      />
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
-            </View>
-            <Text
-              style={[
-                styles.historyTitleAmount,
-                {
-                  color: item.type === 'income' ? colors.income : colors.expense,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {isTransfer ? transferFromLabel : item.amountLabel}
-            </Text>
-          </View>
-          <View style={styles.historyMetaRow}>
-            <Text
-              style={[styles.historyMeta, { color: colors.textSecondary }]}
-              numberOfLines={1}
-            >
-              {item.dateTime || ''}
-            </Text>
-            {isTransfer && transferToLabel ? (
+
               <Text
                 style={[
-                  styles.historyMetaAmount,
-                  styles.historyMetaAmountBold,
-                  { color: colors.income },
+                  styles.historyTitleAmount,
+                  {
+                    color:
+                      item.type === 'income' ? colors.income : colors.expense,
+                  },
                 ]}
                 numberOfLines={1}
               >
-                {transferToLabel}
+                {isTransfer ? transferFromLabel : item.amountLabel}
               </Text>
-            ) : (
+            </View>
+
+            <View style={styles.historyMetaRow}>
               <Text
-                style={[styles.historyMetaAmount, { color: colors.textSecondary }]}
+                style={[styles.historyMeta, { color: secondaryTextColor }]}
                 numberOfLines={1}
               >
-                {item.account}
+                {metaLine}
               </Text>
-            )}
+              {isTransfer && transferToLabel ? (
+                <Text
+                  style={[styles.historyMetaAmount, { color: colors.income }]}
+                  numberOfLines={1}
+                >
+                  {transferToLabel}
+                </Text>
+              ) : null}
+            </View>
+
+            {orgAndNote ? (
+              <Text
+                style={[styles.historySubtitle, { color: secondaryTextColor }]}
+                numberOfLines={1}
+              >
+                {orgAndNote}
+              </Text>
+            ) : null}
           </View>
-          {subtitle ? (
+        </TouchableOpacity>
+      );
+    },
+    [
+      accountsById,
+      cardBg,
+      colors.expense,
+      colors.income,
+      colors.textMain,
+      openOperationInModal,
+      secondaryTextColor,
+    ],
+  );
+
+  const renderDaySection = useCallback(
+    ({ item: section }: ListRenderItemInfo<DayFeedSection>) => (
+      <View
+        style={styles.daySection}
+        onLayout={e => {
+          sectionHeightsRef.current[section.id] = e.nativeEvent.layout.height;
+        }}
+      >
+        <View style={styles.dayHeaderRow}>
+          <Text style={[styles.dayHeaderTitle, { color: colors.textMain }]}>
+            {section.dateLabel}
+          </Text>
+          {section.totalLabel ? (
             <Text
-              style={[styles.historySubtitle, { color: colors.textSecondary }]}
+              style={[styles.dayHeaderTotal, { color: secondaryTextColor }]}
               numberOfLines={1}
             >
-              {subtitle}
+              {section.totalLabel}
             </Text>
           ) : null}
         </View>
-      </TouchableOpacity>
-    );
-  };
 
-  const renderListEmpty = () => {
+        <View
+          style={[
+            styles.dayCard,
+            {
+              backgroundColor: cardBg,
+              borderColor: colors.cardBorder,
+            },
+          ]}
+        >
+          {section.items.map(op => renderOperationRow(op))}
+        </View>
+      </View>
+    ),
+    [
+      cardBg,
+      colors.cardBorder,
+      colors.textMain,
+      renderOperationRow,
+      secondaryTextColor,
+    ],
+  );
+
+  const keyExtractor = useCallback((section: DayFeedSection) => section.id, []);
+
+  const searchInputRow = useMemo(
+    () => (
+      <Animated.View style={[styles.searchInnerRow, searchContentAnimatedStyle]}>
+        <Ionicons name="search" size={18} color={secondaryTextColor} />
+        <TextInput
+          ref={searchInputRef}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Поиск"
+          placeholderTextColor={secondaryTextColor}
+          keyboardAppearance={colors.isDark ? 'dark' : 'light'}
+          selectionColor={pagePalette.textPrimary}
+          returnKeyType="search"
+          autoCorrect={false}
+          style={[
+            styles.searchInput,
+            { color: colors.textMain },
+            searchQuery.length > 0 && styles.searchInputFilled,
+          ]}
+        />
+        {searchQuery.length > 0 ? (
+          <TouchableOpacity
+            onPress={() => setSearchQuery('')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Очистить поиск"
+          >
+            <Ionicons
+              name="close-circle"
+              size={18}
+              color={secondaryTextColor}
+            />
+          </TouchableOpacity>
+        ) : null}
+      </Animated.View>
+    ),
+    [
+      colors.isDark,
+      colors.textMain,
+      pagePalette.textPrimary,
+      searchContentAnimatedStyle,
+      searchQuery,
+      secondaryTextColor,
+      setSearchQuery,
+    ],
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <View
+        style={styles.listHeaderWrap}
+        onLayout={e => {
+          listHeaderHeightRef.current = e.nativeEvent.layout.height;
+        }}
+      >
+        <Animated.View style={[styles.largeTitleWrap, largeTitleAnimatedStyle]}>
+          <Text style={[styles.largeTitle, { color: colors.textMain }]}>
+            Операции
+          </Text>
+        </Animated.View>
+
+        <View
+          pointerEvents={unifiedHeaderVisible ? 'none' : 'auto'}
+          style={styles.searchFilterRow}
+        >
+          <View style={styles.searchSlot}>
+            <Animated.View style={[styles.searchCapsuleAnimated, searchCapsuleAnimatedStyle]}>
+              <Pressable
+                onPress={() => searchInputRef.current?.focus()}
+                style={styles.searchPillOuter}
+                accessibilityRole="search"
+              >
+                {liquidGlassEnabled ? (
+                  <GlassView
+                    key={colors.isDark ? 'search-glass-dark' : 'search-glass-light'}
+                    glassEffectStyle="regular"
+                    colorScheme={colors.isDark ? 'dark' : 'light'}
+                    tintColor={
+                      colors.isDark
+                        ? 'rgba(22, 22, 24, 0.78)'
+                        : 'rgba(255, 255, 255, 0.65)'
+                    }
+                    isInteractive
+                    style={styles.searchGlassPill}
+                  >
+                    {searchInputRow}
+                  </GlassView>
+                ) : (
+                  <View
+                    style={[
+                      styles.searchPill,
+                      {
+                        backgroundColor: cardBg,
+                        borderColor: colors.cardBorder,
+                      },
+                    ]}
+                  >
+                    {searchInputRow}
+                  </View>
+                )}
+              </Pressable>
+            </Animated.View>
+          </View>
+
+          <Animated.View style={[styles.filterSlot, filterSlotAnimatedStyle]}>
+            <Pressable
+              onPress={openFiltersModal}
+              accessibilityRole="button"
+              accessibilityLabel="Фильтры"
+              style={({ pressed }) => [
+                styles.filterOuter,
+                !liquidGlassEnabled && pressed && styles.filterPressed,
+              ]}
+            >
+              {liquidGlassEnabled ? (
+                <GlassView
+                  glassEffectStyle="regular"
+                  tintColor={filterBlue}
+                  colorScheme={colors.isDark ? 'dark' : 'light'}
+                  isInteractive
+                  style={[styles.filterCircle, { backgroundColor: filterBlue }]}
+                >
+                  <Ionicons name="filter" size={19} color="#FFFFFF" />
+                  {hasActiveFilter ? <View style={styles.filterActiveDot} /> : null}
+                </GlassView>
+              ) : (
+                <View style={[styles.filterCircle, { backgroundColor: filterBlue }]}>
+                  <Ionicons name="filter" size={19} color="#FFFFFF" />
+                  {hasActiveFilter ? <View style={styles.filterActiveDot} /> : null}
+                </View>
+              )}
+            </Pressable>
+          </Animated.View>
+        </View>
+      </View>
+    ),
+    [
+      cardBg,
+      colors.cardBorder,
+      colors.isDark,
+      colors.textMain,
+      filterBlue,
+      filterSlotAnimatedStyle,
+      hasActiveFilter,
+      largeTitleAnimatedStyle,
+      liquidGlassEnabled,
+      openFiltersModal,
+      searchCapsuleAnimatedStyle,
+      searchInputRow,
+      unifiedHeaderVisible,
+    ],
+  );
+
+  const listEmpty = useMemo(() => {
     if (loading) {
       return (
         <View style={styles.emptyState}>
-          <ActivityIndicator size="small" color={colors.income} />
-          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+          <ActivityIndicator size="small" color={secondaryTextColor} />
+          <Text style={[styles.emptyText, { color: secondaryTextColor }]}>
             Загружаем историю...
           </Text>
         </View>
       );
     }
-    if (hasQuery) {
+    if (hasQuery || hasActiveFilter) {
       return (
         <View style={styles.emptyState}>
-          <Ionicons name="search" size={28} color={colors.textSecondary} />
-          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+          <Ionicons name="search" size={28} color={secondaryTextColor} />
+          <Text style={[styles.emptyText, { color: secondaryTextColor }]}>
             Ничего не найдено
           </Text>
         </View>
@@ -450,43 +892,165 @@ const AllAccountsScreen = () => {
             { backgroundColor: colors.iconSurface },
           ]}
         >
-          <Ionicons name="calendar-outline" size={24} color={colors.textSecondary} />
+          <Ionicons name="calendar-outline" size={24} color={secondaryTextColor} />
         </View>
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+        <Text style={[styles.emptyText, { color: secondaryTextColor }]}>
           Операции отсутствуют
         </Text>
       </View>
     );
-  };
+  }, [colors.iconSurface, hasActiveFilter, hasQuery, loading, secondaryTextColor]);
+
+  const listFooter = useMemo(() => {
+    if (loadingMore) {
+      return (
+        <View style={styles.footerWrap}>
+          <ActivityIndicator size="small" color={secondaryTextColor} />
+        </View>
+      );
+    }
+    if (loadMoreError && hasNextPage) {
+      return (
+        <TouchableOpacity
+          style={styles.footerWrap}
+          activeOpacity={0.7}
+          onPress={handleLoadMore}
+        >
+          <Text style={[styles.loadMoreText, { color: colors.danger }]}>
+            Не удалось догрузить операции · Повторить
+          </Text>
+        </TouchableOpacity>
+      );
+    }
+    if (hasNextPage && sections.length > 0) {
+      return (
+        <TouchableOpacity
+          style={styles.footerWrap}
+          activeOpacity={0.7}
+          onPress={handleLoadMore}
+        >
+          <Text style={[styles.loadMoreText, { color: pagePalette.textPrimary }]}>
+            Загрузить ещё
+          </Text>
+        </TouchableOpacity>
+      );
+    }
+    return undefined;
+  }, [
+    colors.danger,
+    handleLoadMore,
+    hasNextPage,
+    loadMoreError,
+    loadingMore,
+    pagePalette.textPrimary,
+    secondaryTextColor,
+    sections.length,
+  ]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
+    <View style={[styles.container, { backgroundColor: screenBg }]}>
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
-      <SectionList
-        sections={sectionsForList}
-        keyExtractor={(item, index) => `${item.id}-${index}`}
-        renderItem={renderHistoryRow}
-        renderSectionHeader={renderSectionHeader}
-        stickySectionHeadersEnabled
-        contentContainerStyle={styles.listContent}
-        contentInsetAdjustmentBehavior="automatic"
-        SectionSeparatorComponent={() => <View style={styles.sectionDivider} />}
-        onEndReached={() => {
-          if (nextCursor && !loadingMore && !loading) {
-            loadHistory(nextCursor);
-          }
-        }}
+
+      <Animated.FlatList
+        ref={flatListRef}
+        data={sections}
+        keyExtractor={keyExtractor}
+        renderItem={renderDaySection}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={listFooter}
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingTop: listTopPadding,
+            paddingBottom: Math.max(insets.bottom, 24),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={scrollHandler}
+        onViewableItemsChanged={handleViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
+        onEndReached={handleLoadMore}
         onEndReachedThreshold={0.4}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={colors.income}
-            colors={[colors.income]}
+            progressViewOffset={headerHeight}
+            tintColor={secondaryTextColor}
+            colors={[pagePalette.textPrimary]}
           />
         }
-        ListEmptyComponent={renderListEmpty}
       />
+
+      {/* Unified frosted header backdrop + compact title */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.unifiedHeaderOverlay,
+          { height: headerFeatherHeight },
+          unifiedHeaderAnimatedStyle,
+        ]}
+      >
+        {Platform.OS === 'ios' ? (
+          <>
+            {progressiveBlurBands.map(band => (
+              <BlurView
+                key={band.key}
+                intensity={band.intensity}
+                tint={blurTint}
+                pointerEvents="none"
+                style={[styles.blurFill, { height: band.height }]}
+              />
+            ))}
+            <LinearGradient
+              pointerEvents="none"
+              colors={headerVeilColors}
+              locations={[0, 0.34, 0.52, 0.66, 0.77, 0.86, 0.93, 1]}
+              style={[styles.blurFill, { height: headerFeatherHeight }]}
+            />
+          </>
+        ) : (
+          <LinearGradient
+            pointerEvents="none"
+            colors={androidVeilColors}
+            locations={[0, 0.45, 0.66, 0.80, 0.91, 1]}
+            style={[styles.blurFill, { height: headerFeatherHeight }]}
+          />
+        )}
+
+        <View
+          pointerEvents="none"
+          style={[styles.compactNavRow, { paddingTop: insets.top, height: headerHeight }]}
+        >
+          <Text style={[styles.compactTitle, { color: colors.textMain }]}>
+            Операции
+          </Text>
+        </View>
+      </Animated.View>
+
+      {/* Liquid Glass month strip synchronized with the header motion, kept at ancestor opacity=1 for iOS 26 UIGlassEffect */}
+      {hasMonthTabs ? (
+        <Animated.View
+          pointerEvents={unifiedHeaderVisible ? 'box-none' : 'none'}
+          style={[
+            styles.monthStripLayer,
+            { top: headerHeight },
+            monthStripMotionStyle,
+          ]}
+        >
+          <OperationsMonthStrip
+            tabs={monthTabs}
+            activeMonthKey={activeMonthKey}
+            isVisible={unifiedHeaderVisible}
+            revealProgress={unifiedRevealProgress}
+            onSelectTab={handleSelectMonthTab}
+          />
+        </Animated.View>
+      ) : null}
     </View>
   );
 };
@@ -497,58 +1061,191 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 16,
   },
-  sectionHeader: {
-    paddingTop: 10,
-    paddingBottom: 4,
-    flexDirection: 'column',
+  listHeaderWrap: {
+    paddingBottom: 24,
   },
-  sectionHeaderRow: {
+  largeTitleWrap: {
+    transformOrigin: 'left center',
+  },
+  largeTitle: {
+    fontFamily: SF_PRO_FONT,
+    fontSize: 34,
+    lineHeight: 41,
+    fontWeight: '700',
+    letterSpacing: 0.37,
+    marginBottom: 14,
+  },
+  searchFilterRow: {
+    position: 'relative',
+    height: 44,
+    justifyContent: 'flex-start',
+  },
+  searchSlot: {
+    width: '100%',
+    height: 44,
+    paddingRight: 54,
+    justifyContent: 'flex-start',
+  },
+  searchCapsuleAnimated: {
+    width: '100%',
+    borderRadius: 22,
+  },
+  searchPillOuter: {
+    width: '100%',
+    height: '100%',
+  },
+  searchGlassPill: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  searchPill: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  searchInnerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
+    maxHeight: '100%',
+    overflow: 'hidden',
   },
-  sectionHeaderContent: {
+  searchInput: {
     flex: 1,
-    flexDirection: 'row',
+    fontFamily: SF_PRO_FONT,
+    fontSize: 16,
+    paddingVertical: 0,
+    marginTop: Platform.OS === 'ios' ? -1 : 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  searchInputFilled: {
+    letterSpacing: -0.31,
+  },
+  filterSlot: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 44,
+    height: 44,
+  },
+  filterOuter: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+  },
+  filterPressed: {
+    opacity: 0.82,
+  },
+  filterCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
   },
-  sectionTitle: {
+  filterActiveDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FFFFFF',
+  },
+  unifiedHeaderOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+  },
+  monthStripLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 11,
+  },
+  blurFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  compactNavRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactTitle: {
+    fontFamily: SF_PRO_FONT,
     fontSize: 17,
+    lineHeight: 22,
     fontWeight: '600',
+    letterSpacing: -0.43,
   },
-  sectionTotalPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
+  daySection: {
+    paddingBottom: 26,
   },
-  sectionTotalText: {
+  dayHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+  dayHeaderTitle: {
+    fontFamily: SF_PRO_FONT,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    letterSpacing: -0.43,
+  },
+  dayHeaderTotal: {
+    fontFamily: SF_PRO_FONT,
     fontSize: 14,
+    lineHeight: 19,
     fontWeight: '500',
+    letterSpacing: -0.15,
+    fontVariant: ['tabular-nums'],
   },
-  sectionHeaderDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginTop: 4,
+  dayCard: {
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
-  sectionDivider: {
-    height: 6,
-  },
+  // Exact row geometry & line spacing from OperationRow (main screen operations block)
   historyRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingVertical: 6,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+  },
+  iconWrapper: {
+    marginTop: 0,
   },
   historyContent: {
     flex: 1,
-    marginLeft: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingBottom: 12,
+    minWidth: 0,
+    marginLeft: 14,
   },
   historyTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
     minWidth: 0,
   },
   historyTitleLeft: {
@@ -556,52 +1253,66 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
     minWidth: 0,
-    flexShrink: 1,
-    paddingRight: 10,
   },
   historyTitle: {
+    fontFamily: SF_PRO_FONT,
     fontSize: 16,
+    lineHeight: 22,
     fontWeight: '600',
+    letterSpacing: -0.31,
     flexShrink: 1,
     minWidth: 0,
   },
   historyFlags: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
     marginLeft: 6,
     flexShrink: 0,
-  },
-  historyFlagIcon: {
-    marginLeft: 6,
   },
   historyTitleAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginLeft: 10,
+    fontFamily: SF_PRO_FONT,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '400',
+    letterSpacing: -0.31,
     flexShrink: 0,
-    maxWidth: '42%',
+    maxWidth: '45%',
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   historyMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
+    justifyContent: 'space-between',
+    gap: 12,
   },
   historyMeta: {
-    fontSize: 13,
+    fontFamily: SF_PRO_FONT,
+    fontSize: 14,
+    lineHeight: 19,
+    letterSpacing: -0.15,
     flex: 1,
+    minWidth: 0,
+    fontVariant: ['tabular-nums'],
   },
   historyMetaAmount: {
-    fontSize: 13,
-    marginLeft: 10,
+    fontFamily: SF_PRO_FONT,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '400',
+    letterSpacing: -0.15,
+    marginTop: -1,
     flexShrink: 0,
-  },
-  historyMetaAmountBold: {
-    fontWeight: '700',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   historySubtitle: {
-    fontSize: 13,
-    marginTop: 8,
+    fontFamily: SF_PRO_FONT,
+    fontSize: 14,
+    lineHeight: 19,
+    letterSpacing: -0.15,
+    maxWidth: '80%',
   },
   historyEmptyRowIcon: {
     width: 52,
@@ -614,11 +1325,24 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 40,
+    paddingVertical: 48,
   },
   emptyText: {
     marginTop: 8,
+    fontFamily: SF_PRO_FONT,
     fontSize: 15,
+    letterSpacing: -0.23,
+  },
+  footerWrap: {
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreText: {
+    fontFamily: SF_PRO_FONT,
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.23,
   },
 });
 

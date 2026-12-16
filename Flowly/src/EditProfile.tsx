@@ -3,7 +3,13 @@ import { Image, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import { useAvatar } from './avatar/AvatarContext';
-import { useThemeColors, type ThemeColors } from './theme/useThemeColors';
+import {
+  APP_FONT_FAMILY,
+  usePagePalette,
+  useThemeColors,
+  type PagePalette,
+  type ThemeColors,
+} from './theme/useThemeColors';
 
 type FieldProps = {
   label: string;
@@ -13,6 +19,7 @@ type FieldProps = {
   keyboardType?: 'default' | 'email-address' | 'phone-pad' | 'numeric';
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   colors: ThemeColors;
+  pagePalette: PagePalette;
 };
 
 const Field = ({
@@ -23,16 +30,17 @@ const Field = ({
   keyboardType,
   autoCapitalize,
   colors,
+  pagePalette,
 }: FieldProps) => (
   <View style={styles.field}>
-    <Text style={[styles.label, { color: colors.textMain }]}>{label}</Text>
+    <Text style={[styles.label, { color: pagePalette.textSecondary }]}>{label}</Text>
     <TextInput
       style={[
         styles.input,
         {
-          borderColor: colors.border,
-          backgroundColor: colors.isDark ? colors.elevatedSurface : colors.baseSurface,
-          color: colors.textMain,
+          borderColor: pagePalette.blockBorder,
+          backgroundColor: colors.isDark ? pagePalette.blockElevated : pagePalette.background,
+          color: pagePalette.textPrimary,
         },
       ]}
       value={value}
@@ -40,7 +48,7 @@ const Field = ({
       onChangeText={onChangeText}
       keyboardType={keyboardType}
       autoCapitalize={autoCapitalize}
-      placeholderTextColor={colors.textSecondary}
+      placeholderTextColor={pagePalette.textSecondary}
       keyboardAppearance={colors.isDark ? 'dark' : 'light'}
     />
   </View>
@@ -49,6 +57,7 @@ const Field = ({
 const EditProfile = () => {
   const { avatarSource } = useAvatar();
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
 
   const [name, setName] = useState('Eliasz Burnas');
   const [primaryEmail, setPrimaryEmail] = useState('ilyaburnas@gmail.com');
@@ -59,15 +68,15 @@ const EditProfile = () => {
   const [phone, setPhone] = useState('');
 
   const cardThemeStyle = {
-    backgroundColor: colors.cardSurface,
-    borderColor: colors.border,
+    backgroundColor: pagePalette.block,
+    borderColor: pagePalette.blockBorder,
     shadowOpacity: colors.isDark ? 0 : 1,
     elevation: colors.isDark ? 0 : 2,
   };
 
   return (
     <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.baseSurface }]}
+      style={[styles.container, { backgroundColor: pagePalette.background }]}
       edges={['left', 'right']}
     >
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
@@ -75,8 +84,13 @@ const EditProfile = () => {
         options={{
           title: 'Личная информация',
           headerTransparent: true,
-          headerTintColor: colors.textMain,
-          headerTitleStyle: { color: colors.textMain },
+          headerTintColor: pagePalette.textPrimary,
+          headerTitleStyle: {
+            color: pagePalette.textPrimary,
+            fontFamily: APP_FONT_FAMILY,
+            fontSize: 17,
+            fontWeight: '600',
+          },
         }}
       />
       <ScrollView
@@ -98,6 +112,7 @@ const EditProfile = () => {
                 placeholder="Введите имя"
                 autoCapitalize="words"
                 colors={colors}
+                pagePalette={pagePalette}
               />
               <Field
                 label="Email"
@@ -107,6 +122,7 @@ const EditProfile = () => {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 colors={colors}
+                pagePalette={pagePalette}
               />
             </View>
           </View>
@@ -121,6 +137,7 @@ const EditProfile = () => {
             keyboardType="email-address"
             autoCapitalize="none"
             colors={colors}
+            pagePalette={pagePalette}
           />
           <Field
             label="Дата рождения"
@@ -129,6 +146,7 @@ const EditProfile = () => {
             placeholder="ДД.ММ.ГГГГ"
             keyboardType="numeric"
             colors={colors}
+            pagePalette={pagePalette}
           />
           <Field
             label="Пол"
@@ -137,6 +155,7 @@ const EditProfile = () => {
             placeholder="Укажите пол"
             autoCapitalize="words"
             colors={colors}
+            pagePalette={pagePalette}
           />
           <Field
             label="Страна проживания"
@@ -145,6 +164,7 @@ const EditProfile = () => {
             placeholder="Укажите страну"
             autoCapitalize="words"
             colors={colors}
+            pagePalette={pagePalette}
           />
           <Field
             label="Номер телефона"
@@ -154,6 +174,7 @@ const EditProfile = () => {
             keyboardType="phone-pad"
             autoCapitalize="none"
             colors={colors}
+            pagePalette={pagePalette}
           />
         </View>
       </ScrollView>
@@ -172,7 +193,7 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 16,
     gap: 12,
@@ -188,7 +209,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 96,
     height: 96,
-    borderRadius: 24,
+    borderRadius: 48,
   },
   avatarInputs: {
     flex: 1,
@@ -198,15 +219,20 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   label: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 14,
+    lineHeight: 19,
     fontWeight: '500',
+    letterSpacing: -0.15,
   },
   input: {
     height: 44,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
+    letterSpacing: -0.31,
   },
 });
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useThemeColors } from '../../../theme/useThemeColors';
+import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 import { SurfaceCard } from '../../../components/SurfaceCard';
 
 export type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
@@ -31,6 +31,7 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
   formatCurrency,
 }) => {
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
   const hasValidBalance =
     typeof totalBalance === 'number' && Number.isFinite(totalBalance);
   const hasGroups = groups.length > 0;
@@ -40,14 +41,14 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
 
   return (
     <SurfaceCard contentStyle={styles.cardContent}>
-      <Text style={[styles.label, { color: colors.textSecondary }]}>
+      <Text style={[styles.label, { color: pagePalette.textSecondary }]}>
         Общее состояние
       </Text>
       <Text
         style={[
           styles.value,
           !hasGroups && styles.valueNoGroups,
-          { color: colors.textMain },
+          { color: pagePalette.textPrimary },
         ]}
         numberOfLines={1}
         adjustsFontSizeToFit
@@ -76,14 +77,14 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
 
               <View style={styles.textBlock}>
                 <Text
-                  style={[styles.groupTitle, { color: colors.textMain }]}
+                  style={[styles.groupTitle, { color: pagePalette.textPrimary }]}
                   numberOfLines={1}
                 >
                   {group.label}
                 </Text>
                 {group.hint ? (
                   <Text
-                    style={[styles.groupHint, { color: colors.textSecondary }]}
+                    style={[styles.groupHint, { color: pagePalette.textSecondary }]}
                     numberOfLines={1}
                   >
                     {group.hint}
@@ -92,7 +93,7 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
               </View>
 
               <Text
-                style={[styles.groupValue, { color: colors.textMain }]}
+                style={[styles.groupValue, { color: pagePalette.textPrimary }]}
                 numberOfLines={1}
               >
                 {formatCurrency(group.total, true, currency)}
@@ -111,15 +112,19 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   label: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '500',
+    letterSpacing: -0.08,
     marginBottom: 4,
   },
   value: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 26,
     lineHeight: 32,
     fontWeight: '700',
+    letterSpacing: 0.2,
     marginBottom: 14,
     fontVariant: ['tabular-nums'],
   },
@@ -150,19 +155,25 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   groupTitle: {
-    fontSize: 15,
-    lineHeight: 20,
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '600',
+    letterSpacing: -0.31,
   },
   groupHint: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 13,
     lineHeight: 17,
+    letterSpacing: -0.08,
     marginTop: 2,
   },
   groupValue: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '700',
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '400',
+    letterSpacing: -0.31,
     flexShrink: 0,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],

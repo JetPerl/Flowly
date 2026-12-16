@@ -1,3 +1,10 @@
+import {
+    DARK_THEME_COLORS,
+    LIGHT_THEME_COLORS,
+    PAGE_PALETTE_DARK,
+    PAGE_PALETTE_LIGHT,
+} from '@/shared/theme/tokens';
+
 export type FlowlyBackdropPreset = 'emerald' | 'azure' | 'peach' | 'amethyst';
 
 export const FLOWLY_PRESET_ORDER: readonly FlowlyBackdropPreset[] = [
@@ -83,26 +90,26 @@ const PRESET_DEFINITIONS: Record<FlowlyBackdropPreset, PresetDefinition> = {
         },
         light: {
             gradientColors: [
-                'rgba(48, 206, 166, 0.60)',
-                'rgba(88, 222, 200, 0.42)',
-                'rgba(162, 242, 226, 0.21)',
-                'rgba(216, 246, 240, 0.07)',
+                'rgba(18, 128, 112, 0.90)',
+                'rgba(34, 162, 144, 0.78)',
+                'rgba(74, 192, 174, 0.50)',
+                'rgba(162, 226, 216, 0.16)',
                 'rgba(245, 247, 250, 0)',
             ],
             glowPrimaryColors: [
-                'rgba(46, 216, 234, 0.52)',
-                'rgba(104, 232, 246, 0.18)',
-                'rgba(104, 232, 246, 0)',
+                'rgba(54, 208, 218, 0.44)',
+                'rgba(72, 202, 196, 0.15)',
+                'rgba(72, 202, 196, 0)',
             ],
             glowSecondaryColors: [
-                'rgba(128, 238, 166, 0.48)',
-                'rgba(166, 244, 204, 0.16)',
-                'rgba(166, 244, 204, 0)',
+                'rgba(42, 172, 142, 0.38)',
+                'rgba(60, 184, 156, 0.14)',
+                'rgba(60, 184, 156, 0)',
             ],
             glowAccentColors: [
-                'rgba(194, 252, 232, 0.50)',
-                'rgba(156, 244, 222, 0.14)',
-                'rgba(156, 244, 222, 0)',
+                'rgba(110, 224, 204, 0.32)',
+                'rgba(110, 224, 204, 0.10)',
+                'rgba(110, 224, 204, 0)',
             ],
             primary: 'rgba(28, 156, 124, 1)',
         },
@@ -137,26 +144,26 @@ const PRESET_DEFINITIONS: Record<FlowlyBackdropPreset, PresetDefinition> = {
         },
         light: {
             gradientColors: [
-                'rgba(56, 164, 255, 0.58)',
-                'rgba(104, 192, 255, 0.40)',
-                'rgba(174, 218, 255, 0.20)',
-                'rgba(218, 236, 252, 0.07)',
+                'rgba(30, 102, 198, 0.90)',
+                'rgba(52, 138, 230, 0.78)',
+                'rgba(98, 176, 246, 0.48)',
+                'rgba(176, 216, 252, 0.16)',
                 'rgba(245, 247, 250, 0)',
             ],
             glowPrimaryColors: [
-                'rgba(34, 214, 242, 0.52)',
-                'rgba(102, 234, 250, 0.18)',
-                'rgba(102, 234, 250, 0)',
+                'rgba(58, 202, 246, 0.44)',
+                'rgba(78, 194, 242, 0.15)',
+                'rgba(78, 194, 242, 0)',
             ],
             glowSecondaryColors: [
-                'rgba(142, 134, 255, 0.44)',
-                'rgba(170, 178, 255, 0.15)',
-                'rgba(170, 178, 255, 0)',
+                'rgba(102, 110, 238, 0.38)',
+                'rgba(122, 132, 244, 0.14)',
+                'rgba(122, 132, 244, 0)',
             ],
             glowAccentColors: [
-                'rgba(186, 238, 255, 0.52)',
-                'rgba(164, 226, 255, 0.14)',
-                'rgba(164, 226, 255, 0)',
+                'rgba(122, 214, 252, 0.30)',
+                'rgba(122, 214, 252, 0.10)',
+                'rgba(122, 214, 252, 0)',
             ],
             primary: 'rgba(28, 122, 232, 1)',
         },
@@ -191,26 +198,26 @@ const PRESET_DEFINITIONS: Record<FlowlyBackdropPreset, PresetDefinition> = {
         },
         light: {
             gradientColors: [
-                'rgba(255, 148, 112, 0.62)',
-                'rgba(255, 180, 146, 0.42)',
-                'rgba(255, 212, 192, 0.21)',
-                'rgba(255, 236, 226, 0.07)',
+                'rgba(202, 86, 62, 0.90)',
+                'rgba(228, 118, 88, 0.78)',
+                'rgba(244, 162, 132, 0.48)',
+                'rgba(252, 214, 198, 0.16)',
                 'rgba(245, 247, 250, 0)',
             ],
             glowPrimaryColors: [
-                'rgba(255, 198, 102, 0.56)',
-                'rgba(255, 218, 146, 0.19)',
-                'rgba(255, 218, 146, 0)',
+                'rgba(252, 174, 98, 0.44)',
+                'rgba(248, 168, 112, 0.15)',
+                'rgba(248, 168, 112, 0)',
             ],
             glowSecondaryColors: [
-                'rgba(255, 128, 168, 0.48)',
-                'rgba(255, 172, 198, 0.16)',
-                'rgba(255, 172, 198, 0)',
+                'rgba(238, 108, 148, 0.38)',
+                'rgba(240, 136, 168, 0.14)',
+                'rgba(240, 136, 168, 0)',
             ],
             glowAccentColors: [
-                'rgba(255, 234, 202, 0.54)',
-                'rgba(255, 216, 184, 0.16)',
-                'rgba(255, 216, 184, 0)',
+                'rgba(252, 196, 148, 0.30)',
+                'rgba(252, 196, 148, 0.10)',
+                'rgba(252, 196, 148, 0)',
             ],
             primary: 'rgba(226, 104, 64, 1)',
         },
@@ -245,26 +252,26 @@ const PRESET_DEFINITIONS: Record<FlowlyBackdropPreset, PresetDefinition> = {
         },
         light: {
             gradientColors: [
-                'rgba(154, 116, 255, 0.56)',
-                'rgba(182, 152, 255, 0.39)',
-                'rgba(216, 200, 255, 0.20)',
-                'rgba(236, 228, 255, 0.07)',
+                'rgba(108, 66, 196, 0.90)',
+                'rgba(136, 98, 224, 0.78)',
+                'rgba(172, 142, 242, 0.48)',
+                'rgba(218, 204, 250, 0.16)',
                 'rgba(245, 247, 250, 0)',
             ],
             glowPrimaryColors: [
-                'rgba(240, 128, 234, 0.50)',
-                'rgba(246, 174, 242, 0.17)',
-                'rgba(246, 174, 242, 0)',
+                'rgba(218, 114, 238, 0.42)',
+                'rgba(214, 138, 238, 0.15)',
+                'rgba(214, 138, 238, 0)',
             ],
             glowSecondaryColors: [
-                'rgba(112, 158, 255, 0.48)',
-                'rgba(162, 190, 255, 0.16)',
-                'rgba(162, 190, 255, 0)',
+                'rgba(98, 136, 244, 0.40)',
+                'rgba(132, 162, 248, 0.14)',
+                'rgba(132, 162, 248, 0)',
             ],
             glowAccentColors: [
-                'rgba(226, 218, 255, 0.54)',
-                'rgba(206, 196, 255, 0.16)',
-                'rgba(206, 196, 255, 0)',
+                'rgba(186, 172, 250, 0.30)',
+                'rgba(186, 172, 250, 0.10)',
+                'rgba(186, 172, 250, 0)',
             ],
             primary: 'rgba(122, 76, 248, 1)',
         },
@@ -341,36 +348,22 @@ export function buildFlowlyPalette(
     const isDark = colorScheme === 'dark';
     const preset = resolveBackdropPreset(accentOrPreset);
     const tokens = PRESET_DEFINITIONS[preset][isDark ? 'dark' : 'light'];
-
-    if (isDark) {
-        return {
-            preset,
-            isDark: true,
-            baseSurface: '#0B0E11',
-            cardSurface: '#151A20',
-            cardBorder: 'rgba(255, 255, 255, 0.08)',
-            glassSurface: 'rgba(255, 255, 255, 0.09)',
-            glassBorder: 'rgba(255, 255, 255, 0.14)',
-            textMain: '#F8FAFC',
-            textSecondary: '#94A3B8',
-            heroTextMain: '#FFFFFF',
-            heroTextSecondary: 'rgba(255, 255, 255, 0.76)',
-            ...tokens,
-        };
-    }
+    const theme = isDark ? DARK_THEME_COLORS : LIGHT_THEME_COLORS;
+    const pagePalette = isDark ? PAGE_PALETTE_DARK : PAGE_PALETTE_LIGHT;
 
     return {
         preset,
-        isDark: false,
-        baseSurface: '#F5F7FA',
-        cardSurface: '#FFFFFF',
-        cardBorder: 'rgba(15, 23, 42, 0.06)',
-        glassSurface: 'rgba(255, 255, 255, 0.72)',
-        glassBorder: 'rgba(15, 23, 42, 0.08)',
-        textMain: '#212121',
-        textSecondary: '#757575',
-        heroTextMain: '#0F172A',
-        heroTextSecondary: 'rgba(15, 23, 42, 0.66)',
+        isDark,
+        // Main screen keeps its own backdrop/card surfaces while sharing unified text colors
+        baseSurface: theme.baseSurface,
+        cardSurface: theme.cardSurface,
+        cardBorder: theme.cardBorder,
+        glassSurface: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(255, 255, 255, 0.72)',
+        glassBorder: theme.glassBorder,
+        textMain: pagePalette.textPrimary,
+        textSecondary: pagePalette.textSecondary,
+        heroTextMain: theme.heroTextMain,
+        heroTextSecondary: theme.heroTextSecondary,
         ...tokens,
     };
 }

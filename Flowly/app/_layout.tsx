@@ -10,14 +10,22 @@ import {
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { AuthProvider, useAuth } from '../src/auth/AuthContext';
-import { MainCurrencyProvider } from '../src/currency/CurrencyContext';
-import { AvatarProvider } from '../src/avatar/AvatarContext';
-import { SecurityCodeProvider } from '../src/security/SecurityCodeProvider';
-import { useThemeColors } from '../src/theme/useThemeColors';
+import { QueryProvider } from '@/core/query';
+import { AuthProvider, useAuth } from '@/auth/AuthContext';
+import { MainCurrencyProvider } from '@/currency/CurrencyContext';
+import { AvatarProvider } from '@/avatar/AvatarContext';
+import { SecurityCodeProvider } from '@/security/SecurityCodeProvider';
+import {
+  APP_FONT_FAMILY,
+  ThemePreferenceProvider,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
+import { LoadingState, ScreenContainer, ToastProvider } from '@/shared/ui';
 
 function RootNavigator() {
   const colors = useThemeColors();
+  const modalPalette = useModalPalette();
   const router = useRouter();
   const segments = useSegments();
   const { isAuthenticated, initializing } = useAuth();
@@ -49,7 +57,11 @@ function RootNavigator() {
   }, [initializing, isAuthenticated, router, segments]);
 
   if (initializing) {
-    return null;
+    return (
+      <ScreenContainer>
+        <LoadingState />
+      </ScreenContainer>
+    );
   }
 
   return (
@@ -61,7 +73,12 @@ function RootNavigator() {
           headerTransparent: true,
           headerTitle: '',
           headerTintColor: colors.textMain,
-          headerTitleStyle: { color: colors.textMain },
+          headerTitleStyle: {
+            color: colors.textMain,
+            fontFamily: APP_FONT_FAMILY,
+            fontSize: 17,
+            fontWeight: '600',
+          },
           headerStyle: { backgroundColor: 'transparent' },
           headerUserInterfaceStyle: colors.isDark ? 'dark' : 'light',
           contentStyle: { backgroundColor: colors.baseSurface },
@@ -74,7 +91,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             headerShown: false,
-            contentStyle: { backgroundColor: colors.baseSurface },
+            contentStyle: { backgroundColor: modalPalette.background },
           }}
         />
       </Stack>
@@ -82,7 +99,7 @@ function RootNavigator() {
   );
 }
 
-export default function RootLayout() {
+function RootLayoutContent() {
   const colors = useThemeColors();
 
   return (
@@ -90,18 +107,30 @@ export default function RootLayout() {
       style={{ flex: 1, backgroundColor: colors.baseSurface }}
     >
       <SafeAreaProvider>
-        <AuthProvider>
-          <AvatarProvider>
-            <MainCurrencyProvider>
-              <SecurityCodeProvider>
-                <BottomSheetModalProvider>
-                  <RootNavigator />
-                </BottomSheetModalProvider>
-              </SecurityCodeProvider>
-            </MainCurrencyProvider>
-          </AvatarProvider>
-        </AuthProvider>
+        <ToastProvider>
+          <QueryProvider>
+            <AuthProvider>
+              <AvatarProvider>
+                <MainCurrencyProvider>
+                  <SecurityCodeProvider>
+                    <BottomSheetModalProvider>
+                      <RootNavigator />
+                    </BottomSheetModalProvider>
+                  </SecurityCodeProvider>
+                </MainCurrencyProvider>
+              </AvatarProvider>
+            </AuthProvider>
+          </QueryProvider>
+        </ToastProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <ThemePreferenceProvider>
+      <RootLayoutContent />
+    </ThemePreferenceProvider>
   );
 }

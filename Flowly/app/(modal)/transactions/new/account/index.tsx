@@ -2,34 +2,38 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
-  DeviceEventEmitter,
-  FlatList,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
-  type ListRenderItemInfo,
 } from 'react-native';
-import CategoryIcon from '../../../../../src/components/CategoryIcon';
-import { useTransactionDraft } from '../../../../../src/context/_TransactionDraftContext';
-import { apiRequest } from '../../../../../src/api/client';
-import { useThemeColors } from '../../../../../src/theme/useThemeColors';
-
-type Account = {
-  id: number;
-  name?: string;
-  full_name?: string;
-  short_name?: string;
-  currency?: string;
-  balance?: number | string | null;
-  icon?: string | null;
-  color?: string | null;
-};
+import Ionicons from '@expo/vector-icons/Ionicons';
+import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
+import CategoryIcon from '@/components/CategoryIcon';
+import { ACCOUNT_TYPE_LABELS } from '@/components/crud/entityConstants';
+import { useTransactionDraft } from '@/context/_TransactionDraftContext';
+import { useAccountsQuery } from '@/entities/account/queries';
+import { usePickerSessionStore } from '@/features/pickers';
+import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
+import { createModalHeaderButtons } from '@/shared/ui';
+import type { AccountResponse } from '@/types/account';
+import { getCurrencySymbol } from '@/utils/currency';
 
 const DEFAULT_ACCENT = '#2BAF8C';
 
-let cachedAccounts: Account[] | null = null;
+function getAccountCircleBg(
+  accountColor: string | null | undefined,
+  isDark: boolean,
+  fallbackBg: string,
+): string {
+  const trimmed = accountColor?.trim();
+  if (trimmed && /^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return `${trimmed}${isDark ? '26' : '1C'}`;
+  }
+  return fallbackBg;
+}
 
 const formatBalance = (value: number | string | null | undefined, currency?: string) => {
   const num = typeof value === 'number' ? value : Number(value);
@@ -37,21 +41,23 @@ const formatBalance = (value: number | string | null | undefined, currency?: str
     return { label: '—', value: null as number | null };
   }
   const absFormatted = Math.abs(num).toLocaleString('ru-RU', {
-    minimumFractionDigits: 2,
+    minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });
-  const code = currency ? currency.toUpperCase() : '';
+  const symbol = currency ? getCurrencySymbol(currency) : '';
   const sign = num < 0 ? '− ' : '';
-  const label = code ? `${sign}${absFormatted} ${code}` : `${sign}${absFormatted}`;
-  return { label, value: num as number };
+  const label = symbol ? `${sign}${absFormatted} ${symbol}` : `${sign}${absFormatted}`;
+  return { label, value: num };
 };
 
 export default function TransactionAccountScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const colors = useThemeColors();
+  const modalPalette = useModalPalette();
   const isTarget = params?.target === '1';
-  const pickEvent = typeof params.pickEvent === 'string' ? params.pickEvent : undefined;
+  const pickerSessionId =
+    typeof params.pickerSessionId === 'string' ? params.pickerSessionId : undefined;
   const paramSelectedId =
     typeof params.selectedId === 'string' && params.selectedId
       ? Number(params.selectedId)
@@ -62,46 +68,71 @@ export default function TransactionAccountScreen() {
       : null;
 
   const { draft, setAccount, setTargetAccount } = useTransactionDraft();
-  const [accounts, setAccounts] = useState<Account[]>(() => cachedAccounts ?? []);
-  const [loading, setLoading] = useState(!cachedAccounts);
-
-  const accentColor = colors.income || DEFAULT_ACCENT;
-  const selectedRowBg = colors.isDark
-    ? 'rgba(255, 255, 255, 0.08)'
-    : '#F2F4F6';
+  const resolveAccountPicker = usePickerSessionStore(s => s.resolveAccountPicker);
+  const cancelAccountPicker = usePickerSessionStore(s => s.cancelAccountPicker);
+  const accountsQuery = useAccountsQuery();
+  const [isEditing, setIsEditing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const data = await apiRequest<Account[]>('/accounts');
-        if (active && Array.isArray(data)) {
-          cachedAccounts = data;
-          setAccounts(data);
-        }
-      } catch (e) {
-        console.warn('Load accounts error', e);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    void load();
+    if (!pickerSessionId) return;
     return () => {
-      active = false;
+      cancelAccountPicker(pickerSessionId);
     };
-  }, []);
+  }, [cancelAccountPicker, pickerSessionId]);
 
-  const visibleAccounts = useMemo(
-    () =>
-      excludeAccountId !== null
+  const accounts = useMemo<AccountResponse[]>(
+    () => (Array.isArray(accountsQuery.data) ? accountsQuery.data : []),
+    [accountsQuery.data],
+  );
+  const loading = accountsQuery.isLoading;
+
+  const accentColor = colors.income || DEFAULT_ACCENT;
+  const selectedRowBg = modalPalette.selectedRow;
+  const badgeBg = modalPalette.textPrimary;
+  const badgeCheckColor = modalPalette.block;
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const visibleAccounts = useMemo(() => {
+    const base =
+      !isEditing && excludeAccountId !== null
         ? accounts.filter(acc => acc.id !== excludeAccountId)
-        : accounts,
-    [accounts, excludeAccountId],
+        : accounts;
+    if (!normalizedQuery) return base;
+    return base.filter(acc => {
+      const name = (acc.name || '').toLowerCase();
+      const currency = (acc.currency || '').toLowerCase();
+      const typeLabel = acc.type ? (ACCOUNT_TYPE_LABELS[acc.type] || '').toLowerCase() : '';
+      return (
+        name.includes(normalizedQuery) ||
+        currency.includes(normalizedQuery) ||
+        typeLabel.includes(normalizedQuery)
+      );
+    });
+  }, [accounts, excludeAccountId, isEditing, normalizedQuery]);
+
+  const handleOpenCreate = useCallback(() => {
+    router.push('/transactions/new/account-new');
+  }, [router]);
+
+  const handleOpenEdit = useCallback(
+    (acc: AccountResponse) => {
+      router.push({
+        pathname: '/transactions/new/account-new',
+        params: { id: String(acc.id) },
+      });
+    },
+    [router],
   );
 
   const handleSelectAccount = useCallback(
-    (acc: Account) => {
-      const label = acc.name || acc.full_name || acc.short_name || 'Счёт';
+    (acc: AccountResponse) => {
+      if (isEditing) {
+        handleOpenEdit(acc);
+        return;
+      }
+      const label = acc.name || 'Счёт';
       const next = {
         id: acc.id,
         name: label,
@@ -113,11 +144,9 @@ export default function TransactionAccountScreen() {
             ? acc.balance
             : Number(acc.balance) || null,
       };
-      if (pickEvent) {
+      if (pickerSessionId) {
+        resolveAccountPicker(pickerSessionId, next);
         router.back();
-        requestAnimationFrame(() => {
-          DeviceEventEmitter.emit(pickEvent, next);
-        });
         return;
       }
       if (isTarget) {
@@ -127,102 +156,217 @@ export default function TransactionAccountScreen() {
       }
       router.back();
     },
-    [isTarget, pickEvent, router, setAccount, setTargetAccount],
-  );
-
-  const keyExtractor = useCallback((item: Account) => String(item.id), []);
-
-  const renderItem = useCallback(
-    ({ item: acc }: ListRenderItemInfo<Account>) => {
-      const label = acc.name || acc.full_name || acc.short_name || 'Счёт';
-      const isSelected = pickEvent
-        ? paramSelectedId === acc.id
-        : isTarget
-          ? draft.targetAccount?.id === acc.id
-          : draft.account?.id === acc.id;
-      const balance = formatBalance(acc.balance, acc.currency);
-      const balanceColor =
-        typeof balance.value === 'number' && balance.value < 0
-          ? colors.expense || colors.textMain
-          : accentColor;
-
-      return (
-        <TouchableOpacity
-          style={[
-            styles.row,
-            {
-              backgroundColor: isSelected ? selectedRowBg : colors.baseSurface,
-              borderBottomColor: colors.divider,
-            },
-            isSelected && styles.rowSelected,
-          ]}
-          activeOpacity={0.7}
-          onPress={() => handleSelectAccount(acc)}
-        >
-          <CategoryIcon
-            name={acc.icon || 'wallet'}
-            color={acc.color || colors.iconPrimary}
-            backgroundColor="transparent"
-            size={28}
-          />
-          <View style={styles.rowTextWrap}>
-            <Text style={[styles.rowTitle, { color: colors.textMain }]}>{label}</Text>
-            {acc.currency ? (
-              <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]}>
-                {acc.currency}
-              </Text>
-            ) : null}
-          </View>
-          <View style={styles.rowRight}>
-            <Text style={[styles.rowBalance, { color: balanceColor }]}>
-              {balance.label}
-            </Text>
-          </View>
-        </TouchableOpacity>
-      );
-    },
     [
-      accentColor,
-      colors.baseSurface,
-      colors.divider,
-      colors.expense,
-      colors.iconPrimary,
-      colors.textMain,
-      colors.textSecondary,
-      draft.account?.id,
-      draft.targetAccount?.id,
-      handleSelectAccount,
+      handleOpenEdit,
+      isEditing,
       isTarget,
-      paramSelectedId,
-      pickEvent,
-      selectedRowBg,
+      pickerSessionId,
+      resolveAccountPicker,
+      router,
+      setAccount,
+      setTargetAccount,
     ],
   );
 
+  const headerButtons = useMemo(
+    () =>
+      createModalHeaderButtons({
+        tintColor: colors.textMain,
+        onClose: () => router.back(),
+        onAdd: handleOpenCreate,
+        onEdit: () => setIsEditing(prev => !prev),
+        isEditing,
+        saveAccentColor: accentColor,
+      }),
+    [accentColor, colors.textMain, handleOpenCreate, isEditing, router],
+  );
+
+  const searchBarOptions = useMemo(
+    () => ({
+      placeholder: 'Поиск',
+      placement: 'stacked' as const,
+      hideWhenScrolling: false,
+      textColor: modalPalette.textPrimary,
+      headerIconColor: modalPalette.textSecondary,
+      hintTextColor: modalPalette.textSecondary,
+      onChangeText: (event: { nativeEvent: { text: string } }) => {
+        setSearchQuery(event.nativeEvent.text ?? '');
+      },
+      onCancelButtonPress: () => {
+        setSearchQuery('');
+      },
+    }),
+    [modalPalette.textPrimary, modalPalette.textSecondary],
+  );
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
+    <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
       <Stack.Screen
         options={{
           title: 'Счёт',
-          headerTintColor: colors.textMain,
-          headerTitleStyle: { color: colors.textMain },
+          headerTintColor: modalPalette.textPrimary,
+          headerTitleStyle: {
+            ...MODAL_TYPOGRAPHY.headerTitle,
+            color: modalPalette.textPrimary,
+          },
+          headerSearchBarOptions: searchBarOptions,
+          ...headerButtons,
         }}
       />
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={accentColor} />
+          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
+        </View>
+      ) : accountsQuery.isError ? (
+        <View style={styles.center}>
+          <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
+            Не удалось загрузить счета
+          </Text>
+          <TouchableOpacity
+            style={[styles.retryBtn, { backgroundColor: colors.primarySoft }]}
+            onPress={() => {
+              accountsQuery.refetch();
+            }}
+          >
+            <Text style={[styles.retryText, { color: accentColor }]}>Повторить</Text>
+          </TouchableOpacity>
         </View>
       ) : (
-        <FlatList
-          data={visibleAccounts}
-          keyExtractor={keyExtractor}
-          renderItem={renderItem}
-          contentContainerStyle={styles.list}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
           contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-        />
+        >
+          {visibleAccounts.length === 0 ? (
+            <View style={styles.emptyWrap}>
+              <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
+                {normalizedQuery
+                  ? 'Ничего не найдено'
+                  : 'Счета отсутствуют. Нажмите «+», чтобы создать новый.'}
+              </Text>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.cardBlock,
+                {
+                  backgroundColor: modalPalette.block,
+                  borderColor: modalPalette.blockBorder,
+                },
+              ]}
+            >
+              {visibleAccounts.map(acc => {
+                const label = acc.name || 'Счёт';
+                const isSelected = !isEditing
+                  ? pickerSessionId
+                    ? paramSelectedId === acc.id
+                    : isTarget
+                      ? draft.targetAccount?.id === acc.id
+                      : draft.account?.id === acc.id
+                  : false;
+                const balance = formatBalance(acc.balance, acc.currency);
+                const balanceColor =
+                  typeof balance.value === 'number' && balance.value < 0
+                    ? colors.danger
+                    : colors.textMain;
+                const subtitleParts = [
+                  acc.type ? ACCOUNT_TYPE_LABELS[acc.type] : null,
+                  acc.currency ? acc.currency.toUpperCase() : null,
+                ].filter(Boolean);
+                const iconCircleBg = getAccountCircleBg(
+                  acc.color,
+                  colors.isDark,
+                  colors.iconSurface,
+                );
+
+                return (
+                  <TouchableOpacity
+                    key={acc.id}
+                    style={[
+                      styles.accountRow,
+                      isSelected && { backgroundColor: selectedRowBg },
+                    ]}
+                    activeOpacity={0.7}
+                    onPress={() => handleSelectAccount(acc)}
+                  >
+                    <View style={styles.rowLeft}>
+                      <View style={styles.iconBadgeHost}>
+                        <View
+                          style={[
+                            styles.iconCircle,
+                            { backgroundColor: iconCircleBg },
+                          ]}
+                        >
+                          <CategoryIcon
+                            name={acc.icon || 'wallet'}
+                            color={acc.color || colors.iconPrimary}
+                            backgroundColor="transparent"
+                            size={28}
+                          />
+                        </View>
+                        {isSelected ? (
+                          <View
+                            style={[
+                              styles.selectedBadgeRing,
+                              { backgroundColor: modalPalette.block },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.selectedBadgeInner,
+                                { backgroundColor: badgeBg },
+                              ]}
+                            >
+                              <FontAwesome6
+                                name="check"
+                                size={8}
+                                color={badgeCheckColor}
+                              />
+                            </View>
+                          </View>
+                        ) : null}
+                      </View>
+                      <View style={styles.rowTextWrap}>
+                        <Text
+                          style={[styles.rowTitle, { color: modalPalette.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {label}
+                        </Text>
+                        {subtitleParts.length > 0 ? (
+                          <Text
+                            style={[styles.rowSubtitle, { color: modalPalette.textSecondary }]}
+                            numberOfLines={1}
+                          >
+                            {subtitleParts.join(' · ')}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <View style={styles.rowRight}>
+                      <Text
+                        style={[styles.rowBalance, { color: balanceColor }]}
+                        numberOfLines={1}
+                      >
+                        {balance.label}
+                      </Text>
+                      {isEditing ? (
+                        <Ionicons
+                          name="chevron-forward"
+                          size={17}
+                          color={modalPalette.textSecondary}
+                        />
+                      ) : null}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </ScrollView>
       )}
     </View>
   );
@@ -236,40 +380,103 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: 24,
   },
-  list: {
-    paddingBottom: 24,
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 28,
   },
-  row: {
+  cardBlock: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 6,
+  },
+  accountRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 18,
   },
-  rowSelected: {
-    marginHorizontal: 10,
-    paddingHorizontal: 10,
+  rowLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
+    marginRight: 12,
+  },
+  iconBadgeHost: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectedBadgeRing: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 17,
+    height: 17,
+    borderRadius: 8.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectedBadgeInner: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowTextWrap: {
     flex: 1,
-    marginLeft: 12,
+    minWidth: 0,
   },
   rowTitle: {
-    fontSize: 16,
-    fontWeight: '500',
+    ...MODAL_TYPOGRAPHY.rowTitleMedium,
+    lineHeight: 20,
   },
   rowSubtitle: {
-    fontSize: 13,
-    marginTop: 2,
+    ...MODAL_TYPOGRAPHY.secondary,
+    lineHeight: 18,
+    marginTop: 0,
   },
   rowRight: {
-    alignItems: 'flex-end',
-    gap: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+    maxWidth: '45%',
   },
   rowBalance: {
-    fontSize: 15,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.amount,
+    textAlign: 'right',
+  },
+  emptyWrap: {
+    paddingHorizontal: 24,
+    paddingVertical: 32,
+    alignItems: 'center',
+  },
+  emptyText: {
+    ...MODAL_TYPOGRAPHY.secondary,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  retryText: {
+    ...MODAL_TYPOGRAPHY.secondaryMedium,
   },
 });

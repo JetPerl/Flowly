@@ -1,6 +1,10 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "types": ["expo-router", "jest"]
+    "strict": true,
+    "types": ["expo-router", "jest"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   }
 }

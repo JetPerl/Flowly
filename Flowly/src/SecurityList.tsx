@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import {
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -9,12 +8,18 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSecurityCode } from './security/SecurityCodeProvider';
-import { useThemeColors } from './theme/useThemeColors';
+import {
+  APP_FONT_FAMILY,
+  usePagePalette,
+  useThemeColors,
+} from './theme/useThemeColors';
 
 const SecurityList = () => {
   const router = useRouter();
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
   const {
     enabled,
     disable,
@@ -59,14 +64,19 @@ const SecurityList = () => {
   const trackOnColor = colors.income;
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.baseSurface }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: pagePalette.background }]}>
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
       <Stack.Screen
         options={{
           title: 'Безопасность',
           headerTransparent: true,
-          headerTintColor: colors.textMain,
-          headerTitleStyle: { color: colors.textMain },
+          headerTintColor: pagePalette.textPrimary,
+          headerTitleStyle: {
+            color: pagePalette.textPrimary,
+            fontFamily: APP_FONT_FAMILY,
+            fontSize: 17,
+            fontWeight: '600',
+          },
         }}
       />
       <ScrollView
@@ -78,13 +88,13 @@ const SecurityList = () => {
           style={[
             styles.listCard,
             {
-              backgroundColor: colors.cardSurface,
-              borderColor: colors.border,
+              backgroundColor: pagePalette.block,
+              borderColor: pagePalette.blockBorder,
             },
           ]}
         >
           <View style={[styles.row, styles.rowDivider, { borderBottomColor: colors.divider }]}>
-            <Text style={[styles.label, { color: colors.textMain }]}>Защитный код</Text>
+            <Text style={[styles.label, { color: pagePalette.textPrimary }]}>Защитный код</Text>
             <Switch
               value={pinEnabled}
               onValueChange={handlePinToggle}
@@ -96,7 +106,7 @@ const SecurityList = () => {
           </View>
 
           <View style={[styles.row, styles.rowDivider, { borderBottomColor: colors.divider }]}>
-            <Text style={[styles.label, { color: colors.textMain }]}>Face ID</Text>
+            <Text style={[styles.label, { color: pagePalette.textPrimary }]}>Face ID</Text>
             <Switch
               value={faceIdEnabled}
               onValueChange={handleFaceToggle}
@@ -108,14 +118,16 @@ const SecurityList = () => {
           </View>
           {!biometricsAvailable ? (
             <View style={styles.infoRow}>
-              <Text style={[styles.infoText, { color: colors.textSecondary }]}>
+              <Text style={[styles.infoText, { color: pagePalette.textSecondary }]}>
                 {biometricsReason || 'Биометрия недоступна.'}
               </Text>
             </View>
           ) : null}
 
           <View style={styles.row}>
-            <Text style={[styles.label, { color: colors.textMain }]}>Разрешить виджеты</Text>
+            <Text style={[styles.label, { color: pagePalette.textPrimary }]}>
+              Разрешить виджеты
+            </Text>
             <Switch
               value={widgetsEnabled}
               onValueChange={setWidgetsEnabled}
@@ -140,7 +152,7 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   listCard: {
-    borderRadius: 16,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -155,7 +167,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   label: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.31,
   },
   infoRow: {
     paddingHorizontal: 16,
@@ -163,7 +178,10 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   infoText: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: -0.08,
   },
 });
 

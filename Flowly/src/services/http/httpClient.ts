@@ -1,0 +1,293 @@
+import { API_BASE_URL, API_PREFIX } from '@/api/config';
+import type { AuthResponse } from '@/types/auth';
+import { ApiError, classifyHttpStatus, parseErrorPayload } from './ApiError';
+import {
+  clearSessionTokens,
+  getAuthToken,
+  getRefreshToken,
+  setAuthToken,
+  setRefreshToken,
+} from './tokenStore';
+
+export { API_BASE_URL, API_PREFIX };
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+export const MULTIPART_TIMEOUT_MS = 130_000;
+
+let refreshInFlightPromise: Promise<string | null> | null = null;
+
+function isAuthEndpoint(path: string): boolean {
+  return (
+    path.endsWith('/auth/login') ||
+    path.endsWith('/auth/register') ||
+    path.endsWith('/auth/refresh') ||
+    path.endsWith('/auth/logout')
+  );
+}
+
+function buildApiPath(endpoint: string): string {
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  return cleanEndpoint.startsWith(API_PREFIX)
+    ? cleanEndpoint
+    : `${API_PREFIX}${cleanEndpoint}`;
+}
+
+async function performTokenRefresh(): Promise<string | null> {
+  const currentRefresh = await getRefreshToken();
+  if (!currentRefresh) {
+    await clearSessionTokens(true);
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${API_PREFIX}/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken: currentRefresh }),
+    });
+
+    if (!response.ok) {
+      if (response.status === 400 || response.status === 401 || response.status === 403) {
+        await clearSessionTokens(true);
+      }
+      return null;
+    }
+
+    const data = (await response.json()) as Partial<AuthResponse>;
+    if (!data?.token) {
+      await clearSessionTokens(true);
+      return null;
+    }
+
+    await setAuthToken(data.token);
+    if (data.refreshToken) {
+      await setRefreshToken(data.refreshToken);
+    }
+    return data.token;
+  } catch {
+    return null;
+  }
+}
+
+export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (!refreshInFlightPromise) {
+    refreshInFlightPromise = performTokenRefresh().finally(() => {
+      refreshInFlightPromise = null;
+    });
+  }
+  return refreshInFlightPromise;
+}
+
+export interface HttpRequestOptions extends Omit<RequestInit, 'body'> {
+  body?: RequestInit['body'];
+  /** Factory for multipart payloads so a 401 retry can construct a fresh FormData. */
+  buildFormData?: () => FormData;
+  timeoutMs?: number;
+  skipAuthRefresh?: boolean;
+  fallbackErrorMessage?: string;
+  timeoutErrorMessage?: string;
+  networkErrorMessage?: string;
+}
+
+async function executeHttpRequest<T>(
+  endpoint: string,
+  options: HttpRequestOptions,
+  isRetry: boolean,
+  overrideToken?: string,
+): Promise<T> {
+  const token = overrideToken ?? (await getAuthToken());
+  const path = buildApiPath(endpoint);
+  const {
+    buildFormData,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    skipAuthRefresh = false,
+    fallbackErrorMessage = 'Не удалось выполнить запрос. Попробуйте ещё раз.',
+    timeoutErrorMessage = 'Превышено время ожидания ответа сервера. Попробуйте ещё раз.',
+    networkErrorMessage = 'Ошибка сети. Проверьте подключение к интернету и попробуйте снова.',
+    headers: customHeaders,
+    signal: callerSignal,
+    body: rawBody,
+    ...restInit
+  } = options;
+
+  const requestBody = buildFormData ? buildFormData() : rawBody;
+  const isFormData =
+    Boolean(buildFormData) ||
+    (typeof FormData !== 'undefined' && requestBody instanceof FormData);
+
+  const headers: Record<string, string> = {
+    ...(isFormData ? { Accept: 'application/json' } : { 'Content-Type': 'application/json' }),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(customHeaders ? (customHeaders as Record<string, string>) : {}),
+  };
+
+  if (overrideToken) {
+    headers.Authorization = `Bearer ${overrideToken}`;
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let didTimeout = false;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const onCallerAbort = () => controller?.abort();
+
+  if (controller) {
+    if (callerSignal?.aborted) {
+      controller.abort();
+    } else if (callerSignal) {
+      callerSignal.addEventListener('abort', onCallerAbort);
+    }
+
+    if (timeoutMs > 0) {
+      timeoutId = setTimeout(() => {
+        didTimeout = true;
+        controller.abort();
+      }, timeoutMs);
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...restInit,
+      headers,
+      body: requestBody,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch (err: unknown) {
+    const errName =
+      err && typeof err === 'object' && 'name' in err
+        ? String((err as { name?: unknown }).name)
+        : '';
+    if (didTimeout || (errName === 'AbortError' && !callerSignal?.aborted)) {
+      throw new ApiError({
+        kind: 'timeout',
+        message: timeoutErrorMessage,
+        retryable: true,
+        cause: err,
+      });
+    }
+    throw new ApiError({
+      kind: 'network',
+      message: networkErrorMessage,
+      retryable: true,
+      cause: err,
+    });
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
+
+  if (response.status === 401 && !isRetry && !skipAuthRefresh && !isAuthEndpoint(path)) {
+    const nextToken = await refreshAccessTokenSingleFlight();
+    if (nextToken) {
+      return executeHttpRequest<T>(endpoint, options, true, nextToken);
+    }
+  }
+
+  if (!response.ok) {
+    const rawText = await response.text().catch(() => '');
+    const parsed = parseErrorPayload(response.status, rawText, fallbackErrorMessage);
+    throw new ApiError({
+      kind: classifyHttpStatus(response.status),
+      status: response.status,
+      message: parsed.message,
+      code: parsed.code,
+      fieldErrors: parsed.fieldErrors,
+    });
+  }
+
+  if (response.status === 204) {
+    return null as T;
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export async function httpRequest<T>(
+  endpoint: string,
+  options: HttpRequestOptions = {},
+): Promise<T> {
+  return executeHttpRequest<T>(endpoint, options, false);
+}
+
+export async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {},
+  isRetry = false,
+): Promise<T> {
+  return executeHttpRequest<T>(endpoint, options, isRetry);
+}
+
+export interface MultipartRequestMessages {
+  fallbackErrorMessage?: string;
+  timeoutErrorMessage?: string;
+  networkErrorMessage?: string;
+}
+
+export async function apiMultipartRequest<T>(
+  endpoint: string,
+  buildFormData: () => FormData,
+  isRetry = false,
+  timeoutMs = MULTIPART_TIMEOUT_MS,
+  messages: MultipartRequestMessages = {},
+): Promise<T> {
+  return executeHttpRequest<T>(
+    endpoint,
+    {
+      method: 'POST',
+      buildFormData,
+      timeoutMs,
+      fallbackErrorMessage:
+        messages.fallbackErrorMessage ?? 'Не удалось загрузить файл. Попробуйте ещё раз чуть позже.',
+      timeoutErrorMessage:
+        messages.timeoutErrorMessage ??
+        'Загрузка заняла слишком много времени. Попробуйте ещё раз чуть позже.',
+      networkErrorMessage:
+        messages.networkErrorMessage ??
+        'Не удалось загрузить файл. Проверьте подключение к интернету и попробуйте снова.',
+    },
+    isRetry,
+  );
+}
+
+export async function uploadImageFile(
+  fileUri: string,
+  isRetry = false,
+): Promise<{ url: string }> {
+  const filename = fileUri.split('/').pop() || 'photo.jpg';
+  const fileRes = await fetch(fileUri);
+  if (!fileRes.ok) {
+    throw new ApiError({
+      kind: 'unknown',
+      status: fileRes.status,
+      message: 'Не удалось прочитать выбранное изображение. Попробуйте выбрать его снова.',
+      retryable: false,
+    });
+  }
+  const blob = await fileRes.blob();
+
+  return executeHttpRequest<{ url: string }>(
+    '/files/upload',
+    {
+      method: 'POST',
+      buildFormData: () => {
+        const formData = new FormData();
+        formData.append('file', blob, filename);
+        return formData;
+      },
+      timeoutMs: MULTIPART_TIMEOUT_MS,
+      fallbackErrorMessage: 'Не удалось загрузить фото. Попробуйте ещё раз.',
+      timeoutErrorMessage: 'Загрузка фото заняла слишком много времени. Попробуйте ещё раз.',
+      networkErrorMessage:
+        'Не удалось загрузить фото. Проверьте подключение к интернету и попробуйте снова.',
+    },
+    isRetry,
+  );
+}
+

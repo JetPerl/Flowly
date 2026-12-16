@@ -4,13 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useThemeColors } from '../../src/theme/useThemeColors';
+import { APP_FONT_FAMILY, usePagePalette } from '@/shared/theme';
 
 const startVideoSource = require('../../assets/start.mp4');
 
 export default function WelcomeScreen() {
   const router = useRouter();
-  const colors = useThemeColors();
+  const pagePalette = usePagePalette();
 
   const player = useVideoPlayer(startVideoSource, p => {
     p.loop = true;
@@ -28,21 +28,21 @@ export default function WelcomeScreen() {
     }
   }, [player]);
 
-  const gradientColors: readonly [string, string, string] = colors.isDark
-    ? ['rgba(6, 9, 13, 0.35)', 'rgba(6, 9, 13, 0.25)', 'rgba(6, 9, 13, 0.78)']
+  const gradientColors: readonly [string, string, string] = pagePalette.isDark
+    ? ['rgba(0, 0, 0, 0.35)', 'rgba(0, 0, 0, 0.25)', 'rgba(0, 0, 0, 0.78)']
     : ['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0.14)', 'rgba(11, 13, 16, 0.72)'];
 
-  const secondaryBtnBg = colors.isDark
-    ? 'rgba(20, 23, 28, 0.85)'
+  const secondaryBtnBg = pagePalette.isDark
+    ? 'rgba(22, 22, 24, 0.88)'
     : 'rgba(255, 255, 255, 0.88)';
-  const secondaryBtnBorder = colors.isDark
+  const secondaryBtnBorder = pagePalette.isDark
     ? 'rgba(255, 255, 255, 0.24)'
     : 'rgba(11, 13, 16, 0.14)';
-  const secondaryBtnTextColor = colors.isDark ? '#FFFFFF' : '#0B0D10';
+  const secondaryBtnTextColor = pagePalette.textPrimary;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
-      <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
+    <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
+      <StatusBar barStyle={pagePalette.isDark ? 'light-content' : 'dark-content'} />
 
       <VideoView
         player={player}
@@ -108,6 +108,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandTitle: {
+    fontFamily: APP_FONT_FAMILY,
     color: '#FFFFFF',
     fontSize: 40,
     fontWeight: '700',
@@ -124,6 +125,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   createBtnText: {
+    fontFamily: APP_FONT_FAMILY,
     color: '#0B0D10',
     fontSize: 17,
     fontWeight: '600',
@@ -136,6 +138,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loginBtnText: {
+    fontFamily: APP_FONT_FAMILY,
     fontSize: 17,
     fontWeight: '600',
   },

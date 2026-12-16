@@ -1,27 +1,32 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  DeviceEventEmitter,
   StatusBar,
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { useMainCurrency } from './currency/CurrencyContext';
+import { useNavigation, useRouter } from 'expo-router';
+import { useMainCurrency } from '@/currency/CurrencyContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Octicons from '@expo/vector-icons/Octicons';
-import { useThemeColors } from './theme/useThemeColors';
+import {
+  APP_FONT_FAMILY,
+  MODAL_TYPOGRAPHY,
+  useModalPalette,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 
-type Currency = {
+export type CurrencyItem = {
   code: string;
   name: string;
   symbol: string;
 };
 
-const BASE_CURRENCIES: Currency[] = [
+export const BASE_CURRENCIES: CurrencyItem[] = [
   { code: 'BYN', name: 'Белорусский рубль', symbol: 'Br' },
   { code: 'EUR', name: 'Евро', symbol: '€' },
   { code: 'USD', name: 'Доллар США', symbol: '$' },
@@ -80,34 +85,73 @@ const BASE_CURRENCIES: Currency[] = [
 
 const FAVORITES_KEY = 'flowly:currencyFavorites';
 
-const CurrencyListScreen = () => {
+export interface CurrencyListScreenProps {
+  selectedCurrency?: string;
+  onSelectCurrency?: (code: string) => void;
+  variant?: 'page' | 'modal';
+}
+
+const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
+  selectedCurrency,
+  onSelectCurrency,
+  variant = 'page',
+}) => {
   const router = useRouter();
+  const navigation = useNavigation();
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
+  const modalPalette = useModalPalette();
+  const isPageVariant = variant === 'page';
+  const activePalette = isPageVariant ? pagePalette : modalPalette;
+  const screenBg = activePalette.background;
+  const blockBg = activePalette.block;
+  const blockBorder = activePalette.blockBorder;
+  const searchBarTint = activePalette.blockElevated;
+  const primaryTextColor = activePalette.textPrimary;
+  const secondaryTextColor = activePalette.textSecondary;
   const { mainCurrency, setMainCurrency } = useMainCurrency();
   const [query, setQuery] = useState('');
-  const [selectedCode, setSelectedCode] = useState(mainCurrency || 'USD');
+  const [selectedCode, setSelectedCode] = useState(
+    (selectedCurrency || mainCurrency || 'USD').toUpperCase(),
+  );
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(['EUR', 'USD']));
+  const favoritesDirtyRef = useRef(false);
 
   useEffect(() => {
-    const sub = DeviceEventEmitter.addListener('currency-search', (text: string) => {
-      setQuery((text ?? '').toString());
-    });
-    return () => {
-      sub.remove();
-    };
-  }, []);
+    if (selectedCurrency) {
+      setSelectedCode(selectedCurrency.toUpperCase());
+    }
+  }, [selectedCurrency]);
 
-  // Load favorites on mount
+  useEffect(() => {
+    navigation.setOptions({
+      headerSearchBarOptions: {
+        placeholder: 'Поиск',
+        placement: 'stacked',
+        hideWhenScrolling: false,
+        barTintColor: searchBarTint,
+        tintColor: primaryTextColor,
+        textColor: primaryTextColor,
+        headerIconColor: secondaryTextColor,
+        hintTextColor: secondaryTextColor,
+        onChangeText: ({ nativeEvent }: { nativeEvent: { text: string } }) =>
+          setQuery((nativeEvent.text ?? '').toString()),
+        onCancelButtonPress: () => setQuery(''),
+      },
+    });
+  }, [navigation, primaryTextColor, searchBarTint, secondaryTextColor]);
+
+  // Load favorites on mount without racing a mount-time write
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
         const stored = await AsyncStorage.getItem(FAVORITES_KEY);
-        if (stored) {
+        if (stored && !cancelled && !favoritesDirtyRef.current) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
-            const next = new Set(parsed.map((v: any) => String(v).toUpperCase()));
-            if (!cancelled) setFavorites(next);
+            const next = new Set(parsed.map((v: unknown) => String(v).toUpperCase()));
+            setFavorites(next);
           }
         }
       } catch (e) {
@@ -119,18 +163,6 @@ const CurrencyListScreen = () => {
       cancelled = true;
     };
   }, []);
-
-  // Persist favorites when changed
-  useEffect(() => {
-    const save = async () => {
-      try {
-        await AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(favorites)));
-      } catch (e) {
-        console.warn('Не удалось сохранить избранные валюты', e);
-      }
-    };
-    save();
-  }, [favorites]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -153,7 +185,8 @@ const CurrencyListScreen = () => {
     [filtered, favorites],
   );
 
-  const toggleFavorite = (code: string) => {
+  const toggleFavorite = useCallback((code: string) => {
+    favoritesDirtyRef.current = true;
     setFavorites(prev => {
       const next = new Set(prev);
       if (next.has(code)) {
@@ -161,14 +194,31 @@ const CurrencyListScreen = () => {
       } else {
         next.add(code);
       }
+      AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(next))).catch(e => {
+        console.warn('Не удалось сохранить избранные валюты', e);
+      });
       return next;
     });
-  };
+  }, []);
+
+  const handleSelectRow = useCallback(
+    (code: string) => {
+      setSelectedCode(code);
+      if (onSelectCurrency) {
+        onSelectCurrency(code);
+        return;
+      }
+      setMainCurrency(code);
+      router.back();
+    },
+    [onSelectCurrency, router, setMainCurrency],
+  );
 
   const starInactiveColor = colors.isDark ? 'rgba(255, 255, 255, 0.25)' : '#c9ced6';
-  const accentColor = colors.income;
+  const selectedBadgeBg = primaryTextColor;
+  const selectedBadgeCheckColor = blockBg;
 
-  const renderCurrencyRow = (item: Currency, index: number, list: Currency[]) => {
+  const renderCurrencyRow = (item: CurrencyItem, index: number, list: CurrencyItem[]) => {
     const isFavorite = favorites.has(item.code);
     const isSelected = selectedCode === item.code;
     const isLast = index === list.length - 1;
@@ -184,11 +234,7 @@ const CurrencyListScreen = () => {
           },
         ]}
         activeOpacity={0.8}
-        onPress={() => {
-          setSelectedCode(item.code);
-          setMainCurrency(item.code);
-          router.back();
-        }}
+        onPress={() => handleSelectRow(item.code)}
       >
         <TouchableOpacity
           style={styles.starHit}
@@ -198,41 +244,53 @@ const CurrencyListScreen = () => {
           <Octicons
             name={isFavorite ? 'star-fill' : 'star'}
             size={20}
-            color={isFavorite ? accentColor : starInactiveColor}
+            color={isFavorite ? selectedBadgeBg : starInactiveColor}
           />
         </TouchableOpacity>
-        <Text style={[styles.code, { color: colors.textSecondary }]}>{item.code}</Text>
+        <Text style={[styles.code, { color: secondaryTextColor }]}>{item.code}</Text>
         <View style={styles.nameWrapper}>
-          <Text style={[styles.name, { color: colors.textMain }]}>
+          <Text style={[styles.name, { color: primaryTextColor }]}>
             {item.name} ({item.symbol})
           </Text>
         </View>
-        {isSelected ? (
-          <Ionicons name="checkmark-circle-sharp" size={24} color={accentColor} />
-        ) : (
-          <View style={styles.checkmarkPlaceholder} />
-        )}
+        <View style={styles.checkmarkSlot}>
+          {isSelected ? (
+            <View
+              style={[
+                styles.selectedBadgeCircle,
+                { backgroundColor: selectedBadgeBg },
+              ]}
+            >
+              <FontAwesome6
+                name="check"
+                size={11}
+                color={selectedBadgeCheckColor}
+              />
+            </View>
+          ) : null}
+        </View>
       </TouchableOpacity>
     );
   };
 
   const sectionCardThemeStyle = {
-    backgroundColor: colors.cardSurface,
-    borderColor: colors.border,
+    backgroundColor: blockBg,
+    borderColor: blockBorder,
   };
 
   return (
     <>
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
       <ScrollView
-        style={[styles.scroll, { backgroundColor: colors.baseSurface }]}
-        contentContainerStyle={[styles.contentContainer, { backgroundColor: colors.baseSurface }]}
+        style={[styles.scroll, { backgroundColor: screenBg }]}
+        contentContainerStyle={[styles.contentContainer, { backgroundColor: screenBg }]}
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {favoriteList.length > 0 && (
           <>
-            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Избранные</Text>
+            <Text style={[styles.sectionTitle, { color: secondaryTextColor }]}>Избранные</Text>
             <View style={[styles.sectionCard, sectionCardThemeStyle]}>
               {favoriteList.map((item, idx) => renderCurrencyRow(item, idx, favoriteList))}
             </View>
@@ -240,7 +298,7 @@ const CurrencyListScreen = () => {
               style={[
                 styles.sectionTitle,
                 styles.sectionTitleOffset,
-                { color: colors.textSecondary },
+                { color: secondaryTextColor },
               ]}
             >
               Все валюты
@@ -248,7 +306,7 @@ const CurrencyListScreen = () => {
           </>
         )}
         {favoriteList.length === 0 && otherList.length > 0 && (
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Все валюты</Text>
+          <Text style={[styles.sectionTitle, { color: secondaryTextColor }]}>Все валюты</Text>
         )}
         {otherList.length > 0 && (
           <View style={[styles.sectionCard, sectionCardThemeStyle]}>
@@ -269,8 +327,9 @@ const styles = StyleSheet.create({
     paddingBottom: 44,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.secondary,
+    fontFamily: APP_FONT_FAMILY,
+    letterSpacing: -0.15,
     marginHorizontal: 20,
     marginBottom: 10,
   },
@@ -279,7 +338,7 @@ const styles = StyleSheet.create({
   },
   sectionCard: {
     marginHorizontal: 16,
-    borderRadius: 16,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -296,19 +355,31 @@ const styles = StyleSheet.create({
   },
   code: {
     width: 52,
-    fontSize: 16,
-    fontWeight: '600',
+    ...MODAL_TYPOGRAPHY.rowTitleMedium,
+    fontFamily: APP_FONT_FAMILY,
+    letterSpacing: -0.31,
   },
   nameWrapper: {
     flex: 1,
     marginRight: 6,
   },
   name: {
-    fontSize: 16,
+    ...MODAL_TYPOGRAPHY.rowTitle,
+    fontFamily: APP_FONT_FAMILY,
+    letterSpacing: -0.31,
   },
-  checkmarkPlaceholder: {
+  checkmarkSlot: {
     width: 28,
     height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectedBadgeCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
 

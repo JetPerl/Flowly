@@ -1,30 +1,210 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, type ComponentRef } from 'react';
 import {
-  StyleSheet,
-  View,
-  Image,
-  TouchableOpacity,
-  Text,
-  ScrollView,
   Alert,
+  Platform,
+  Pressable,
   StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import {
+  DynamicIslandAvatarOverlay,
+  computeDynamicIslandAvatarFrame,
+  computeDynamicIslandMetrics,
+  resolveDynamicIslandSnapTarget,
+} from '@/features/profile';
+import {
+  APP_FONT_FAMILY,
+  THEME_PREFERENCE_LABELS,
+  usePagePalette,
+  useThemeColors,
+  useThemePreference,
+} from '@/shared/theme';
 import { useAvatar } from './avatar/AvatarContext';
 import { useMainCurrency } from './currency/CurrencyContext';
 import { useAuth } from './auth/AuthContext';
-import { useThemeColors } from './theme/useThemeColors';
+
+const NAV_ROW_HEIGHT = 44;
+const NAME_ROW_HEIGHT = 28;
+const NAME_MARGIN_TOP = 14;
+const EMAIL_ROW_HEIGHT = 19;
+const EMAIL_MARGIN_TOP = 4;
+const COLLAPSED_NAME_SCALE = 17 / 22;
+const SF_PRO_FONT = APP_FONT_FAMILY;
 
 const ProfileScreen = () => {
   const router = useRouter();
   const colors = useThemeColors();
+  const pagePalette = usePagePalette();
+  const { preference: themePreference } = useThemePreference();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { avatarSource, setAvatar, resetAvatar } = useAvatar();
   const { mainCurrency } = useMainCurrency();
   const { user, logout } = useAuth();
+  const liquidGlassEnabled = useMemo(
+    () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
+    [],
+  );
+
+  const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  const scrollY = useSharedValue(0);
+  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMomentumRef = useRef(false);
+  const hasSnappedForGestureRef = useRef(false);
+
+  const islandMetrics = useMemo(
+    () => computeDynamicIslandMetrics(insets.top, Platform.OS === 'ios'),
+    [insets.top],
+  );
+
+  const collapseDistance = islandMetrics.collapseDistance;
+  const headerHeight = insets.top + NAV_ROW_HEIGHT;
+  const headerFeatherHeight = headerHeight + 22;
+  const nameCollapsedTop = insets.top + (NAV_ROW_HEIGHT - NAME_ROW_HEIGHT) / 2;
+
+  const clearPendingSnap = useCallback(() => {
+    if (snapTimerRef.current) {
+      clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearPendingSnap();
+    };
+  }, [clearPendingSnap]);
+
+  const performSnapOnce = useCallback(
+    (y: number, velocityY: number) => {
+      if (hasSnappedForGestureRef.current) return;
+      const targetY = resolveDynamicIslandSnapTarget(
+        y,
+        velocityY,
+        collapseDistance,
+      );
+      if (targetY !== null) {
+        hasSnappedForGestureRef.current = true;
+        scrollRef.current?.scrollTo({ y: targetY, animated: true });
+      }
+    },
+    [collapseDistance],
+  );
+
+  const handleBeginDragJS = useCallback(() => {
+    clearPendingSnap();
+    isMomentumRef.current = false;
+    hasSnappedForGestureRef.current = false;
+  }, [clearPendingSnap]);
+
+  const handleEndDragJS = useCallback(
+    (y: number, velocityY: number) => {
+      clearPendingSnap();
+      // Wait briefly to see if iOS starts a momentum deceleration phase;
+      // if no momentum starts (user held still and lifted finger), snap once.
+      snapTimerRef.current = setTimeout(() => {
+        snapTimerRef.current = null;
+        if (!isMomentumRef.current) {
+          performSnapOnce(y, velocityY);
+        }
+      }, 60);
+    },
+    [clearPendingSnap, performSnapOnce],
+  );
+
+  const handleMomentumBeginJS = useCallback(() => {
+    isMomentumRef.current = true;
+    clearPendingSnap();
+  }, [clearPendingSnap]);
+
+  const handleMomentumEndJS = useCallback(
+    (y: number) => {
+      isMomentumRef.current = false;
+      clearPendingSnap();
+      performSnapOnce(y, 0);
+    },
+    [clearPendingSnap, performSnapOnce],
+  );
+
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: event => {
+      scrollY.value = event.contentOffset.y;
+    },
+    onBeginDrag: () => {
+      scheduleOnRN(handleBeginDragJS);
+    },
+    onEndDrag: event => {
+      scheduleOnRN(
+        handleEndDragJS,
+        event.contentOffset.y,
+        event.velocity?.y ?? 0,
+      );
+    },
+    onMomentumBegin: () => {
+      scheduleOnRN(handleMomentumBeginJS);
+    },
+    onMomentumEnd: event => {
+      scheduleOnRN(handleMomentumEndJS, event.contentOffset.y);
+    },
+  });
+
+  // Name + email stay physically attached below the live circular avatar bottom edge
+  // during both overscroll pull-down and upward absorption, pinning cleanly in the nav bar center.
+  const morphingIdentityAnimatedStyle = useAnimatedStyle(() => {
+    const y = scrollY.value;
+    const frame = computeDynamicIslandAvatarFrame(y, islandMetrics);
+    const attachedTop =
+      frame.avatarCenterY + frame.avatarRadius + NAME_MARGIN_TOP - frame.progress * 8;
+    const topY = y < 0 ? attachedTop : Math.max(nameCollapsedTop, attachedTop);
+    const scale = interpolate(
+      y,
+      [0, collapseDistance],
+      [1, COLLAPSED_NAME_SCALE],
+      Extrapolation.CLAMP,
+    );
+    return {
+      transform: [{ translateY: topY }, { scale }],
+    };
+  });
+
+  const emailAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [collapseDistance * 0.28, collapseDistance * 0.72],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
+  const headerBackdropAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [collapseDistance * 0.66, collapseDistance],
+      [0, 1],
+      Extrapolation.CLAMP,
+    ),
+  }));
 
   const handleRemoveAvatar = useCallback(async () => {
     await resetAvatar();
@@ -77,83 +257,123 @@ const ProfileScreen = () => {
         text: 'Выйти',
         style: 'destructive',
         onPress: () => {
-          void performLogout();
+          performLogout().catch(() => {});
         },
       },
     ]);
   }, [performLogout]);
 
   const sectionCardStyle = {
-    backgroundColor: colors.cardSurface,
-    borderColor: colors.border,
-    shadowOpacity: colors.isDark ? 0 : 0.05,
-    elevation: colors.isDark ? 0 : 3,
+    backgroundColor: pagePalette.block,
+    borderColor: pagePalette.blockBorder,
+    shadowOpacity: colors.isDark ? 0 : 0.04,
+    elevation: colors.isDark ? 0 : 2,
   };
 
-  const iconTint = colors.textSecondary;
+  const headerVeilColors = useMemo<[string, string, string, string]>(
+    () =>
+      colors.isDark
+        ? [
+            'rgba(0, 0, 0, 0.94)',
+            'rgba(0, 0, 0, 0.78)',
+            'rgba(0, 0, 0, 0.28)',
+            'rgba(0, 0, 0, 0)',
+          ]
+        : [
+            'rgba(245, 246, 250, 0.94)',
+            'rgba(245, 246, 250, 0.78)',
+            'rgba(245, 246, 250, 0.28)',
+            'rgba(245, 246, 250, 0)',
+          ],
+    [colors.isDark],
+  );
+
+  const iconTint = pagePalette.textSecondary;
   const displayEmail = user?.email || 'Аккаунт не загружен';
   const displayName = user?.email ? user.email.split('@')[0] : 'Профиль';
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.baseSurface }]}
-      edges={['left', 'right']}
-    >
+    <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
+
+      <Animated.ScrollView
+        ref={scrollRef}
+        onScroll={scrollHandler}
+        scrollEventThrottle={16}
+        alwaysBounceVertical
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: islandMetrics.avatarRestTop,
+            paddingBottom: Math.max(insets.bottom + 110, 132),
+            minHeight: windowHeight + collapseDistance,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.hero}>
+          {/* Interactive circular hit target aligned directly under the Skia circular avatar */}
           <TouchableOpacity
             style={[
-              styles.avatarWrapper,
+              styles.avatarHitTarget,
               {
-                borderColor: colors.cardSurface,
-                backgroundColor: colors.cardSurface,
-                shadowOpacity: colors.isDark ? 0 : 0.15,
-                elevation: colors.isDark ? 0 : 6,
+                width: islandMetrics.avatarRestSize,
+                height: islandMetrics.avatarRestSize,
+                borderRadius: islandMetrics.avatarRestRadius,
               },
             ]}
-            activeOpacity={0.9}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Изменить аватар"
             onPress={openAvatarAlert}
-          >
-            <Image
-              source={avatarSource}
-              style={[styles.avatar, { backgroundColor: colors.iconSurface }]}
-            />
-          </TouchableOpacity>
-          <Text style={[styles.userName, { color: colors.textMain }]}>{displayName}</Text>
-          <Text style={[styles.userEmail, { color: colors.textSecondary }]}>{displayEmail}</Text>
+          />
+
+          {/* Vertical spacer matching the attached name + email overlay */}
+          <View style={styles.heroIdentitySpacer} />
         </View>
 
         <View style={[styles.listSection, sectionCardStyle]}>
-          <TouchableOpacity style={styles.row} onPress={() => router.push('/profile/currency-list')}>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/profile/currency-list')}
+          >
             <MaterialIcons
               name="currency-exchange"
               size={22}
               color={iconTint}
               style={styles.vectorIcon}
             />
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Основная валюта</Text>
-            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>
+            <Text style={[styles.rowText, { color: colors.textMain }]}>
+              Основная валюта
+            </Text>
+            <Text style={[styles.rowValue, { color: pagePalette.textSecondary }]}>
               {mainCurrency?.toUpperCase()}
             </Text>
           </TouchableOpacity>
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row} onPress={() => router.push('/profile/edit-profile')}>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/profile/edit-profile')}
+          >
             <Text style={[styles.switchIcon, { color: iconTint }]}>👤</Text>
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Личная информация</Text>
+            <Text style={[styles.rowText, { color: colors.textMain }]}>
+              Личная информация
+            </Text>
           </TouchableOpacity>
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-          <TouchableOpacity style={styles.row} onPress={() => router.push('/profile/security')}>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/profile/security')}
+          >
             <MaterialCommunityIcons
               name="shield-check"
               size={22}
               color={iconTint}
               style={styles.vectorIcon}
             />
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Вход и безопасность</Text>
+            <Text style={[styles.rowText, { color: colors.textMain }]}>
+              Вход и безопасность
+            </Text>
           </TouchableOpacity>
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
           <TouchableOpacity
@@ -166,7 +386,30 @@ const ProfileScreen = () => {
               color={iconTint}
               style={styles.vectorIcon}
             />
-            <Text style={[styles.rowText, { color: colors.textMain }]}>Импорт выписки</Text>
+            <Text style={[styles.rowText, { color: colors.textMain }]}>
+              Импорт выписки
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.listSection, sectionCardStyle]}>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/profile/theme')}
+            activeOpacity={0.75}
+          >
+            <MaterialCommunityIcons
+              name="theme-light-dark"
+              size={22}
+              color={iconTint}
+              style={styles.vectorIcon}
+            />
+            <Text style={[styles.rowText, { color: pagePalette.textPrimary }]}>
+              Тема
+            </Text>
+            <Text style={[styles.rowValue, { color: pagePalette.textSecondary }]}>
+              {THEME_PREFERENCE_LABELS[themePreference]}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -182,11 +425,120 @@ const ProfileScreen = () => {
               color={colors.expense || '#EF4444'}
               style={styles.vectorIcon}
             />
-            <Text style={[styles.rowText, { color: colors.expense || '#EF4444' }]}>Выйти</Text>
+            <Text style={[styles.rowText, { color: colors.expense || '#EF4444' }]}>
+              Выйти
+            </Text>
           </TouchableOpacity>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </Animated.ScrollView>
+
+      {/* Soft top header blur backdrop appearing when scrolled into collapsed state */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.headerBackdrop,
+          { height: headerFeatherHeight },
+          headerBackdropAnimatedStyle,
+        ]}
+      >
+        {Platform.OS === 'ios' ? (
+          <BlurView
+            intensity={36}
+            tint={colors.isDark ? 'dark' : 'default'}
+            style={[styles.blurFill, { height: headerHeight }]}
+          />
+        ) : null}
+        <LinearGradient
+          colors={headerVeilColors}
+          locations={[0, 0.55, 0.82, 1]}
+          style={[styles.blurFill, { height: headerFeatherHeight }]}
+        />
+      </Animated.View>
+
+      {/* Name + email anchored directly to the avatar block, morphing smoothly into the centered header title */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.morphingIdentityContainer,
+          morphingIdentityAnimatedStyle,
+        ]}
+      >
+        <Text
+          style={[styles.userName, { color: pagePalette.textPrimary }]}
+          numberOfLines={1}
+        >
+          {displayName}
+        </Text>
+        <Animated.Text
+          style={[
+            styles.userEmail,
+            { color: pagePalette.textSecondary },
+            emailAnimatedStyle,
+          ]}
+          numberOfLines={1}
+        >
+          {displayEmail}
+        </Animated.Text>
+      </Animated.View>
+
+      {/* Top-right action button rendered below the Dynamic Island avatar layer */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.headerActionWrap, { top: insets.top + 2 }]}
+      >
+        <Pressable
+          onPress={openAvatarAlert}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Действия профиля"
+          style={({ pressed }) => [
+            styles.headerActionOuter,
+            !liquidGlassEnabled && pressed && styles.headerActionPressed,
+          ]}
+        >
+          {liquidGlassEnabled ? (
+            <GlassView
+              key={colors.isDark ? 'profile-more-dark' : 'profile-more-light'}
+              glassEffectStyle="regular"
+              colorScheme={colors.isDark ? 'dark' : 'light'}
+              isInteractive
+              style={styles.headerActionCircle}
+            >
+              <Ionicons
+                name="ellipsis-horizontal"
+                size={20}
+                color={colors.textMain}
+              />
+            </GlassView>
+          ) : (
+            <View
+              style={[
+                styles.headerActionCircle,
+                styles.headerActionFallback,
+                {
+                  backgroundColor: pagePalette.block,
+                  borderColor: pagePalette.blockBorder,
+                },
+              ]}
+            >
+              <Ionicons
+                name="ellipsis-horizontal"
+                size={20}
+                color={colors.textMain}
+              />
+            </View>
+          )}
+        </Pressable>
+      </View>
+
+      {/* Skia circular avatar with Telegram-style Dynamic Island metaball absorption */}
+      <DynamicIslandAvatarOverlay
+        scrollY={scrollY}
+        avatarSource={avatarSource}
+        metrics={islandMetrics}
+        fallbackBgColor={colors.iconSurface}
+      />
+    </View>
   );
 };
 
@@ -196,38 +548,80 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingBottom: 32,
   },
   hero: {
-    marginTop: 8,
     alignItems: 'center',
-    position: 'relative',
   },
-  avatarWrapper: {
+  avatarHitTarget: {
+    backgroundColor: 'transparent',
+  },
+  heroIdentitySpacer: {
+    marginTop: NAME_MARGIN_TOP,
+    height: NAME_ROW_HEIGHT + EMAIL_MARGIN_TOP + EMAIL_ROW_HEIGHT,
+  },
+  morphingIdentityContainer: {
     position: 'absolute',
     top: 0,
-    alignSelf: 'center',
-    width: 100,
-    height: 100,
-    borderRadius: 24,
-    overflow: 'hidden',
-    borderWidth: 2,
-    shadowColor: '#000',
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  avatar: {
-    width: '100%',
-    height: '100%',
+    left: 64,
+    right: 64,
+    height: NAME_ROW_HEIGHT,
+    zIndex: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'visible',
   },
   userName: {
-    marginTop: 110,
-    fontSize: 20,
-    fontWeight: '600',
+    fontFamily: SF_PRO_FONT,
+    fontSize: 22,
+    lineHeight: NAME_ROW_HEIGHT,
+    fontWeight: '700',
+    letterSpacing: -0.35,
+    textAlign: 'center',
   },
   userEmail: {
-    marginTop: 6,
+    position: 'absolute',
+    top: NAME_ROW_HEIGHT + EMAIL_MARGIN_TOP,
+    fontFamily: SF_PRO_FONT,
     fontSize: 14,
+    lineHeight: EMAIL_ROW_HEIGHT,
+    letterSpacing: -0.15,
+    textAlign: 'center',
+  },
+  headerBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+  },
+  headerActionWrap: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 18,
+  },
+  headerActionOuter: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+  },
+  headerActionPressed: {
+    opacity: 0.72,
+  },
+  headerActionCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerActionFallback: {
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  blurFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
   listSection: {
     marginTop: 24,
@@ -259,14 +653,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   rowText: {
+    fontFamily: SF_PRO_FONT,
     fontSize: 17,
     marginLeft: 6,
     fontWeight: '400',
+    letterSpacing: -0.31,
   },
   rowValue: {
+    fontFamily: SF_PRO_FONT,
     marginLeft: 'auto',
     fontSize: 17,
     fontWeight: '400',
+    letterSpacing: -0.31,
   },
 });
 
