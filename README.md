@@ -1,6 +1,6 @@
 # 💸 Flowly — Личный финансовый менеджер
 
-> Полнофункциональное мобильное приложение для учёта личных финансов. Монорепозиторий с мобильным клиентом на React Native (Expo) и REST API на Spring Boot + Keycloak + PostgreSQL.
+> Полнофункциональное мобильное приложение для учёта личных финансов. Монорепозиторий с мобильным клиентом на React Native (Expo 58), REST API на Spring Boot 3.3 + Keycloak + PostgreSQL и гибридным микросервисом разбора банковских выписок на Python (FastAPI + Deterministic Fast-Path + Vision/LLM).
 
 ---
 
@@ -20,9 +20,9 @@
 
 ## 🎯 О проекте
 
-**Flowly** — мобильное приложение для ведения личного бюджета с поддержкой нескольких счетов, категорий, тегов, геолокации операций и фото-чеков. Приложение синхронизируется с собственным Java-бэкендом, который обеспечивает безопасное хранение данных и авторизацию через Keycloak.
+**Flowly** — мобильное приложение для ведения личного бюджета с поддержкой мультивалютных счетов, древовидных категорий, тегов, импорта банковских выписок (PDF/CSV/изображения), геолокации операций и фото-чеков. Приложение синхронизируется с собственным Java-бэкендом (`backend-java`), который обеспечивает хранение данных в PostgreSQL, авторизацию через Keycloak и оркестрацию разбора выписок через выделенный Python-микросервис (`statement-parser`).
 
-Проект разрабатывался с нуля как учебно-портфолийный — от проектирования схемы БД до реализации сложных UI-паттернов в React Native.
+Проект разрабатывался с нуля как учебно-портфолийный — от проектирования схемы БД и гибридного AI-пайплайна разбора документов до реализации нативных iOS 26 UI-паттернов (Liquid Glass, Skia Dynamic Island, Quick Look, кастомный калькулятор) в React Native.
 
 ---
 
@@ -34,31 +34,40 @@
 |-----------|-----------|
 | Платформа | React Native 0.88 + Expo 58 |
 | Язык | TypeScript 6 |
-| Навигация | Expo Router 58 (файловая маршрутизация) |
-| Состояние | React Context API (Currency, Avatar, SecurityCode, TransactionDraft) |
-| Анимации | react-native-reanimated 4.7 |
-| Графика | @shopify/react-native-skia 2.14, react-native-svg |
-| Графики | react-native-gifted-charts |
-| Карты | react-native-maps + expo-location + Nominatim (обратный геокодинг) |
-| Bottom Sheet | @gorhom/bottom-sheet 5 |
-| Биометрия | expo-local-authentication (Face ID / Touch ID) |
-| Хранилище | @react-native-async-storage/async-storage |
-| Тесты | Jest 30 |
-| Линтер | ESLint + Prettier |
+| Навигация | Expo Router 58 (файловая маршрутизация, нативные модальные стеки, `usePreventRemove`) |
+| Данные и состояние | TanStack Query 5, Zustand 5, React Context API (`Auth`, `Currency`, `Avatar`, `SecurityCode`, `TransactionDraft`, `ThemePreference`) |
+| UI и iOS 26 эффекты | `expo-glass-effect`, `@callstack/liquid-glass`, `@expo/ui` (SwiftUI `Menu`), `expo-blur`, `expo-linear-gradient`, `react-native-sortables` |
+| Анимации и графика | `react-native-reanimated` 4.7, `@shopify/react-native-skia` 2.14, `react-native-svg`, `react-native-gifted-charts` |
+| Медиа и файлы | `expo-image-picker`, `expo-image-manipulator`, `expo-file-system` (`File.preview` → `QLPreviewController`), `expo-document-picker`, `expo-video` |
+| Нативные модули iOS | Локальные Expo Swift-модули `modules/ios-page-control` и `modules/ios-quick-look` |
+| Карты | `react-native-maps` + `expo-location` + Nominatim (обратный геокодинг) |
+| Bottom Sheet | `@gorhom/bottom-sheet` 5 |
+| Безопасность и хранение | `expo-secure-store` (JWT-токены), `expo-local-authentication` (Face ID / Touch ID), `@react-native-async-storage/async-storage` |
+| Тесты и качество | Jest 30 (14 наборов, 72 теста), ESLint + Prettier |
 
 ### ☕ Бэкенд (`backend-java/`)
 
 | Категория | Технология |
 |-----------|-----------|
-| Платформа | Spring Boot 3.3 (Java) |
-| Аутентификация | Keycloak + Spring Security OAuth2 Resource Server (JWT) |
-| База данных | PostgreSQL |
+| Платформа | Spring Boot 3.3.4 (Java 21) |
+| Аутентификация | Keycloak 26 + Spring Security OAuth2 Resource Server (JWT) |
+| База данных | PostgreSQL 15+ |
 | Миграции | Liquibase |
 | ORM | Spring Data JPA / Hibernate |
-| Маппинг | MapStruct |
-| Генерация кода | Lombok |
+| Маппинг и кодогенерация | MapStruct, Lombok |
 | Документация API | SpringDoc OpenAPI (Swagger UI) |
-| Курсы валют | Интеграция с API НБРБ |
+| Внешние интеграции | `RestClient` → API НБРБ (курсы валют) и `statement-parser` (импорт выписок) |
+| Тесты | JUnit 5 + Mockito (8 тестовых классов) |
+
+### 🐍 Микросервис разбора выписок (`statement-parser/`)
+
+| Категория | Технология |
+|-----------|-----------|
+| Платформа | Python 3.12+ + FastAPI + Uvicorn + Pydantic Settings (менеджер `uv`) |
+| Парсинг и OCR | `pdfplumber`, `PyMuPDF` (`fitz`), `Pillow`, `pytesseract` |
+| AI и гибридный пайплайн | OpenAI-совместимый Vision/LLM клиент с многоуровневым fallback, чанкингом, кешированием и маскированием PII (текст + изображения) |
+| Детерминированный fast-path | Встроенные парсеры для Альфа-Банк, Сбербанк, Revolut и MoneyFlow CSV |
+| Тесты и оценка качества | `pytest` (12 тестовых модулей), `ruff`, воспроизводимый бенчмарк (`experiments/`) |
 
 ---
 
@@ -68,35 +77,43 @@
 
 ```
 FlowlyProject/
-├── Flowly/           # React Native мобильный клиент
-└── backend-java/     # Spring Boot REST API
+├── Flowly/             # React Native (Expo 58) мобильный клиент
+├── backend-java/       # Spring Boot 3.3 REST API + Docker Compose
+└── statement-parser/   # Python FastAPI сервис разбора банковских выписок
 ```
 
 ```
 Mobile App (React Native / Expo)
          │  HTTP/REST (Bearer JWT)
          ▼
-Spring Boot API  ──►  Keycloak (OAuth2)
-         │
-         ▼
-    PostgreSQL
+Spring Boot API  ──►  Keycloak (OAuth2 / OIDC)
+   │        │
+   │        ├──►  НБРБ API (курсы валют)
+   │        └──►  statement-parser (FastAPI: Deterministic Fast-Path + Vision/LLM)
+   ▼
+PostgreSQL
 ```
 
-### Frontend — слоистая архитектура
+### Frontend — модульная слоистая архитектура
 
 ```
-app/           ← маршруты (Expo Router, тонкие обёртки)
-  ├── (tabs)/  ← tab-навигация
-  └── (modal)/ ← модальные экраны (операции, категории, теги, карта)
+app/                 ← маршруты Expo Router (тонкие обёртки)
+  ├── (auth)/        ← welcome, login, register
+  ├── (tabs)/        ← главная, отчёты, профиль (тема, валюта, безопасность, импорт выписок)
+  └── (modal)/       ← операции, фильтры, PIN-код, CRUD-пикеры счетов/категорий/меток/иконок/карты
+modules/             ← локальные нативные iOS Swift-модули (ios-page-control, ios-quick-look)
 src/
-  ├── api/           ← единый HTTP-слой (fetch + типизированные функции)
-  ├── types/         ← TypeScript DTO, точно отражающие Java-модели
-  ├── utils/         ← чистые утилиты (валюта, форматирование, группировка)
-  ├── components/    ← переиспользуемые UI-компоненты (OperationRow, CategoryIcon…)
-  ├── screens/       ← бизнес-экраны с декомпозицией компонентов
-  ├── context/       ← глобальные контексты
-  ├── security/      ← PIN-код + биометрия
-  └── location/      ← геолокационный сервис
+  ├── core/          ← инфраструктура (TanStack Query client/provider/queryKeys)
+  ├── entities/      ← доменные API и React Query хуки (account, category, operation, rates, statement, tag, user)
+  ├── features/      ← фичи с локальными экранами, хуками, компонентами и доменной логикой
+  │                    (dashboard, operations, pickers, profile, security, statement-import, transactions)
+  ├── services/      ← HTTP-клиент с single-flight refresh, ApiError, tokenStore, media/photoPreview
+  ├── shared/        ← единые палитры PAGE_PALETTE / MODAL_PALETTE, ThemePreferenceContext, SF Pro токены, ToastProvider, modalHeader
+  ├── components/    ← переиспользуемые UI-компоненты (SurfaceCard, OperationRow, CategoryIcon, CrudFormParts…)
+  ├── screens/       ← компоненты главного экрана (BalanceSlider, AccountGroupsSummary, MonthlySpendingChart…)
+  ├── api/           ← совместимый фасад API-функций
+  ├── types/         ← TypeScript DTO, отражающие Java-модели
+  └── utils/         ← чистые утилиты (валюта, форматирование, группировка)
 ```
 
 ### Backend — Controller / Service / Repository
@@ -104,48 +121,55 @@ src/
 ```
 Controller (Interface + Impl)
   └── Service (Interface + Impl)
+        ├── Client (StatementParserClient) / Policies / Helpers (CursorCodec, DuplicateDetector…)
         └── Repository (Spring Data JPA)
-              └── Entity → Mapper (MapStruct) → DTO/Response
+              └── Entity → Mapper (MapStruct) → DTO / Response
 ```
 
 Разделение `Controller` / `ControllerImpl` позволяет OpenAPI-аннотациям жить в интерфейсе, сохраняя реализации чистыми.
+
+### Statement Parser — гибридный пайплайн
+
+```
+Document Ingestion (PDF / CSV / Image + OCR)
+  └── Bank Detector & Deterministic Fast-Path (Alfa / Sber / Revolut / MoneyFlow CSV)
+        └── (при необходимости) PII Masking (Text + Visual) → Chunked Multi-Tier LLM/Vision
+              └── Normalization → Transfer Classifier → Categorizer → Quality Validation
+```
 
 ---
 
 ## ✨ Функциональность
 
-### Учёт финансов
-- ➕ Создание, редактирование и удаление операций (доходы / расходы / переводы)
-- 🔄 Переводы между счетами — реализованы как пара связанных операций (`transferId`) с автоматической балансировкой
-- 📋 История операций с курсорной пагинацией (`nextCursor` / `hasNext`)
-- 🔍 Поиск операций по сумме, категории, заметке
-- 📌 Закрепление важных операций
+### Учёт финансов и экран операций
+- ➕ Создание, редактирование, дублирование и удаление операций (доходы / расходы / переводы)
+- 🧮 Ввод суммы в стиле Revolut с посимвольной spring-анимацией, центрированным авто-масштабированием и кастомной калькулятор-клавиатурой (`+`, `−`, `×`, `÷`, `=` в стиле iOS 26 Liquid Glass, защита от отрицательных значений) — для обычных операций и обеих карточек перевода
+- 🔄 Переводы между счетами — хранятся как пара связанных операций (`transferId` из отдельной последовательности БД) с автоматической балансировкой, двусторонним пересчётом валют и анимированной на `180°` сменой счетов
+- 🛡️ Защита от потери данных (`usePreventRemove`): при наличии любых изменений в новой или редактируемой операции закрытие (`×`, свайп вниз на iOS, «Назад» на Android) прерывается подтверждением «Закрыть без изменений?»
+- 📋 Экран «Операции» в стиле Revolut / iOS 26: сворачиваемая Liquid Glass строка поиска, прогрессивное размытие хеддера, плавно скользящая Liquid Glass капсула месяцев, хаптик при смене даты, нативный модальный фильтр по счетам и композитная курсорная пагинация `(date, id)`
+- 📌 Закрепление важных операций и прогрессивное размытие хеддера в модальном окне операции
 
-### Счета
-- 💳 Несколько счетов: обычный, карта, наличные, сберегательный, криптовалюта, инвестиции — с созданием, редактированием и удалением
-- 💱 Мультивалютность: BYN, USD, EUR, RUB — с автоматической конвертацией через курсы НБРБ при операциях и переводах
-- 🛡️ Контроль остатка: наличный счёт (`CASH`) защищён от ухода баланса в минус при изменении счёта и проведении операций
-- 📊 Общий баланс в основной валюте с разбивкой по типам счетов
+### Импорт банковских выписок
+- 📄 Двухэтапный импорт (`Preview` → `Confirm`) из `PDF`, `CSV`, `PNG`, `JPG` прямо из профиля с передачей часового пояса клиента (`timeZone`)
+- 🤖 Гибридный разбор в `statement-parser`: детерминированный fast-path для поддерживаемых банков + устойчивый Vision/LLM-пайплайн с маскированием персональных данных (PII)
+- 🔎 Автоматическое выявление возможных дубликатов (`StatementDuplicateDetector`), автоподбор связанного счёта для парных/мультивалютных переводов (`CounterpartyAccountMatcher`) и подбор категории по истории мерчантов (`MerchantCategoryHistoryResolver`)
+- ✅ Визуальный предпросмотр сводки, быстрые фильтры выбора (`Новые` / `Все` / `Снять`), назначение категорий/счетов и пакетное сохранение операций
 
-### Категории и теги
-- 🗂 100+ системных категорий с SVG-иконками и цветовой маркировкой, поддержка вложенных подкатегорий (до 5 уровней) и вывода в виде дерева (`asTree`)
-- ✏️ Пользовательские категории и теги: создание, редактирование и удаление (при удалении категории операции автоматически переносятся в «Без категории»)
-- 🎨 Персонализация стандартных категорий и тегов для каждого пользователя (переименование, смена иконки/цвета, скрытие и сброс к настройкам по умолчанию)
-- 🏷 Теги для гибкой классификации операций
-- 📁 Разделение категорий на доходы (`INCOME`) и расходы (`EXPENSE`)
+### Счета, категории и метки
+- 💳 Полный CRUD счетов (обычный, карта, наличные, сберегательный, криптовалюта, инвестиции), мультивалютность (BYN, USD, EUR, RUB и др.) с курсами НБРБ, защита наличного счёта (`CASH`) от отрицательного баланса, сгруппированная сводка на главном экране и обновлённая карточка баланса (`BalanceSlider`)
+- 🗂 100+ системных категорий с SVG-иконками, иерархия подкатегорий до 5 уровней (`asTree`), перестановка родительских категорий перетаскиванием (`react-native-sortables`), рекурсивное скрытие подкатегорий и автоматический перенос операций в «Без категории» при удалении
+- 🎨 Единый выбор иконки и цвета (`appearance-picker`), полный CRUD и персональная кастомизация стандартных категорий и меток (переименование, цвет, иконка, скрытие, сброс к стандарту)
 
-### Дополнительные возможности
-- 📸 Фото чека — прикрепление изображения к операции (`multipart/form-data`)
-- 📍 Геолокация операции — выбор места на карте или автоопределение, обратное геокодирование через Nominatim
-- 📆 Выбор произвольной даты и времени
-- 📈 График расходов по месяцам (Gifted Charts + Skia)
-- 💱 Карточка актуальных курсов валют (НБРБ)
+### Профиль, оформление и медиа
+- 🌗 Переключение темы оформления: **Светлая**, **Тёмная** и **Системная** (`ThemePreferenceContext`) с едиными палитрами `PAGE_PALETTE` / `MODAL_PALETTE` и шрифтом `SF Pro`
+- 🫧 Telegram-подобный Skia-эффект поглощения круглого аватара в Dynamic Island с адаптацией под разные модели iPhone и плавным морфингом имени в хеддер
+- 📸 Фото чека: нативное iOS `UIMenu` («Сделать снимок» / «Выбрать фотографию» / «Удалить фото») и системный просмотрщик изображений (`QLPreviewController` через `expo-file-system` `File.preview()` + резервный `IosQuickLook`)
+- 📍 Геолокация операции (карта + автоопределение + Nominatim), график расходов по месяцам (Gifted Charts + Skia) и карточка курсов НБРБ
 
-### Безопасность
-- 🔒 PIN-код приложения с анимированным экраном блокировки
-- 👆 Биометрическая аутентификация (Face ID / Touch ID) через `expo-local-authentication`
-- 🔑 JWT-авторизация через Keycloak (OAuth2 / OpenID Connect)
-- ♻️ Прозрачное обновление access-токена через refresh-token
+### Аутентификация и безопасность
+- 🔐 Клиентский контур `(auth)` (`welcome`, `login`, `register`) + профиль пользователя (`GET` / `PATCH /api/v1/users/me`)
+- 🔑 JWT-авторизация через Keycloak 26, хранение токенов в `expo-secure-store` и single-flight автообновление access-токена при `401`
+- 🔒 PIN-код приложения с экраном блокировки (`LockScreenOverlay`) и биометрия Face ID / Touch ID (`expo-local-authentication`)
 
 ---
 
@@ -154,334 +178,155 @@ Controller (Interface + Impl)
 ```
 FlowlyProject/
 │
-├── Flowly/                                          # React Native / Expo
+├── Flowly/                                          # React Native / Expo 58
 │   ├── app/
-│   │   ├── _layout.tsx                              # Корневой layout (провайдеры, шрифты)
+│   │   ├── _layout.tsx                              # Корневой layout (провайдеры, RootNavigator, ThemePreference)
+│   │   ├── (auth)/                                  # Аутентификация (welcome, login, register)
 │   │   ├── (tabs)/
 │   │   │   ├── index.tsx                            # Главный экран (MainScreen)
 │   │   │   ├── report.tsx                           # Экран отчётов
-│   │   │   └── profile/                             # Профиль пользователя
-│   │   │       ├── index.tsx
-│   │   │       ├── edit-profile.tsx
-│   │   │       ├── currency-list.tsx
-│   │   │       └── security.tsx
+│   │   │   └── profile/                             # Профиль (index, edit-profile, currency-list, security, statement-import, theme)
 │   │   ├── (modal)/
-│   │   │   ├── transactions/new/                    # Создание / редактирование операции
-│   │   │   │   ├── index.tsx                        # Основная форма
-│   │   │   │   ├── category/                        # Выбор категории
-│   │   │   │   ├── account/                         # Выбор счёта
-│   │   │   │   ├── tags/                            # Выбор тегов
-│   │   │   │   ├── location.tsx                     # Карта геолокации
-│   │   │   │   ├── category-new.tsx                 # Создание новой категории
-│   │   │   │   └── account-new/                     # Создание нового счёта
-│   │   │   └── security-code/                       # Экран PIN-кода
-│   │   └── all-accounts.tsx                         # Все счета
+│   │   │   ├── operations-filter/                   # Нативный модальный фильтр операций по счетам
+│   │   │   ├── security-code/                       # Настройка / ввод PIN-кода
+│   │   │   └── transactions/new/                    # Модальный стек операции и все пикеры
+│   │   │       ├── index.tsx                        # Форма операции / перевода (TransactionFormScreen)
+│   │   │       ├── account/ & account-new/          # Выбор и CRUD счетов
+│   │   │       ├── category/ & category-new/        # Дерево выбора и CRUD категорий
+│   │   │       ├── parent-category-picker/          # Выбор родительской категории
+│   │   │       ├── tags/ & tag-new/                 # Выбор и CRUD меток
+│   │   │       ├── appearance-picker/ & pack/       # Выбор иконки и цвета
+│   │   │       ├── currency-picker/                 # Выбор валюты
+│   │   │       └── location/                        # Выбор места на карте
+│   │   └── all-accounts.tsx                         # Экран всех операций (AllAccountsScreen)
 │   │
-│   └── src/
-│       ├── api/                                     # HTTP-слой
-│       │   ├── config.ts                            # API_BASE_URL (EXPO_PUBLIC_API_URL)
-│       │   ├── client.ts                            # apiRequest<T>, uploadImageFile
-│       │   ├── accounts.api.ts                      # getAccounts()
-│       │   ├── categories.api.ts                    # getCategories(type?)
-│       │   ├── operations.api.ts                    # CRUD операций
-│       │   ├── tags.api.ts                          # getTags()
-│       │   ├── rates.api.ts                         # getRates()
-│       │   ├── files.api.ts                         # uploadOperationPhoto()
-│       │   ├── auth.api.ts                          # login, register, refresh, logout
-│       │   └── index.ts
-│       │
-│       ├── types/                                   # TypeScript DTO (зеркало Java-моделей)
-│       │   ├── account.ts                           # AccountResponse, AccountType
-│       │   ├── category.ts                          # CategoryDto, CategoryType
-│       │   ├── operation.ts                         # OperationResponse, OperationCreateRequest…
-│       │   ├── tag.ts                               # TagDto
-│       │   ├── auth.ts                              # AuthResponse, LoginRequest…
-│       │   ├── rates.ts                             # RatesMap
-│       │   ├── common.ts                            # ApiResponse, HttpErrorResponse
-│       │   └── index.ts
-│       │
-│       ├── utils/                                   # Чистые утилиты
-│       │   ├── currency.ts                          # Символы, конвертация, getRateToMain
-│       │   ├── formatters.ts                        # Дата/время, числа (ru-RU локаль)
-│       │   ├── operationHelpers.ts                  # Группировка операций по дням
-│       │   └── index.ts
-│       │
-│       ├── components/
-│       │   ├── CategoryIcon.tsx                     # SVG-иконка категории
-│       │   └── operations/
-│       │       ├── OperationRow.tsx                 # Универсальная строка операции
-│       │       ├── OperationIcon.tsx                # Иконка операции (доход/расход/перевод)
-│       │       ├── TransferIcon.tsx                 # Двойная иконка перевода
-│       │       └── HistorySectionHeader.tsx         # Заголовок секции (дата + итог)
-│       │
-│       ├── screens/
-│       │   └── main/components/                     # Компоненты главного экрана
-│       │       ├── BalanceSlider.tsx
-│       │       ├── AccountGroupsSummary.tsx
-│       │       ├── QuickActions.tsx
-│       │       ├── MonthlySpendingChart.tsx
-│       │       ├── ExchangeRatesCard.tsx
-│       │       └── HeroParallaxHeader.tsx
-│       │
-│       ├── security/                                # PIN + биометрия
-│       │   └── SecurityCodeProvider.tsx
-│       ├── context/                                 # TransactionDraftContext
-│       ├── currency/                                # CurrencyContext
-│       ├── avatar/                                  # AvatarContext
-│       ├── location/                                # locationService.ts
-│       ├── icons/                                   # categoryIcons.ts (100+ SVG)
-│       │
-│       ├── MainScreen.tsx                           # Главный экран (история + баланс)
-│       ├── AllAccountsScreen.tsx                    # Экран всех счетов
-│       ├── ProfileScreen.tsx
-│       ├── EditProfile.tsx
-│       ├── CurrencyListScreen.tsx
-│       └── SecurityList.tsx
+│   ├── modules/
+│   │   ├── ios-page-control/                        # Нативный Swift-модуль UIPageControl
+│   │   └── ios-quick-look/                          # Нативный Swift-модуль QLPreviewController
+│   │
+│   ├── src/
+│   │   ├── core/query/                              # TanStack Query (QueryProvider, queryClient, queryKeys)
+│   │   ├── entities/                                # Доменные API и React Query хуки (account, category, operation, rates, statement, tag, user)
+│   │   ├── features/
+│   │   │   ├── dashboard/                           # Селекторы и хук главного экрана
+│   │   │   ├── operations/                          # Лента операций, OperationsMonthStrip, OperationsFilterModal, timeline-математика
+│   │   │   ├── pickers/                             # Сессионный стор пикеров
+│   │   │   ├── profile/                             # DynamicIslandAvatarOverlay + dynamicIslandAvatarMath
+│   │   │   ├── security/                            # SecurityCodeProvider + LockScreenOverlay
+│   │   │   ├── statement-import/                    # Двухэтапный импорт выписок (Upload, PreviewHeader, ImportOperationRow)
+│   │   │   └── transactions/                        # TransactionFormScreen, AmountSection, AmountKeypad, TransferCardsSection, Actions/Details, калькулятор и dirty-check
+│   │   ├── services/
+│   │   │   ├── http/                                # httpClient (single-flight refresh), ApiError, tokenStore
+│   │   │   └── media/                               # imageService (камера/галерея), photoPreview (QLPreviewController)
+│   │   ├── shared/
+│   │   │   ├── theme/                               # tokens (PAGE_PALETTE, MODAL_PALETTE, SF Pro), useTheme, ThemePreferenceContext
+│   │   │   └── ui/                                  # modalHeader, ScreenContainer, StateView, ToastProvider
+│   │   ├── components/                              # SurfaceCard, CategoryIcon, crud/, operations/
+│   │   ├── screens/main/components/                 # BalanceSlider, AccountGroupsSummary, QuickActions, MonthlySpendingChart, ExchangeRatesCard
+│   │   ├── api/, auth/, avatar/, context/, currency/, icons/, location/, security/, theme/, types/, utils/
+│   │   └── *Screen.tsx                              # MainScreen, AllAccountsScreen, ProfileScreen, ThemeSettingsScreen, StatementImportScreen…
+│   │
+│   └── __tests__/                                   # 14 наборов Jest-тестов (72 теста)
 │
-└── backend-java/                                                # Spring Boot REST API
-    └── src/
-        ├── main/
-        │   ├── java/com/flowly/api/
-        │   │   ├── FlowlyApplication.java                       # Точка входа Spring Boot приложения
-        │   │   ├── config/                                      
-        │   │   │   ├── RestClientConfig.java                    # Настройка HTTP-клиента RestClient и таймаутов
-        │   │   │   ├── SwaggerConfig.java                       # Конфигурация авторизации OAuth2 в Swagger UI
-        │   │   │   ├── WebMvcConfig.java                        # Настройки Spring Web MVC (CORS, ресурсы и т.д.)
-        │   │   │   └── openapi/
-        │   │   │       ├── ApiExamples.java                     # Примеры JSON-ответов и ошибок для документации
-        │   │   │       ├── OpenApiConfig.java                   # Регистрация компонентов ответов OpenAPI
-        │   │   │       ├── annotations/
-        │   │   │       │   └── BaseErrorResponses.java          # Аннотация общих ответов ошибок (401, 500)
-        │   │   │       └── paths/
-        │   │   │           └── ApiPaths.java                    # Константы базовых путей эндпоинтов API v1
-        │   │   ├── controller/                                  
-        │   │   │   ├── AccountController.java                   # Контракт эндпоинтов счетов
-        │   │   │   ├── AdminUserController.java                 # Контракт админ-эндпоинтов управления пользователями
-        │   │   │   ├── AuthController.java                      # Контракт эндпоинтов аутентификации и токенов
-        │   │   │   ├── CategoryController.java                  # Контракт эндпоинтов категорий и кастомизации
-        │   │   │   ├── FileController.java                      # Контракт эндпоинта загрузки файлов
-        │   │   │   ├── OperationController.java                 # Контракт эндпоинтов операций
-        │   │   │   ├── RateController.java                      # Контракт эндпоинта курсов валют
-        │   │   │   ├── TagController.java                       # Контракт эндпоинтов меток и кастомизации
-        │   │   │   └── impl/
-        │   │   │       ├── AccountControllerImpl.java           # Реализация контроллера счетов
-        │   │   │       ├── AdminUserControllerImpl.java         # Реализация админ-контроллера пользователей
-        │   │   │       ├── AuthControllerImpl.java              # Реализация контроллера аутентификации
-        │   │   │       ├── CategoryControllerImpl.java          # Реализация контроллера категорий
-        │   │   │       ├── FileControllerImpl.java              # Реализация контроллера файлов
-        │   │   │       ├── OperationControllerImpl.java         # Реализация контроллера операций
-        │   │   │       ├── RateControllerImpl.java              # Реализация контроллера курсов валют
-        │   │   │       └── TagControllerImpl.java               # Реализация контроллера меток
-        │   │   ├── exception/                                   
-        │   │   │   ├── BusinessValidationException.java         # Ошибка нарушения бизнес-правил
-        │   │   │   ├── ConflictException.java                   # Ошибка конфликта данных
-        │   │   │   ├── ForbiddenAccessException.java            # Ошибка отсутствия прав доступа к ресурсу
-        │   │   │   └── ResourceNotFoundException.java           # Ошибка «ресурс не найден»
-        │   │   ├── handler/
-        │   │   │   └── GlobalExceptionHandler.java              # Глобальный перехватчик исключений в HTTP-ответы
-        │   │   ├── mapper/                                      
-        │   │   │   ├── AccountMapper.java                       # Маппинг счетов
-        │   │   │   ├── CategoryMapper.java                      # Маппинг категорий
-        │   │   │   ├── OperationMapper.java                     # Маппинг операций
-        │   │   │   └── TagMapper.java                           # Маппинг меток
-        │   │   ├── model/                                       
-        │   │   │   ├── dto/
-        │   │   │   │   ├── AccountDto.java                      # DTO счёта
-        │   │   │   │   ├── CategoryDto.java                     # DTO категории
-        │   │   │   │   ├── NbrbRateDto.java                     # DTO записи курса валюты из API НБРБ
-        │   │   │   │   ├── OperationDto.java                    # DTO операции
-        │   │   │   │   ├── TagDto.java                          # DTO метки
-        │   │   │   │   └── UserDto.java                         # DTO пользователя
-        │   │   │   ├── entity/
-        │   │   │   │   ├── Account.java                         # JPA-сущность счёта
-        │   │   │   │   ├── Category.java                        # JPA-сущность категории
-        │   │   │   │   ├── Operation.java                       # JPA-сущность финансовой операции
-        │   │   │   │   ├── Tag.java                             # JPA-сущность метки
-        │   │   │   │   ├── User.java                            # JPA-сущность пользователя
-        │   │   │   │   ├── UserCategory.java                    # Персональные настройки категории пользователя
-        │   │   │   │   └── UserTag.java                         # Персональные настройки метки пользователя
-        │   │   │   ├── enums/
-        │   │   │   │   ├── AccountType.java                     # Типы счетов (например, CASH, CARD и др.)
-        │   │   │   │   ├── CategoryType.java                    # Типы категорий (EXPENSE, INCOME)
-        │   │   │   │   └── OperationType.java                   # Типы операций (EXPENSE, INCOME, TRANSFER)
-        │   │   │   ├── request/
-        │   │   │   │   ├── account/
-        │   │   │   │   │   ├── AccountCreateRequest.java        # Запрос на создание счёта
-        │   │   │   │   │   └── AccountUpdateRequest.java        # Запрос на частичное обновление счёта
-        │   │   │   │   ├── authorization/
-        │   │   │   │   │   ├── LoginRequest.java                # Запрос на вход
-        │   │   │   │   │   ├── LogoutRequest.java               # Запрос на выход / отзыв сессии
-        │   │   │   │   │   ├── RefreshTokenRequest.java         # Запрос на обновление access-токена
-        │   │   │   │   │   └── RegisterRequest.java             # Запрос на регистрацию пользователя
-        │   │   │   │   ├── category/
-        │   │   │   │   │   ├── CategoryCreateRequest.java       # Запрос на создание категории
-        │   │   │   │   │   └── CategoryUpdateRequest.java       # Запрос на обновление / кастомизацию категории
-        │   │   │   │   ├── operation/
-        │   │   │   │   │   ├── OperationCreateRequest.java      # Запрос на создание операции / перевода
-        │   │   │   │   │   └── OperationPatchRequest.java       # Запрос на частичное обновление операции
-        │   │   │   │   └── tag/
-        │   │   │   │       ├── TagCreateRequest.java            # Запрос на создание метки
-        │   │   │   │       └── TagUpdateRequest.java            # Запрос на обновление / кастомизацию метки
-        │   │   │   └── response/
-        │   │   │       ├── HttpErrorResponse.java               # Единый формат ответа об ошибке
-        │   │   │       ├── account/
-        │   │   │       │   └── AccountResponse.java             # Ответ с данными счёта
-        │   │   │       ├── authorization/
-        │   │   │       │   └── AuthResponse.java                # Ответ с токенами и данными пользователя
-        │   │   │       └── operation/
-        │   │   │           ├── OperationPageResponse.java       # Страница операций с метаданными пагинации
-        │   │   │           ├── OperationResponse.java           # Ответ с данными операции
-        │   │   │           └── PageInfoResponse.java            # Информация о курсорной пагинации
-        │   │   ├── repository/                                  
-        │   │   │   ├── AccountRepository.java                   # Репозиторий счетов
-        │   │   │   ├── CategoryRepository.java                  # Репозиторий категорий
-        │   │   │   ├── OperationRepository.java                 # Репозиторий операций
-        │   │   │   ├── TagRepository.java                       # Репозиторий меток
-        │   │   │   ├── UserCategoryRepository.java              # Репозиторий персональных настроек категорий
-        │   │   │   ├── UserRepository.java                      # Репозиторий пользователей
-        │   │   │   └── UserTagRepository.java                   # Репозиторий персональных настроек меток
-        │   │   ├── security/                                    
-        │   │   │   ├── CustomAccessDeniedHandler.java           # Обработка 403 Forbidden
-        │   │   │   ├── CustomAuthenticationEntryPoint.java      # Обработка 401 Unauthorized
-        │   │   │   └── SecurityConfig.java                      # Конфигурация Spring Security и Resource Server
-        │   │   ├── service/                                     
-        │   │   │   ├── AccountService.java                      # Контракт сервиса счетов
-        │   │   │   ├── AdminUserService.java                    # Контракт админ-сервиса пользователей
-        │   │   │   ├── AuthService.java                         # Контракт сервиса аутентификации
-        │   │   │   ├── CategoryService.java                     # Контракт сервиса категорий
-        │   │   │   ├── FileStorageService.java                  # Контракт сервиса хранения файлов
-        │   │   │   ├── OperationService.java                    # Контракт сервиса операций
-        │   │   │   ├── RateService.java                         # Контракт сервиса курсов валют
-        │   │   │   ├── TagService.java                          # Контракт сервиса меток
-        │   │   │   └── impl/
-        │   │   │       ├── AccountServiceImpl.java              # CRUD счетов и контроль баланса CASH
-        │   │   │       ├── AdminUserServiceImpl.java            # Удаление пользователей в БД и Keycloak
-        │   │   │       ├── AuthServiceImpl.java                 # Регистрация, вход, refresh и logout через Keycloak
-        │   │   │       ├── CategoryServiceImpl.java             # Иерархия, CRUD, скрытие, сброс и кастомизация категорий
-        │   │   │       ├── FileStorageServiceImpl.java          # Сохранение загруженных файлов
-        │   │   │       ├── OperationServiceImpl.java            # CRUD операций, переводы, конвертация валют и балансы
-        │   │   │       ├── RateServiceImpl.java                 # Периодическое обновление и кэширование курсов НБРБ
-        │   │   │       └── TagServiceImpl.java                  # CRUD, скрытие, сброс и кастомизация меток
-        │   │   ├── utils/
-        │   │   │   ├── CategoryAccessPolicy.java                # Проверка прав доступа к системным и пользовательским категориям
-        │   │   │   └── SecurityUtils.java                       # Извлечение данных текущего пользователя из JWT
-        │   │   └── validation/                                  
-        │   │       ├── ValidStringFieldValidator.java           # Валидатор строковых ограничений
-        │   │       ├── annotations/
-        │   │       │   └── ValidStringField.java                # Аннотация валидации строкового поля
-        │   │       └── constraints/
-        │   │           ├── PatternType.java                     # Наборы регулярных выражений для полей
-        │   │           └── StringFieldConstraintType.java       # Типы ограничений длины и формата строк
-        │   └── resources/
-        │       ├── application.yml                              # Конфигурация БД, Keycloak, Swagger и таймаутов
-        │       └── db/migration/                                # Миграции схемы и данных Liquibase
-        │           ├── db.changelog-master.xml                  # Главный changelog Liquibase
-        │           └── 2026/11/
-        │               ├── 11/
-        │               │   ├── 2026-11-11_create_accounts_table.sql               # Создание таблицы счетов
-        │               │   ├── 2026-11-11_create_budgets_table.sql                # Создание таблицы бюджетов
-        │               │   ├── 2026-11-11_create_categories_table.sql             # Создание таблицы категорий
-        │               │   ├── 2026-11-11_create_crypto_assets_table.sql          # Создание таблицы криптоактивов
-        │               │   ├── 2026-11-11_create_exchange_rates_table.sql         # Создание таблицы курсов валют
-        │               │   ├── 2026-11-11_create_goals_table.sql                  # Создание таблицы целей
-        │               │   ├── 2026-11-11_create_indexes.sql                      # Создание индексов БД
-        │               │   ├── 2026-11-11_create_logs_table.sql                   # Создание таблицы логов
-        │               │   ├── 2026-11-11_create_merchants_table.sql              # Создание таблицы мерчантов
-        │               │   ├── 2026-11-11_create_operation_tags_table.sql         # Создание M2M таблицы операций и меток
-        │               │   ├── 2026-11-11_create_operations_table.sql             # Создание таблицы операций
-        │               │   ├── 2026-11-11_create_tags_table.sql                   # Создание таблицы меток
-        │               │   ├── 2026-11-11_create_user_sessions_table.sql          # Создание таблицы пользовательских сессий
-        │               │   ├── 2026-11-11_create_users_table.sql                  # Создание таблицы пользователей
-        │               │   ├── 2026-11-11_insert_initial_categories.sql           # Начальное наполнение категорий
-        │               │   ├── 2026-11-11_insert_initial_exchange_rates.sql       # Начальное наполнение курсов валют
-        │               │   └── 2026-11-11_insert_initial_tags.sql                 # Начальное наполнение меток
-        │               ├── 20/
-        │               │   ├── 2026-11-20_add_keycloak_id_column.sql              # Добавление keycloak_id в users
-        │               │   ├── 2026-11-20_configure_operations_fk_on_delete.sql   # Настройка ON DELETE для операций
-        │               │   ├── 2026-11-20_configure_user_fk_on_delete.sql         # Настройка ON DELETE для пользователя
-        │               │   └── 2026-11-20_drop_password_hash_column.sql           # Удаление устаревшей колонки password_hash
-        │               └── 23/
-        │                   ├── 2026-11-23_add_is_system_and_user_tags.sql         # Поля системности и привязка меток к пользователю
-        │                   ├── 2026-11-23_create_user_categories_table.sql        # Создание таблицы user_categories
-        │                   └── 2026-11-23_create_user_tags_table.sql              # Создание таблицы user_tags
-        └── test/java/com/flowly/api/                                              # Пакет тестов приложения
+├── backend-java/                                    # Spring Boot 3.3.4 REST API (Java 21)
+│   ├── docker-compose.yml                           # Keycloak 26 + statement-parser (8001)
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/flowly/api/
+│       │   │   ├── client/                          # StatementParserClient (RestClient → statement-parser)
+│       │   │   ├── config/                          # RestClientConfig, SwaggerConfig, WebMvcConfig, openapi/ (ApiPaths, ApiExamples)
+│       │   │   ├── controller/ & impl/              # Account, AdminUser, Auth, Category, File, Operation, Rate, Statement, Tag, User
+│       │   │   ├── exception/ & handler/            # BusinessValidation, Conflict, ForbiddenAccess, ResourceNotFound, StatementParser + GlobalExceptionHandler
+│       │   │   ├── mapper/                          # Account, Category, Operation, Statement, Tag, User (MapStruct)
+│       │   │   ├── model/                           # dto/, entity/, enums/, request/, response/
+│       │   │   ├── repository/                      # Spring Data JPA репозитории
+│       │   │   ├── security/                        # SecurityConfig, CustomAccessDeniedHandler, CustomAuthenticationEntryPoint
+│       │   │   ├── service/ & impl/                 # Account, AdminUser, Auth, Category, FileStorage, Operation, Rate, Statement, Tag, User
+│       │   │   ├── utils/                           # CursorCodec, CategoryAccessPolicy, CategoryHierarchyPolicy, TagAccessPolicy, StatementDuplicateDetector, CounterpartyAccountMatcher, MerchantCategoryHistoryResolver, SecurityUtils
+│       │   │   └── validation/                      # @ValidStringField, ValidStringFieldValidator, PatternType, StringFieldConstraintType
+│       │   └── resources/
+│       │       ├── application.yml                  # Конфигурация БД, Keycloak, multipart (20MB/25MB), statement-parser (180s)
+│       │       └── db/migration/                    # Liquibase-миграции (2026-11-11 .. 2026-12-08)
+│       └── test/java/com/flowly/api/                # 8 тестовых классов (JUnit 5 + Mockito)
+│
+└── statement-parser/                                # Python 3.12+ FastAPI микросервис разбора выписок
+    ├── Dockerfile                                   # Контейнер на uv + /app/.venv/bin/uvicorn + HEALTHCHECK
+    ├── pyproject.toml & uv.lock
+    ├── app/
+    │   ├── main.py                                  # FastAPI приложение (/health, /api/v1/parse/statement)
+    │   ├── banks/                                   # Детектор и fast-path парсеры (alfa, sber, revolut, moneyflow_csv, table_parser)
+    │   ├── core/                                    # config, currency, dates, money
+    │   ├── domain/                                  # Доменные модели
+    │   ├── ingestion/                               # digital_pdf, document_extractor (PDF/CSV/Image + OCR)
+    │   ├── privacy/                                 # pii_masker (текст), visual_pii (изображения)
+    │   ├── llm/                                     # chunker, extractor, prompts, resilience (multi-tier fallback), schemas
+    │   ├── normalization/                           # normalizer, transfer_classifier
+    │   ├── enrichment/                              # categorizer, rules
+    │   ├── validation/                              # quality
+    │   └── orchestration/                           # pipeline, cache
+    ├── experiments/                                 # Датасет, генератор, оценка качества и отчёты
+    └── tests/                                       # 12 наборов pytest-тестов
 ```
 
 ---
 
 ## 🌐 API
 
-Базовый URL: `http://localhost:8080/api/v1`
+### Backend API (`backend-java`)
 
-Swagger UI доступен по адресу: `http://localhost:8080/swagger-ui/index.html`
+Базовый URL: `http://localhost:8080/api/v1`  
+Swagger UI: `http://localhost:8080/swagger-ui/index.html`
 
-### Аутентификация
+#### Аутентификация и профиль пользователя
 
 | Метод | Путь | Описание |
 |-------|------|----------|
 | `POST` | `/auth/register` | Регистрация нового пользователя в Keycloak |
-| `POST` | `/auth/login` | Получение access + refresh токенов |
-| `POST` | `/auth/refresh` | Обновление access-токена |
+| `POST` | `/auth/login` | Получение `access` + `refresh` токенов |
+| `POST` | `/auth/refresh` | Обновление `access`-токена |
 | `POST` | `/auth/logout` | Инвалидация сессии в Keycloak |
+| `GET` | `/users/me` | Получение профиля текущего пользователя (`id`, `email`, `baseCurrency`, `createdAt`) |
+| `PATCH` | `/users/me` | Обновление настроек профиля (например, `baseCurrency`) |
+| `DELETE` | `/admin/users/{id}` | Удаление пользователя из БД и Keycloak (админ) |
 
-### Операции
+#### Операции
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| `GET` | `/operations` | История операций (курсорная пагинация) |
-| `POST` | `/operations` | Создание операции |
-| `GET` | `/operations/{id}` | Операция по ID |
+| `GET` | `/operations` | История операций с композитной курсорной пагинацией `(date, id)` (`cursor`, `limit`, `type`, `accountId`…) |
+| `POST` | `/operations` | Создание операции или парного перевода |
+| `GET` | `/operations/{id}` | Получение операции по ID |
 | `PATCH` | `/operations/{id}` | Частичное обновление операции |
 | `DELETE` | `/operations/{id}` | Удаление операции |
 
-Параметры пагинации `GET /operations`:
-
-| Параметр | Тип | Описание |
-|----------|-----|----------|
-| `cursor` | `string?` | Непрозрачный курсор для следующей страницы |
-| `limit` | `int` | Количество записей (по умолчанию 20) |
-| `type` | `EXPENSE\|INCOME\|TRANSFER?` | Фильтр по типу |
-
-### Счета
+#### Импорт банковских выписок
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| `GET` | `/accounts` | Список счетов текущего пользователя |
-| `GET` | `/accounts/{id}` | Получение информации о счёте по ID |
-| `POST` | `/accounts` | Создание нового счёта пользователя |
-| `PATCH` | `/accounts/{id}` | Частичное обновление счёта (название, баланс, валюта, тип, цвет, иконка) |
-| `DELETE` | `/accounts/{id}` | Удаление счёта пользователя |
+| `POST` | `/statements/preview` | Загрузка выписки (`multipart/form-data`: `file`, `accountId`, опционально `timeZone`), разбор, дедупликация и подбор счетов/категорий |
+| `POST` | `/statements/confirm` | Пакетное сохранение подтверждённых операций и парных/мультивалютных переводов |
 
-### Категории
+#### Счета, категории и метки
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| `GET` | `/categories` | Список категорий пользователя (`type`, `includeHidden`, `asTree` до 5 уровней) |
-| `GET` | `/categories/{id}` | Получение категории по ID |
-| `POST` | `/categories` | Создание пользовательской категории или подкатегории |
-| `PATCH` | `/categories/{id}` | Изменение пользовательской категории или персональная настройка/скрытие стандартной |
+| `GET` / `POST` | `/accounts` | Список счетов / создание нового счёта |
+| `GET` / `PATCH` / `DELETE` | `/accounts/{id}` | Просмотр, частичное обновление и удаление счёта |
+| `GET` / `POST` | `/categories` | Список категорий (`type`, `includeHidden`, `asTree` до 5 уровней) / создание категории |
+| `GET` / `PATCH` / `DELETE` | `/categories/{id}` | Просмотр, редактирование или персональная кастомизация/скрытие, удаление |
 | `POST` | `/categories/{id}/reset` | Сброс персональных настроек стандартной категории к значениям по умолчанию |
-| `DELETE` | `/categories/{id}` | Удаление пользовательской категории (операции переводятся в «Без категории») |
-
-### Теги (метки)
-
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `GET` | `/tags` | Список меток пользователя (`includeHidden`) |
-| `GET` | `/tags/{id}` | Получение метки по ID |
-| `POST` | `/tags` | Создание пользовательской метки |
-| `PATCH` | `/tags/{id}` | Изменение пользовательской метки или персональная настройка/скрытие стандартной |
+| `GET` / `POST` | `/tags` | Список меток (`includeHidden`) / создание пользовательской метки |
+| `GET` / `PATCH` / `DELETE` | `/tags/{id}` | Просмотр, редактирование или персональная кастомизация/скрытие, удаление |
 | `POST` | `/tags/{id}/reset` | Сброс персональных настроек стандартной метки к значениям по умолчанию |
-| `DELETE` | `/tags/{id}` | Отвязка метки от операций и удаление пользовательской метки |
 
-### Курсы и Файлы
+#### Курсы валют и файлы
 
 | Метод | Путь | Описание |
 |-------|------|----------|
 | `GET` | `/rates` | Актуальные курсы валют (НБРБ) |
-| `POST` | `/files/upload` | Загрузка фото-чека (`multipart/form-data`) |
+| `POST` | `/files/upload` | Загрузка фото-чека (`multipart/form-data`, до 20 МБ) |
 
-### Формат ответа на ошибку
+#### Формат ответа на ошибку
 
 ```json
 {
@@ -491,6 +336,15 @@ Swagger UI доступен по адресу: `http://localhost:8080/swagger-ui
 }
 ```
 
+### Statement Parser API (`statement-parser`)
+
+Базовый URL (внутренний сервис): `http://localhost:8001`
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| `GET` | `/health` | Проверка готовности сервиса и активной LLM-модели |
+| `POST` | `/api/v1/parse/statement` | Разбор файла выписки (`file`, `account_currency`, `categories_json`, `mode`: `hybrid`/`llm`/`baseline`) |
+
 ---
 
 ## 🚀 Запуск проекта
@@ -499,75 +353,71 @@ Swagger UI доступен по адресу: `http://localhost:8080/swagger-ui
 
 - Java 21+
 - Node.js 18+
+- Python 3.12+ и `uv` (если запускать `statement-parser` без Docker)
 - PostgreSQL 15+
-- Keycloak 25+ (или Docker)
-- Expo Go / Android Emulator / iOS Simulator
+- Docker / Docker Compose (для Keycloak 26 и `statement-parser`)
+- Expo Go / Xcode (iOS Simulator или физический iPhone) / Android Emulator
 
 ---
 
-### 1. Бэкенд
+### 1. Инфраструктура (Keycloak + `statement-parser`)
 
-#### 1.1 Поднять Keycloak (Docker)
+Настройте `statement-parser/.env` (API-ключ и модель для LLM при использовании гибридного режима) и поднимите сервисы через Docker Compose:
 
 ```bash
-docker run -d \
-  --name keycloak \
-  -p 8180:8080 \
-  -e KEYCLOAK_ADMIN=admin \
-  -e KEYCLOAK_ADMIN_PASSWORD=admin \
-  quay.io/keycloak/keycloak:latest start-dev
+cd backend-java
+docker compose up -d
 ```
 
-Создайте realm `flowly`, client `flowly-backend` (confidential), настройте пользователей.
+- **Keycloak 26** поднимется на `http://localhost:8180` (создайте realm `flowly` и confidential client `flowly-backend`).
+- **statement-parser** поднимется на `http://localhost:8001` (healthcheck `/health`).
 
-#### 1.2 База данных
+Для локального запуска `statement-parser` без Docker:
+
+```bash
+cd statement-parser
+uv sync
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+```
+
+---
+
+### 2. Бэкенд (`backend-java`)
+
+#### 2.1 База данных
 
 ```sql
 CREATE DATABASE flowly;
 ```
 
-#### 1.3 Конфигурация (`application.yml`)
+#### 2.2 Конфигурация (`backend-java/src/main/resources/application.yml`)
 
-```yaml
-spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/flowly
-    username: YOUR_USER
-    password: YOUR_PASSWORD
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: http://localhost:8180/realms/flowly
+Укажите параметры PostgreSQL, Keycloak и адрес `statement-parser` (`http://localhost:8001`).
 
-keycloak:
-  server-url: http://localhost:8180
-  realm: flowly
-  client-id: flowly-backend
-  client-secret: YOUR_CLIENT_SECRET
-```
-
-#### 1.4 Запуск
+#### 2.3 Запуск и тесты
 
 ```bash
 cd backend-java
 ./mvnw spring-boot:run
+
+# Запуск модульных тестов
+./mvnw test
 ```
 
-Liquibase автоматически создаст все таблицы и заполнит справочные данные (категории, теги, курсы).
+Liquibase автоматически применит все миграции и заполнит справочные данные (категории, метки, курсы).
 
 ---
 
-### 2. Мобильное приложение
+### 3. Мобильное приложение (`Flowly`)
 
-#### 2.1 Установка зависимостей
+#### 3.1 Установка зависимостей
 
 ```bash
 cd Flowly
 npm install
 ```
 
-#### 2.2 Конфигурация API URL
+#### 3.2 Конфигурация API URL
 
 Создайте файл `.env` в папке `Flowly/`:
 
@@ -578,39 +428,45 @@ EXPO_PUBLIC_API_URL=http://localhost:8080/api/v1
 # Android Emulator
 # EXPO_PUBLIC_API_URL=http://10.0.2.2:8080/api/v1
 
-# Физическое устройство — укажите IP вашей машины
+# Физическое устройство — укажите локальный IP вашей машины
 # EXPO_PUBLIC_API_URL=http://192.168.x.x:8080/api/v1
 ```
 
-#### 2.3 Запуск
+#### 3.3 Запуск и проверка
 
 ```bash
 # Dev-сервер (Expo Go)
 npm start
 
-# iOS Simulator
-npm run ios
+# Нативный dev-билд на iOS Simulator / физический iPhone
+npx expo run:ios
+npx expo run:ios --device
 
 # Android Emulator
 npm run android
+
+# Тесты, линтер и проверка типов
+npm test
+npm run lint
+npx tsc --noEmit
 ```
 
 ---
 
 ## 🗄 Схема базы данных
 
-Схема управляется Liquibase-миграциями (`db/migration/`).
+Схема управляется Liquibase-миграциями (`backend-java/src/main/resources/db/migration/`).
 
 | Таблица | Описание |
 |---------|----------|
-| `users` | Пользователи (связь с Keycloak через `keycloak_id`) |
-| `accounts` | Счета (тип, валюта, баланс, иконка, цвет) |
-| `categories` | Системные (`is_system`) и пользовательские категории (тип `INCOME`/`EXPENSE`, иерархия `parent_id`, иконка, цвет) |
-| `user_categories` | Персональные настройки стандартных категорий пользователя (название, цвет, иконка, родитель, скрытие) |
-| `operations` | Финансовые операции (сумма, тип, дата, заметка, место, фото) |
+| `users` | Пользователи (связь с Keycloak через `keycloak_id`, основная валюта `base_currency`) |
+| `accounts` | Счета (тип, валюта `currency_type`, баланс, иконка, цвет; устаревшая колонка `account_group` удалена миграцией) |
+| `categories` | Системные (`is_system`) и пользовательские категории (`INCOME`/`EXPENSE`, иерархия `parent_id`, иконка, цвет) |
+| `user_categories` | Персональные настройки стандартных категорий пользователя (название, цвет, иконка, родитель, скрытие, порядок) |
+| `operations` | Финансовые операции (сумма, тип, дата, заметка, место, фото, закрепление, парный `transfer_id` с DB sequence и индексами производительности) |
 | `tags` | Системные (`is_system`) и пользовательские метки (название, цвет, иконка) |
-| `user_tags` | Персональные настройки стандартных меток пользователя (название, цвет, иконка, скрытие) |
-| `operation_tags` | M2M связь операций и тегов |
+| `user_tags` | Персональные настройки стандартных меток пользователя (название, цвет, иконка, скрытие, порядок) |
+| `operation_tags` | M2M связь операций и меток |
 | `exchange_rates` | Кэш курсов валют (НБРБ) |
 | `user_sessions` | JWT refresh-сессии |
 
@@ -625,13 +481,13 @@ operation {
   currency, date_time,
   note, merchant, place,
   photo_url, is_pinned,
-  related_account_id,  ← id счёта-получателя (для переводов)
-  transfer_id,         ← id связанной операции (для переводов)
+  related_account_id,  ← id связанного счёта (для переводов)
+  transfer_id,         ← общий id пары операций из transfer_id sequence
   updated_at
 }
 ```
 
-Переводы хранятся как **две отдельные операции**: одна EXPENSE на счёте-источнике, одна INCOME на счёте-получателе. Они связаны общим `transfer_id` и взаимными `related_account_id`. Клиент объединяет их в одну строку в истории.
+Переводы хранятся как **две отдельные операции**: списание со счёта-источника и зачисление на счёт-получатель. Они связаны общим `transfer_id` и взаимными `related_account_id`, а клиент объединяет их в одну запись в истории операций.
 
 ---
 
@@ -646,4 +502,3 @@ operation {
 <div align="center">
   <sub>Сделано с ❤️ и ☕</sub>
 </div>
-
