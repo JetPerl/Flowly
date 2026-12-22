@@ -25,6 +25,11 @@ function isAuthEndpoint(path: string): boolean {
   );
 }
 
+function hasBearerAuthChallenge(response: Response): boolean {
+  const header = response.headers?.get?.('www-authenticate');
+  return typeof header === 'string' && /^bearer\b/i.test(header.trim());
+}
+
 function buildApiPath(endpoint: string): string {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   return cleanEndpoint.startsWith(API_PREFIX)
@@ -86,6 +91,11 @@ export interface HttpRequestOptions extends Omit<RequestInit, 'body'> {
   buildFormData?: () => FormData;
   timeoutMs?: number;
   skipAuthRefresh?: boolean;
+  /**
+   * When true, a 401 triggers refresh+retry only if the server sent `WWW-Authenticate: Bearer`
+   * (expired/invalid JWT), preventing false refreshes on business 401 errors such as wrong password.
+   */
+  refreshOnlyOnBearerChallenge?: boolean;
   fallbackErrorMessage?: string;
   timeoutErrorMessage?: string;
   networkErrorMessage?: string;
@@ -103,6 +113,7 @@ async function executeHttpRequest<T>(
     buildFormData,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     skipAuthRefresh = false,
+    refreshOnlyOnBearerChallenge = false,
     fallbackErrorMessage = 'Не удалось выполнить запрос. Попробуйте ещё раз.',
     timeoutErrorMessage = 'Превышено время ожидания ответа сервера. Попробуйте ещё раз.',
     networkErrorMessage = 'Ошибка сети. Проверьте подключение к интернету и попробуйте снова.',
@@ -183,7 +194,14 @@ async function executeHttpRequest<T>(
     }
   }
 
-  if (response.status === 401 && !isRetry && !skipAuthRefresh && !isAuthEndpoint(path)) {
+  const shouldRefresh =
+    response.status === 401 &&
+    !isRetry &&
+    !skipAuthRefresh &&
+    !isAuthEndpoint(path) &&
+    (!refreshOnlyOnBearerChallenge || hasBearerAuthChallenge(response));
+
+  if (shouldRefresh) {
     const nextToken = await refreshAccessTokenSingleFlight();
     if (nextToken) {
       return executeHttpRequest<T>(endpoint, options, true, nextToken);

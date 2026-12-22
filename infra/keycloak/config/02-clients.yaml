@@ -1,0 +1,110 @@
+# Декларативная миграция OAuth2-клиентов, audience-мапперов и прав сервисных аккаунтов realm `flowly`.
+# Принцип минимальных привилегий:
+#   - flowly-auth-service: единственный клиент с Direct Access Grants (ROPC) и правами manage-users.
+#   - flowly-backend: только M2M (client_credentials) с ролью INTERNAL_SERVICE, без ROPC и без admin-прав.
+
+realm: flowly
+
+clientScopes:
+  - name: analytics-internal-audience
+    description: "M2M-аудитория для analytics-service (запрашивается только через client_credentials)"
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "true"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: flowly-analytics-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-analytics-service
+          id.token.claim: "false"
+          access.token.claim: "true"
+
+clients:
+  - clientId: flowly-auth-service
+    name: "Flowly Auth Service"
+    description: "Выделенный сервис аутентификации, регистрации и управления учётными записями"
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "${env:KEYCLOAK_AUTH_CLIENT_SECRET}"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: true
+    serviceAccountsEnabled: true
+    authorizationServicesEnabled: false
+    fullScopeAllowed: true
+    optionalClientScopes:
+      - analytics-internal-audience
+    protocolMappers:
+      - name: flowly-backend-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-backend
+          id.token.claim: "false"
+          access.token.claim: "true"
+      - name: flowly-auth-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-auth-service
+          id.token.claim: "false"
+          access.token.claim: "true"
+
+  - clientId: flowly-backend
+    name: "Flowly Core Backend (M2M)"
+    description: "Основной финансовый backend — только M2M вызовы к statement-parser и analytics-service"
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "${env:KEYCLOAK_BACKEND_CLIENT_SECRET}"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    authorizationServicesEnabled: false
+    fullScopeAllowed: true
+    protocolMappers:
+      - name: flowly-analytics-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-analytics-service
+          id.token.claim: "false"
+          access.token.claim: "true"
+      - name: flowly-statement-parser-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-statement-parser
+          id.token.claim: "false"
+          access.token.claim: "true"
+
+users:
+  - username: service-account-flowly-auth-service
+    enabled: true
+    serviceAccountClientId: flowly-auth-service
+    realmRoles:
+      - INTERNAL_SERVICE
+    clientRoles:
+      realm-management:
+        - manage-users
+        - view-users
+        - query-users
+
+  - username: service-account-flowly-backend
+    enabled: true
+    serviceAccountClientId: flowly-backend
+    realmRoles:
+      - INTERNAL_SERVICE
+    clientRoles:
+      realm-management: []

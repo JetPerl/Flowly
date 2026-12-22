@@ -25,13 +25,13 @@ import com.flowly.api.model.response.parser.statement.StatementConfirmResponse;
 import com.flowly.api.model.response.parser.statement.StatementPreviewItemResponse;
 import com.flowly.api.model.response.parser.statement.StatementPreviewResponse;
 import com.flowly.api.repository.AccountRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.CategoryService;
 import com.flowly.api.service.OperationService;
 import com.flowly.api.service.RateService;
 import com.flowly.api.service.StatementService;
 import com.flowly.api.utils.CounterpartyAccountMatcher;
 import com.flowly.api.utils.MerchantCategoryHistoryResolver;
-import com.flowly.api.utils.SecurityUtils;
 import com.flowly.api.utils.StatementDuplicateDetector;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -80,6 +80,7 @@ public class StatementServiceImpl implements StatementService {
     StatementDuplicateDetector duplicateDetector;
     CounterpartyAccountMatcher counterpartyAccountMatcher;
     MerchantCategoryHistoryResolver merchantCategoryHistoryResolver;
+    CurrentUserResolver currentUserResolver;
 
     @Override
     public StatementPreviewResponse previewStatement(Integer accountId, MultipartFile file, String timeZone) {
@@ -87,7 +88,7 @@ public class StatementServiceImpl implements StatementService {
             throw new IllegalArgumentException("Файл выписки не передан или пуст");
         }
 
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         List<Account> userAccounts = accountRepository.findByUserId(userId);
         Account targetAccount = resolveOwnedAccount(accountId, userAccounts);
 
@@ -153,7 +154,7 @@ public class StatementServiceImpl implements StatementService {
     @Override
     @Transactional
     public StatementConfirmResponse confirmImport(StatementConfirmRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         List<Account> userAccounts = accountRepository.findByUserId(userId);
         Account importedAccount = resolveOwnedAccount(request.accountId(), userAccounts);
 

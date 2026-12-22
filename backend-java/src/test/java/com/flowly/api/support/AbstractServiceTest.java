@@ -54,18 +54,20 @@ public abstract class AbstractServiceTest {
     /**
      * Устанавливает в SecurityContextHolder тестовый JWT-токен с произвольными атрибутами.
      *
-     * @param userId     внутренний идентификатор пользователя (claim {@code user_id})
      * @param keycloakId внешний идентификатор пользователя в Keycloak (claim {@code sub})
      * @param email      адрес электронной почты пользователя (claim {@code email})
      */
-    protected void authenticateAs(Integer userId, String keycloakId, String email) {
+    protected void authenticateAs(String keycloakId, String email) {
         Jwt jwt = Jwt.withTokenValue("test-token")
                 .header("alg", "none")
                 .subject(keycloakId)
-                .claim("user_id", userId)
                 .claim("email", email)
                 .build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    }
+
+    protected void authenticateAs(Integer userId, String keycloakId, String email) {
+        authenticateAs(keycloakId, email);
     }
 
     protected void clearAuthentication() {

@@ -1,0 +1,63 @@
+# Декларативная миграция базовой конфигурации realm `flowly` (применяется через keycloak-config-cli).
+# Все изменения идемпотентны и не затрагивают существующих пользователей и активные сессии.
+
+realm: flowly
+displayName: Flowly
+enabled: true
+
+# Вход и регистрация по email
+registrationAllowed: false
+registrationEmailAsUsername: true
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+resetPasswordAllowed: true
+rememberMe: true
+verifyEmail: false
+editUsernameAllowed: false
+
+# Политика паролей (согласована с валидацией клиента и auth-service: 8–72 символа, минимум 1 цифра)
+passwordPolicy: "length(8) and maxLength(72) and digits(1)"
+
+# Защита от перебора паролей (Brute Force Detection)
+bruteForceProtected: true
+permanentLockout: false
+maxFailureWaitSeconds: 900
+minimumQuickLoginWaitSeconds: 60
+waitIncrementSeconds: 60
+quickLoginCheckMilliSeconds: 1000
+maxDeltaTimeSeconds: 43200
+failureFactor: 5
+
+# Времена жизни токенов и сессий
+accessTokenLifespan: 900
+accessTokenLifespanForImplicitFlow: 900
+ssoSessionIdleTimeout: 2592000
+ssoSessionMaxLifespan: 7776000
+offlineSessionIdleTimeout: 2592000
+revokeRefreshToken: true
+refreshTokenMaxReuse: 1
+
+# Роли realm (USER назначается всем пользователям по умолчанию через default-roles-flowly)
+roles:
+  realm:
+    - name: USER
+      description: "Стандартный пользователь Flowly"
+    - name: ADMIN
+      description: "Администратор системы Flowly"
+    - name: INTERNAL_SERVICE
+      description: "Сервисная роль для межсервисного M2M взаимодействия"
+    - name: default-roles-flowly
+      description: "$${role_default-roles}"
+      composite: true
+      composites:
+        realm:
+          - USER
+          - offline_access
+          - uma_authorization
+        client:
+          account:
+            - view-profile
+            - manage-account
+
+defaultRole:
+  name: default-roles-flowly

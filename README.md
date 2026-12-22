@@ -1,6 +1,6 @@
 # 💸 Flowly — Личный финансовый менеджер
 
-> Полнофункциональное мобильное приложение для учёта личных финансов. Монорепозиторий с мобильным клиентом на React Native (Expo 58), REST API на Spring Boot 3.3 + Keycloak + PostgreSQL и гибридным микросервисом разбора банковских выписок на Python (FastAPI + Deterministic Fast-Path + Vision/LLM).
+> Полнофункциональное мобильное приложение для учёта личных финансов. Монорепозиторий с мобильным клиентом на React Native (Expo 58), API Gateway (Nginx), stateless сервисом аутентификации (`auth-service`, Spring Boot 4), основным REST API (`backend-java`, Spring Boot 3.3), сервисом аналитики (`analytics-service`, Spring Boot 4), Keycloak 26 + декларативными миграциями `keycloak-config-cli`, PostgreSQL 16 и гибридным микросервисом разбора банковских выписок (`statement-parser`, FastAPI).
 
 ---
 
@@ -77,21 +77,27 @@
 
 ```
 FlowlyProject/
-├── Flowly/             # React Native (Expo 58) мобильный клиент
-├── backend-java/       # Spring Boot 3.3 REST API + Docker Compose
-└── statement-parser/   # Python FastAPI сервис разбора банковских выписок
+├── Flowly/             # React Native (Expo 58) мобильный клиент (Metro :8081)
+├── auth-service/       # Spring Boot 4.1 stateless сервис аутентификации и учётных записей (:8003)
+├── backend-java/       # Spring Boot 3.3 основной финансовый REST API (:8004)
+├── analytics-service/  # Spring Boot 4.1 сервис финансовой аналитики (:8002)
+├── statement-parser/   # Python FastAPI сервис разбора банковских выписок (:8001)
+├── infra/              # Nginx API Gateway (:8080), init-скрипты PostgreSQL и миграции Keycloak (keycloak-config-cli)
+└── docker-compose.yml  # Единый Docker Compose для всей инфраструктуры и профиля `--profile app`
 ```
 
 ```
 Mobile App (React Native / Expo)
-         │  HTTP/REST (Bearer JWT)
+         │  HTTP/REST (:8080)
          ▼
-Spring Boot API  ──►  Keycloak (OAuth2 / OIDC)
-   │        │
-   │        ├──►  НБРБ API (курсы валют)
-   │        └──►  statement-parser (FastAPI: Deterministic Fast-Path + Vision/LLM)
-   ▼
-PostgreSQL
+Nginx API Gateway (:8080, rate limiting, блокировка /internal/)
+    ├── /api/v1/auth/**, /api/v1/admin/users/**  ──►  auth-service (:8003, Stateless) ──► Keycloak 26 (:8180)
+    │                                                        │  (M2M cleanup при удалении аккаунта)
+    └── /api/v1/**, /uploads/**                  ──►  backend-java (:8004, JIT профиль по sub)
+                                                             ├──► PostgreSQL 16 (БД flowly_core)
+                                                             ├──► НБРБ API (курсы валют)
+                                                             ├──► statement-parser (:8001, M2M JWT)
+                                                             └──► analytics-service (:8002, M2M JWT)
 ```
 
 ### Frontend — модульная слоистая архитектура
@@ -143,10 +149,10 @@ Document Ingestion (PDF / CSV / Image + OCR)
 
 ### Учёт финансов и экран операций
 - ➕ Создание, редактирование, дублирование и удаление операций (доходы / расходы / переводы)
-- 🧮 Ввод суммы в стиле Revolut с посимвольной spring-анимацией, центрированным авто-масштабированием и кастомной калькулятор-клавиатурой (`+`, `−`, `×`, `÷`, `=` в стиле iOS 26 Liquid Glass, защита от отрицательных значений) — для обычных операций и обеих карточек перевода
+- 🧮 Ввод суммы с посимвольной spring-анимацией, центрированным авто-масштабированием и кастомной калькулятор-клавиатурой (`+`, `−`, `×`, `÷`, `=` в стиле iOS 26 Liquid Glass, защита от отрицательных значений) — для обычных операций и обеих карточек перевода
 - 🔄 Переводы между счетами — хранятся как пара связанных операций (`transferId` из отдельной последовательности БД) с автоматической балансировкой, двусторонним пересчётом валют и анимированной на `180°` сменой счетов
 - 🛡️ Защита от потери данных (`usePreventRemove`): при наличии любых изменений в новой или редактируемой операции закрытие (`×`, свайп вниз на iOS, «Назад» на Android) прерывается подтверждением «Закрыть без изменений?»
-- 📋 Экран «Операции» в стиле Revolut / iOS 26: сворачиваемая Liquid Glass строка поиска, прогрессивное размытие хеддера, плавно скользящая Liquid Glass капсула месяцев, хаптик при смене даты, нативный модальный фильтр по счетам и композитная курсорная пагинация `(date, id)`
+- 📋 Экран «Операции» / iOS 26: сворачиваемая Liquid Glass строка поиска, прогрессивное размытие хеддера, плавно скользящая Liquid Glass капсула месяцев, хаптик при смене даты, нативный модальный фильтр по счетам и композитная курсорная пагинация `(date, id)`
 - 📌 Закрепление важных операций и прогрессивное размытие хеддера в модальном окне операции
 
 ### Импорт банковских выписок
@@ -162,7 +168,7 @@ Document Ingestion (PDF / CSV / Image + OCR)
 
 ### Профиль, оформление и медиа
 - 🌗 Переключение темы оформления: **Светлая**, **Тёмная** и **Системная** (`ThemePreferenceContext`) с едиными палитрами `PAGE_PALETTE` / `MODAL_PALETTE` и шрифтом `SF Pro`
-- 🫧 Telegram-подобный Skia-эффект поглощения круглого аватара в Dynamic Island с адаптацией под разные модели iPhone и плавным морфингом имени в хеддер
+- 🫧 Skia-эффект поглощения круглого аватара в Dynamic Island с адаптацией под разные модели iPhone и плавным морфингом имени в хеддер
 - 📸 Фото чека: нативное iOS `UIMenu` («Сделать снимок» / «Выбрать фотографию» / «Удалить фото») и системный просмотрщик изображений (`QLPreviewController` через `expo-file-system` `File.preview()` + резервный `IosQuickLook`)
 - 📍 Геолокация операции (карта + автоопределение + Nominatim), график расходов по месяцам (Gifted Charts + Skia) и карточка курсов НБРБ
 
@@ -272,22 +278,33 @@ FlowlyProject/
 
 ## 🌐 API
 
-### Backend API (`backend-java`)
+### Auth Service (`auth-service`, порт `8003`, доступен через Gateway `:8080/api/v1`)
 
-Базовый URL: `http://localhost:8080/api/v1`  
-Swagger UI: `http://localhost:8080/swagger-ui/index.html`
+Swagger UI (в профиле `local`): `http://localhost:8003/swagger-ui/index.html`
 
-#### Аутентификация и профиль пользователя
+| Метод | Путь | Доступ | Описание |
+|-------|------|--------|----------|
+| `POST` | `/auth/register` | Публичный | Регистрация пользователя в Keycloak и выдача пары токенов (`keycloakId`, `email`) |
+| `POST` | `/auth/login` | Публичный | Получение `access` + `refresh` токенов |
+| `POST` | `/auth/refresh` | Публичный | Обновление `access`-токена |
+| `POST` | `/auth/logout` | Публичный | Отзыв `refresh`-токена текущей сессии |
+| `POST` | `/auth/logout-all` | Bearer JWT | Завершение всех активных сессий пользователя на всех устройствах |
+| `POST` | `/auth/change-password` | Bearer JWT | Смена пароля с проверкой текущего, отзывом остальных сессий и выдачей новых токенов |
+| `DELETE` | `/auth/me` | Bearer JWT | Самостоятельное удаление аккаунта (с подтверждением пароля) и каскадной очисткой данных |
+| `DELETE` | `/admin/users/{keycloakId}` | `ROLE_ADMIN` | Блокировка, очистка данных в core/analytics и удаление пользователя из Keycloak |
+
+### Backend Core API (`backend-java`, порт `8004`, доступен через Gateway `:8080/api/v1`)
+
+Базовый URL через API Gateway: `http://localhost:8080/api/v1`  
+Swagger UI (в профиле `local`): `http://localhost:8004/swagger-ui/index.html`
+
+#### Профиль пользователя и внутренний M2M
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| `POST` | `/auth/register` | Регистрация нового пользователя в Keycloak |
-| `POST` | `/auth/login` | Получение `access` + `refresh` токенов |
-| `POST` | `/auth/refresh` | Обновление `access`-токена |
-| `POST` | `/auth/logout` | Инвалидация сессии в Keycloak |
-| `GET` | `/users/me` | Получение профиля текущего пользователя (`id`, `email`, `baseCurrency`, `createdAt`) |
-| `PATCH` | `/users/me` | Обновление настроек профиля (например, `baseCurrency`) |
-| `DELETE` | `/admin/users/{id}` | Удаление пользователя из БД и Keycloak (админ) |
+| `GET` | `/users/me` | Получение (или автоматическое JIT-создание по `sub`) профиля текущего пользователя |
+| `PATCH` | `/users/me` | Обновление настроек профиля (`baseCurrency`) |
+| `DELETE` | `/internal/v1/users/{keycloakId}` | Внутренний M2M (`ROLE_INTERNAL_SERVICE`, закрыт на Gateway): идемпотентное удаление данных и файлов чеков |
 
 #### Операции
 
@@ -360,51 +377,49 @@ Swagger UI: `http://localhost:8080/swagger-ui/index.html`
 
 ---
 
-### 1. Инфраструктура (Keycloak + `statement-parser`)
+### 1. Конфигурация и запуск в Docker
 
-Настройте `statement-parser/.env` (API-ключ и модель для LLM при использовании гибридного режима) и поднимите сервисы через Docker Compose:
-
-```bash
-cd backend-java
-docker compose up -d
-```
-
-- **Keycloak 26** поднимется на `http://localhost:8180` (создайте realm `flowly` и confidential client `flowly-backend`).
-- **statement-parser** поднимется на `http://localhost:8001` (healthcheck `/health`).
-
-Для локального запуска `statement-parser` без Docker:
+Скопируйте `.env.example` в `.env` в корне репозитория и при необходимости настройте порты и секреты:
 
 ```bash
-cd statement-parser
-uv sync
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+cp .env.example .env
 ```
+
+- **Полный стек в Docker** (PostgreSQL 16 с отдельными БД `flowly_core`/`keycloak`, Keycloak 26 + автомиграции `keycloak-config-cli`, `statement-parser`, `auth-service`, `backend-java`, Nginx Gateway):
+  Укажите в `.env` `AUTH_SERVICE_UPSTREAM=auth-service:8003` и `CORE_SERVICE_UPSTREAM=backend-java:8004` (и `POSTGRES_PORT=5433`, если порт `5432` занят локальным PostgreSQL):
+  ```bash
+  docker compose --profile app up -d --build
+  ```
+- **Только инфраструктура в Docker** (если `auth-service` и `backend-java` запускаются локально из IDE):
+  Оставьте в `.env` `AUTH_SERVICE_UPSTREAM=host.docker.internal:8003` и `CORE_SERVICE_UPSTREAM=host.docker.internal:8004`:
+  ```bash
+  docker compose up -d
+  ```
+
+Карта портов:
+- `8080` — Nginx API Gateway (точка входа для `Flowly`)
+- `8081` — Expo / Metro Bundler
+- `8001` — `statement-parser`
+- `8002` — `analytics-service`
+- `8003` — `auth-service`
+- `8004` — `backend-java`
+- `8180` — Keycloak 26 (`realm: flowly`, клиенты и роли настраиваются автоматически через `keycloak-config-cli`)
 
 ---
 
-### 2. Бэкенд (`backend-java`)
-
-#### 2.1 База данных
-
-```sql
-CREATE DATABASE flowly;
-```
-
-#### 2.2 Конфигурация (`backend-java/src/main/resources/application.yml`)
-
-Укажите параметры PostgreSQL, Keycloak и адрес `statement-parser` (`http://localhost:8001`).
-
-#### 2.3 Запуск и тесты
+### 2. Локальный запуск Java-сервисов и тесты (без `--profile app`)
 
 ```bash
-cd backend-java
-./mvnw spring-boot:run
+# auth-service (:8003)
+KEYCLOAK_CLIENT_SECRET=change-me-auth-service-secret SPRING_PROFILES_ACTIVE=local ./auth-service/mvnw -f auth-service/pom.xml spring-boot:run
 
-# Запуск модульных тестов
-./mvnw test
+# backend-java (:8004, Liquibase применит миграции автоматически)
+KEYCLOAK_CLIENT_SECRET=change-me-backend-m2m-secret SPRING_PROFILES_ACTIVE=local mvn -f backend-java/pom.xml spring-boot:run
+
+# Модульные тесты
+./auth-service/mvnw -f auth-service/pom.xml test
+mvn -f backend-java/pom.xml test
 ```
-
-Liquibase автоматически применит все миграции и заполнит справочные данные (категории, метки, курсы).
 
 ---
 
@@ -493,7 +508,7 @@ operation {
 
 ## 👨‍💻 Автор
 
-**Nexodex** — Full-Stack разработчик
+**Nexodex** — Backend разработчик
 
 - GitHub: [@JetPerl](https://github.com/JetPerl)
 

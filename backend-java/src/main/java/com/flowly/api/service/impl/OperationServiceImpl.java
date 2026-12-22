@@ -25,11 +25,11 @@ import com.flowly.api.repository.OperationRepository;
 import com.flowly.api.repository.TagRepository;
 import com.flowly.api.repository.UserCategoryRepository;
 import com.flowly.api.repository.UserTagRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.OperationService;
 import com.flowly.api.service.RateService;
 import com.flowly.api.utils.CategoryAccessPolicy;
 import com.flowly.api.utils.CursorCodec;
-import com.flowly.api.utils.SecurityUtils;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -67,11 +67,12 @@ public class OperationServiceImpl implements OperationService {
     UserTagRepository userTagRepository;
     RateService rateService;
     TagMapper tagMapper;
+    CurrentUserResolver currentUserResolver;
 
     @Override
     @Transactional(readOnly = true)
     public OperationPageResponse getOperationsWithCursor(Integer accountId, Integer limit, String cursor) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         List<Integer> accountIds = resolveUserAccountIds(userId, accountId);
 
         if (accountIds.isEmpty()) {
@@ -115,7 +116,7 @@ public class OperationServiceImpl implements OperationService {
     @Override
     @Transactional(readOnly = true)
     public OperationResponse getOperationById(Integer operationId) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Operation operation = findOwnedOperation(operationId, userId, "У вас нет прав для доступа к этой операции");
         return enrichOperation(operation, userId);
     }
@@ -123,7 +124,7 @@ public class OperationServiceImpl implements OperationService {
     @Override
     @Transactional
     public OperationResponse createOperation(OperationCreateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         validateCreateRequest(request);
 
         OffsetDateTime operationDate = request.dateTime() != null ? request.dateTime() : OffsetDateTime.now();
@@ -143,7 +144,7 @@ public class OperationServiceImpl implements OperationService {
             return List.of();
         }
 
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Set<Integer> accountIds = new LinkedHashSet<>();
         Set<Integer> categoryIds = new LinkedHashSet<>();
         Set<Integer> tagIds = new LinkedHashSet<>();
@@ -247,7 +248,7 @@ public class OperationServiceImpl implements OperationService {
     @Override
     @Transactional
     public OperationResponse patchOperation(Integer operationId, OperationPatchRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Operation operation = findOwnedOperation(operationId, userId, "У вас нет прав для изменения этой операции");
         Operation partnerOperation = findTransferPartner(operation);
 
@@ -336,7 +337,7 @@ public class OperationServiceImpl implements OperationService {
     @Override
     @Transactional
     public void deleteOperation(Integer operationId) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Operation operation = operationRepository.findById(operationId).orElse(null);
         if (operation == null) {
             return;

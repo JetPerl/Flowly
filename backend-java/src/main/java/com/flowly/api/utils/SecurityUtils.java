@@ -9,23 +9,22 @@ public final class SecurityUtils {
     private SecurityUtils() {
     }
 
-    public static Integer getCurrentUserId() {
-        Jwt jwt = getJwt();
-        Object userIdClaim = jwt.getClaim("user_id");
-        if (userIdClaim == null || userIdClaim.toString().isBlank()) {
-            throw new IllegalStateException("В JWT токене отсутствует атрибут user_id");
-        }
-        return Integer.parseInt(userIdClaim.toString());
-    }
-
     public static String getCurrentKeycloakId() {
-        return getJwt().getSubject();
+        String subject = getJwt().getSubject();
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalStateException("В JWT токене отсутствует атрибут sub");
+        }
+        return subject.trim();
     }
 
     public static String getCurrentUserEmail() {
         Jwt jwt = getJwt();
         String email = jwt.getClaimAsString("email");
-        return email != null ? email : jwt.getClaimAsString("preferred_username");
+        if (email != null && !email.isBlank()) {
+            return email.trim();
+        }
+        String preferredUsername = jwt.getClaimAsString("preferred_username");
+        return (preferredUsername != null && !preferredUsername.isBlank()) ? preferredUsername.trim() : null;
     }
 
     private static Jwt getJwt() {

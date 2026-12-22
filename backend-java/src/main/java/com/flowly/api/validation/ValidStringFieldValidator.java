@@ -25,13 +25,6 @@ public class ValidStringFieldValidator implements ConstraintValidator<ValidStrin
             return reject(context, "%s передано пустой строкой".formatted(type.getFieldName()));
         }
 
-        if (type == StringFieldConstraintType.PASSWORD) {
-            if (value.chars().anyMatch(Character::isWhitespace)) {
-                return reject(context, "%s не должно содержать пробелы".formatted(type.getFieldName()));
-            }
-            return validateLength(value, context) && validatePattern(value, context);
-        }
-
         if (value.startsWith(" ") || value.endsWith(" ")) {
             return reject(context, "%s не должно содержать пробелы в начале и конце".formatted(type.getFieldName()));
         }

@@ -24,7 +24,7 @@ import java.util.Locale;
 @Mapper(componentModel = "spring")
 public interface StatementMapper {
 
-    int MAX_NOTE_LENGTH = 255;
+    int MAX_TEXT_LENGTH = 255;
 
     @Mapping(target = "id", source = "category.id")
     @Mapping(target = "name", source = "category.name")
@@ -64,14 +64,14 @@ public interface StatementMapper {
     @Mapping(target = "originalCurrency", source = "op.originalCurrency")
     @Mapping(target = "type", source = "ctx.opType")
     @Mapping(target = "transferDirection", source = "ctx.transferDirection")
-    @Mapping(target = "merchant", source = "op.merchant")
-    @Mapping(target = "city", source = "op.city")
+    @Mapping(target = "merchant", source = "op.merchant", qualifiedByName = "truncateText")
+    @Mapping(target = "city", source = "op.city", qualifiedByName = "truncateText")
     @Mapping(target = "mcc", source = "op.mcc")
     @Mapping(target = "suggestedCategoryId", source = "ctx.categoryId")
     @Mapping(target = "suggestedCategoryName", source = "ctx.categoryName")
     @Mapping(target = "suggestedRelatedAccountId", source = "ctx.suggestedRelatedAccount.id")
     @Mapping(target = "suggestedRelatedAccountName", source = "ctx.suggestedRelatedAccount.name")
-    @Mapping(target = "note", source = "op.note")
+    @Mapping(target = "note", source = "op.note", qualifiedByName = "truncateText")
     @Mapping(target = "isPending", expression = "java(Boolean.TRUE.equals(op.isPending()))")
     @Mapping(target = "confidence", expression = "java(op.confidence() != null ? op.confidence() : 1.0)")
     @Mapping(target = "duplicateStatus", source = "ctx.duplicateStatus")
@@ -87,10 +87,10 @@ public interface StatementMapper {
     @Mapping(target = "relatedAccountId", source = "targetAccount.id")
     @Mapping(target = "targetAmount", source = "targetAmount")
     @Mapping(target = "dateTime", source = "item.dateTime")
-    @Mapping(target = "merchant", source = "item.merchant")
-    @Mapping(target = "place", source = "item.place")
-    @Mapping(target = "recipient", source = "item.recipient")
-    @Mapping(target = "note", source = "item.note", qualifiedByName = "truncateNote")
+    @Mapping(target = "merchant", source = "item.merchant", qualifiedByName = "truncateText")
+    @Mapping(target = "place", source = "item.place", qualifiedByName = "truncateText")
+    @Mapping(target = "recipient", source = "item.recipient", qualifiedByName = "truncateText")
+    @Mapping(target = "note", source = "item.note", qualifiedByName = "truncateText")
     @Mapping(target = "photoUrl", ignore = true)
     @Mapping(target = "isPinned", constant = "false")
     @Mapping(target = "tagIds", source = "item.tagIds")
@@ -109,10 +109,10 @@ public interface StatementMapper {
     @Mapping(target = "relatedAccountId", source = "targetAccount.id")
     @Mapping(target = "targetAmount", source = "item.amount")
     @Mapping(target = "dateTime", source = "item.dateTime")
-    @Mapping(target = "merchant", source = "item.merchant")
-    @Mapping(target = "place", source = "item.place")
-    @Mapping(target = "recipient", source = "item.recipient")
-    @Mapping(target = "note", source = "item.note", qualifiedByName = "truncateNote")
+    @Mapping(target = "merchant", source = "item.merchant", qualifiedByName = "truncateText")
+    @Mapping(target = "place", source = "item.place", qualifiedByName = "truncateText")
+    @Mapping(target = "recipient", source = "item.recipient", qualifiedByName = "truncateText")
+    @Mapping(target = "note", source = "item.note", qualifiedByName = "truncateText")
     @Mapping(target = "photoUrl", ignore = true)
     @Mapping(target = "isPinned", constant = "false")
     @Mapping(target = "tagIds", source = "item.tagIds")
@@ -131,10 +131,10 @@ public interface StatementMapper {
     @Mapping(target = "relatedAccountId", ignore = true)
     @Mapping(target = "targetAmount", ignore = true)
     @Mapping(target = "dateTime", source = "item.dateTime")
-    @Mapping(target = "merchant", source = "item.merchant")
-    @Mapping(target = "place", source = "item.place")
-    @Mapping(target = "recipient", source = "item.recipient")
-    @Mapping(target = "note", source = "item.note", qualifiedByName = "truncateNote")
+    @Mapping(target = "merchant", source = "item.merchant", qualifiedByName = "truncateText")
+    @Mapping(target = "place", source = "item.place", qualifiedByName = "truncateText")
+    @Mapping(target = "recipient", source = "item.recipient", qualifiedByName = "truncateText")
+    @Mapping(target = "note", source = "item.note", qualifiedByName = "truncateText")
     @Mapping(target = "photoUrl", ignore = true)
     @Mapping(target = "isPinned", constant = "false")
     @Mapping(target = "tagIds", source = "item.tagIds")
@@ -151,12 +151,12 @@ public interface StatementMapper {
         return fallbackCurrency;
     }
 
-    @Named("truncateNote")
-    default String truncateNote(String note) {
-        if (note == null) {
+    @Named("truncateText")
+    default String truncateText(String value) {
+        if (value == null) {
             return null;
         }
-        String trimmed = note.trim();
-        return trimmed.length() > MAX_NOTE_LENGTH ? trimmed.substring(0, MAX_NOTE_LENGTH) : trimmed;
+        String trimmed = value.trim();
+        return trimmed.length() > MAX_TEXT_LENGTH ? trimmed.substring(0, MAX_TEXT_LENGTH) : trimmed;
     }
 }

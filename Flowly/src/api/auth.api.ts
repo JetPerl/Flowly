@@ -2,11 +2,14 @@ import {
   apiRequest,
   clearSessionTokens,
   getRefreshToken,
+  httpRequest,
   setAuthToken,
   setRefreshToken,
 } from './client';
 import type {
   AuthResponse,
+  ChangePasswordRequest,
+  DeleteAccountRequest,
   LoginRequest,
   RefreshTokenRequest,
   RegisterRequest,
@@ -68,4 +71,38 @@ export async function logoutUser(): Promise<void> {
   } finally {
     await clearSessionTokens(false);
   }
+}
+
+export async function logoutAllUserSessions(): Promise<void> {
+  try {
+    await httpRequest<void>('/auth/logout-all', {
+      method: 'POST',
+    });
+  } finally {
+    await clearSessionTokens(false);
+  }
+}
+
+export async function changeUserPassword(data: ChangePasswordRequest): Promise<AuthResponse> {
+  const res = await httpRequest<AuthResponse>('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+    refreshOnlyOnBearerChallenge: true,
+  });
+  if (res?.token) {
+    await setAuthToken(res.token);
+  }
+  if (res?.refreshToken) {
+    await setRefreshToken(res.refreshToken);
+  }
+  return res;
+}
+
+export async function deleteCurrentUserAccount(data: DeleteAccountRequest): Promise<void> {
+  await httpRequest<void>('/auth/me', {
+    method: 'DELETE',
+    body: JSON.stringify(data),
+    refreshOnlyOnBearerChallenge: true,
+  });
+  await clearSessionTokens(false);
 }

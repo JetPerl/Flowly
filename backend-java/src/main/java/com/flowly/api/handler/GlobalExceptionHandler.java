@@ -13,12 +13,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.sql.SQLException;
 import java.util.stream.Collectors;
 
 /**
@@ -52,14 +54,14 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, "Bad Request", "Некорректный формат JSON или недопустимое значение полей");
     }
 
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<HttpErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return buildError(HttpStatus.BAD_REQUEST, "Bad Request", "Некорректное значение параметра '" + ex.getName() + "'");
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<HttpErrorResponse> handleIllegalArgument(IllegalArgumentException ex) {
         return buildError(HttpStatus.BAD_REQUEST, "Bad Request", ex.getMessage());
-    }
-
-    @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<HttpErrorResponse> handleBadCredentials(BadCredentialsException ex) {
-        return buildError(HttpStatus.UNAUTHORIZED, "Unauthorized", ex.getMessage());
     }
 
     @ExceptionHandler(AuthenticationException.class)
@@ -76,6 +78,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<HttpErrorResponse> handleNotFound(ResourceNotFoundException ex) {
         return buildError(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage());
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<HttpErrorResponse> handleNoResourceFound() {
+        return buildError(HttpStatus.NOT_FOUND, "Not Found", "Запрашиваемый ресурс не найден");
     }
 
     @ExceptionHandler(ConflictException.class)
@@ -105,7 +112,19 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<HttpErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        log.warn("Нарушение целостности данных: {}", ex.getMostSpecificCause().getMessage());
+        Throwable root = ex.getMostSpecificCause();
+        String rootMsg = root.getMessage();
+        log.warn("Нарушение целостности данных: {}", rootMsg);
+
+        boolean valueTooLong = (root instanceof SQLException sqlEx && "22001".equals(sqlEx.getSQLState()))
+                || (rootMsg != null && rootMsg.toLowerCase().contains("value too long"));
+        if (valueTooLong) {
+            return buildError(
+                    HttpStatus.BAD_REQUEST,
+                    "Bad Request",
+                    "Одно из текстовых полей превышает допустимую длину (максимум 255 символов)"
+            );
+        }
         return buildError(HttpStatus.CONFLICT, "Conflict", "Операция невозможна из-за наличия связанных данных или нарушения ограничений");
     }
 }

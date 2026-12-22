@@ -12,10 +12,9 @@ import com.flowly.api.model.entity.UserTag;
 import com.flowly.api.model.request.tag.TagCreateRequest;
 import com.flowly.api.model.request.tag.TagUpdateRequest;
 import com.flowly.api.repository.TagRepository;
-import com.flowly.api.repository.UserRepository;
 import com.flowly.api.repository.UserTagRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.TagService;
-import com.flowly.api.utils.SecurityUtils;
 import com.flowly.api.utils.TagAccessPolicy;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -37,12 +36,12 @@ public class TagServiceImpl implements TagService {
     TagRepository tagRepository;
     TagMapper tagMapper;
     UserTagRepository userTagRepository;
-    UserRepository userRepository;
+    CurrentUserResolver currentUserResolver;
 
     @Override
     @Transactional(readOnly = true)
     public List<TagDto> getAllTags(boolean includeHidden) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
 
         List<Tag> accessible = tagRepository.findAllAccessibleByUserId(userId);
         Map<Integer, UserTag> overridesByTagId = userTagRepository.findAllByUserId(userId)
@@ -73,7 +72,7 @@ public class TagServiceImpl implements TagService {
     @Override
     @Transactional(readOnly = true)
     public TagDto getTagById(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Tag tag = findAccessibleTag(id, userId);
         UserTag override = userTagRepository.findByUserIdAndTagId(userId, tag.getId()).orElse(null);
         return tagMapper.toDto(tag, override);
@@ -82,8 +81,7 @@ public class TagServiceImpl implements TagService {
     @Override
     @Transactional
     public TagDto createTag(TagCreateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
-        User user = getCurrentUserEntity(userId);
+        User user = currentUserResolver.getCurrentUser();
 
         Tag tag = tagMapper.toEntity(request, user);
         Tag saved = tagRepository.save(tag);
@@ -93,8 +91,8 @@ public class TagServiceImpl implements TagService {
     @Override
     @Transactional
     public TagDto updateTag(Integer id, TagUpdateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
-        User user = getCurrentUserEntity(userId);
+        User user = currentUserResolver.getCurrentUser();
+        Integer userId = user.getId();
         Tag tag = findAccessibleTag(id, userId);
 
         if (!Boolean.TRUE.equals(tag.getIsSystem())) {
@@ -128,7 +126,7 @@ public class TagServiceImpl implements TagService {
     @Override
     @Transactional
     public TagDto resetTag(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Tag tag = findAccessibleTag(id, userId);
 
         if (!Boolean.TRUE.equals(tag.getIsSystem())) {
@@ -144,7 +142,7 @@ public class TagServiceImpl implements TagService {
     @Override
     @Transactional
     public void deleteTag(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Tag tag = findAccessibleTag(id, userId);
 
         if (Boolean.TRUE.equals(tag.getIsSystem())) {
@@ -168,11 +166,6 @@ public class TagServiceImpl implements TagService {
 
         TagAccessPolicy.assertAccessible(tag, userId);
         return tag;
-    }
-
-    private User getCurrentUserEntity(Integer userId) {
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Пользователь с ID " + userId + " не найден"));
     }
 
     private EffectiveTag resolveEffectiveTag(Tag tag, UserTag override) {

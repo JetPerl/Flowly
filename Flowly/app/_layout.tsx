@@ -21,14 +21,14 @@ import {
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
-import { LoadingState, ScreenContainer, ToastProvider } from '@/shared/ui';
+import { ErrorState, LoadingState, ScreenContainer, ToastProvider } from '@/shared/ui';
 
 function RootNavigator() {
   const colors = useThemeColors();
   const modalPalette = useModalPalette();
   const router = useRouter();
   const segments = useSegments();
-  const { isAuthenticated, initializing } = useAuth();
+  const { isAuthenticated, initializing, bootstrapError, retryBootstrap } = useAuth();
 
   const navTheme = useMemo(() => {
     const base = colors.isDark ? DarkTheme : DefaultTheme;
@@ -47,19 +47,34 @@ function RootNavigator() {
   }, [colors]);
 
   useEffect(() => {
-    if (initializing) return;
+    if (initializing || bootstrapError) return;
     const inAuthGroup = segments[0] === '(auth)';
     if (!isAuthenticated && !inAuthGroup) {
       router.replace('/(auth)/welcome');
     } else if (isAuthenticated && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [initializing, isAuthenticated, router, segments]);
+  }, [bootstrapError, initializing, isAuthenticated, router, segments]);
 
   if (initializing) {
     return (
       <ScreenContainer>
         <LoadingState />
+      </ScreenContainer>
+    );
+  }
+
+  if (bootstrapError) {
+    return (
+      <ScreenContainer>
+        <ErrorState
+          title="Нет связи с сервером"
+          message={bootstrapError}
+          retryLabel="Повторить"
+          onRetry={() => {
+            void retryBootstrap();
+          }}
+        />
       </ScreenContainer>
     );
   }

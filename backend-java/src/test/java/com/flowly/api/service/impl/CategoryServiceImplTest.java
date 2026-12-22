@@ -9,7 +9,7 @@ import com.flowly.api.model.enums.CategoryType;
 import com.flowly.api.repository.CategoryRepository;
 import com.flowly.api.repository.OperationRepository;
 import com.flowly.api.repository.UserCategoryRepository;
-import com.flowly.api.repository.UserRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.support.AbstractServiceTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +34,7 @@ class CategoryServiceImplTest extends AbstractServiceTest {
     @Mock
     OperationRepository operationRepository;
     @Mock
-    UserRepository userRepository;
+    CurrentUserResolver currentUserResolver;
 
     CategoryServiceImpl categoryService;
 
@@ -46,8 +46,9 @@ class CategoryServiceImplTest extends AbstractServiceTest {
                 categoryMapper,
                 userCategoryRepository,
                 operationRepository,
-                userRepository
+                currentUserResolver
         );
+        when(currentUserResolver.getCurrentUserId()).thenReturn(DEFAULT_USER_ID);
     }
 
     @Test

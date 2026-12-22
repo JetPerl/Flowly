@@ -11,9 +11,8 @@ import com.flowly.api.model.request.account.AccountCreateRequest;
 import com.flowly.api.model.request.account.AccountUpdateRequest;
 import com.flowly.api.model.response.account.AccountResponse;
 import com.flowly.api.repository.AccountRepository;
-import com.flowly.api.repository.UserRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.AccountService;
-import com.flowly.api.utils.SecurityUtils;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -29,13 +28,13 @@ import java.util.List;
 public class AccountServiceImpl implements AccountService {
 
     AccountRepository accountRepository;
-    UserRepository userRepository;
+    CurrentUserResolver currentUserResolver;
     AccountMapper accountMapper;
 
     @Override
     @Transactional(readOnly = true)
     public List<AccountResponse> getAccounts() {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         List<Account> accounts = accountRepository.findByUserId(userId);
         return accountMapper.toAccountResponseList(accounts);
     }
@@ -43,7 +42,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(readOnly = true)
     public AccountResponse getAccountById(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Account account = findOwnedAccount(id, userId);
         return accountMapper.toAccountResponse(account);
     }
@@ -51,9 +50,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional
     public AccountResponse createAccount(AccountCreateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Пользователь с ID " + userId + " не найден"));
+        User user = currentUserResolver.getCurrentUser();
 
         validateBalanceForType(request.type(), request.balance());
 
@@ -65,7 +62,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional
     public AccountResponse updateAccount(Integer id, AccountUpdateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Account account = findOwnedAccountForUpdate(id, userId);
 
         AccountType effectiveType = request.type() != null ? request.type() : account.getType();
@@ -80,7 +77,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional
     public void deleteAccount(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Account account = findOwnedAccount(id, userId);
         accountRepository.delete(account);
     }
