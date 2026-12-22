@@ -29,19 +29,6 @@ class PageContent:
 
 
 @dataclass
-class StatementHeader:
-    """Metadata and control balances extracted from statement header/footer."""
-
-    bank_name: str | None = None
-    currency: str | None = None
-    statement_timezone: str | None = None
-    period_from: str | None = None
-    period_to: str | None = None
-    opening_balance: Decimal | float | None = None
-    closing_balance: Decimal | float | None = None
-
-
-@dataclass
 class RawTxn:
     """Intermediate operation contract prior to normalization, classification, and balance reconciliation."""
 
@@ -64,7 +51,6 @@ class RawTxn:
     is_rejected: bool = False
     confidence: float = 0.9
     source_ref: str | None = None
-    account_label: str | None = None
     has_time: bool | None = None
 
     @classmethod
@@ -101,7 +87,6 @@ class RawTxn:
             is_rejected=bool(item.get("is_rejected", False)),
             confidence=float(item.get("confidence", 0.9)),
             source_ref=item.get("source_ref"),
-            account_label=item.get("account_label"),
             has_time=item.get("has_time"),
         )
 

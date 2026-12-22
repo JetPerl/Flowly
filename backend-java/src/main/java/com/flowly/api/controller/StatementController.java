@@ -28,7 +28,7 @@ public interface StatementController {
 
     @Operation(
             summary = "Предпросмотр разбора банковской выписки",
-            description = "Передает PDF/CSV/изображение выписки в сервис разбора, проверяет дубликаты и возвращает черновик операций"
+            description = "Передает PDF/CSV/XLSX/изображение выписки в сервис разбора, проверяет дубликаты и возвращает черновик операций"
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Выписка успешно разобрана"),
@@ -41,7 +41,7 @@ public interface StatementController {
     ResponseEntity<StatementPreviewResponse> previewStatement(
             @Parameter(description = "ID счета, для которого загружается выписка", example = "1")
             @RequestParam("accountId") @Min(value = 1, message = "ID счета должен быть не менее 1") Integer accountId,
-            @Parameter(description = "Файл выписки (PDF, CSV, PNG, JPG)")
+            @Parameter(description = "Файл выписки (PDF, CSV, XLSX, PNG, JPG)")
             @RequestParam("file") MultipartFile file,
             @Parameter(description = "Часовой пояс клиента (например, Europe/Minsk или +03:00)", example = "Europe/Minsk")
             @RequestParam(value = "timeZone", required = false) String timeZone

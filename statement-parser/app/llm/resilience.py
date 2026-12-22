@@ -11,7 +11,7 @@ from app.core.config import settings
 
 
 class CircuitBreaker:
-    """Thread-safe sliding/consecutive failure circuit breaker per LLM endpoint."""
+    """Thread-safe consecutive-failure circuit breaker per LLM endpoint with deadlock-free half-open probing."""
 
     def __init__(self, failure_threshold: int = 4, cooldown_seconds: float = 30.0) -> None:
         self._failure_threshold = max(1, failure_threshold)
@@ -33,6 +33,23 @@ class CircuitBreaker:
                 return False
             self._half_open_in_flight = True
             return True
+
+    def release_probe(self) -> None:
+        """Releases a half-open probe slot if the caller aborted without recording success/failure."""
+        with self._lock:
+            self._half_open_in_flight = False
+
+    @contextmanager
+    def probe(self) -> Iterator[bool]:
+        """Safe half-open guard: always releases the probe slot even on abort/deadline/bad-request."""
+        allowed = self.allow_request()
+        if not allowed:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            self.release_probe()
 
     def is_open(self) -> bool:
         now = time.monotonic()
@@ -124,7 +141,8 @@ class AIMDConcurrencyLimiter:
 
 _BREAKERS: dict[tuple[str, str], CircuitBreaker] = {}
 _BREAKERS_LOCK = threading.Lock()
-_CONCURRENCY_LIMITER = AIMDConcurrencyLimiter(max_concurrency=max(1, settings.llm_max_concurrency))
+_LIMITERS: dict[tuple[str, str], AIMDConcurrencyLimiter] = {}
+_LIMITERS_LOCK = threading.Lock()
 _SHARED_EXECUTOR: ThreadPoolExecutor | None = None
 _EXECUTOR_LOCK = threading.Lock()
 
@@ -142,17 +160,27 @@ def get_circuit_breaker(base_url: str, model: str) -> CircuitBreaker:
         return breaker
 
 
+def get_concurrency_limiter(base_url: str | None = None, model: str | None = None) -> AIMDConcurrencyLimiter:
+    """Returns a per-provider/model AIMD concurrency limiter so 429s on Tier 1 never throttle Tier 2."""
+    key = ((base_url or "default").rstrip("/").lower(), (model or "default").strip().lower())
+    with _LIMITERS_LOCK:
+        limiter = _LIMITERS.get(key)
+        if limiter is None:
+            limiter = AIMDConcurrencyLimiter(max_concurrency=max(1, settings.llm_max_concurrency))
+            _LIMITERS[key] = limiter
+        return limiter
+
+
 def reset_all_resilience_state() -> None:
     """Helper for test isolation."""
     with _BREAKERS_LOCK:
         for breaker in _BREAKERS.values():
             breaker.reset()
         _BREAKERS.clear()
-    _CONCURRENCY_LIMITER.reset()
-
-
-def get_concurrency_limiter() -> AIMDConcurrencyLimiter:
-    return _CONCURRENCY_LIMITER
+    with _LIMITERS_LOCK:
+        for limiter in _LIMITERS.values():
+            limiter.reset()
+        _LIMITERS.clear()
 
 
 def get_shared_llm_executor() -> ThreadPoolExecutor:
@@ -162,6 +190,14 @@ def get_shared_llm_executor() -> ThreadPoolExecutor:
             pool_size = max(4, settings.llm_max_concurrency * 2)
             _SHARED_EXECUTOR = ThreadPoolExecutor(max_workers=pool_size, thread_name_prefix="llm-worker")
         return _SHARED_EXECUTOR
+
+
+def shutdown_resilience_resources() -> None:
+    global _SHARED_EXECUTOR
+    with _EXECUTOR_LOCK:
+        if _SHARED_EXECUTOR is not None:
+            _SHARED_EXECUTOR.shutdown(wait=False, cancel_futures=True)
+            _SHARED_EXECUTOR = None
 
 
 def parse_retry_after_seconds(exc: Exception) -> float | None:

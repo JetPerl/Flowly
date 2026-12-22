@@ -4,7 +4,7 @@ from app.core.currency import normalize_currency_homoglyphs
 from app.core.dates import BROKEN_TIME_RE, STANDARD_DATE_RE, has_textual_date
 from app.core.money import STRICT_DECIMAL_AMOUNT_RE
 
-DATE_START_RE = re.compile(r"\b(?:\d{2}[./]\d{2}[./]\d{4}|\d{4}-\d{2}-\d{2})\b")
+DATE_START_RE = re.compile(r"\b(?:\d{2}[./-]\d{2}[./-](?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2})\b")
 
 HEADER_STOP_MARKERS = (
     "дата | примечание",
@@ -72,11 +72,19 @@ PAGE_COUNTER_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Shared Sberbank broken-thousands regex ("019,00 5" -> "5 019,00")
-SBER_BROKEN_AMOUNT_RE = re.compile(r"(?<!\d)(\d{3},\d{2})\s+(\d{1,3})(?=\s*\||\s*$)")
-SBER_AUTH_CODE_RE = re.compile(r"(?<![\d,*])\b\d{6}\b(?![\d,])")
+# Safe Sberbank broken-thousands regex:
+# Matches ONLY pipe-bounded wrapped cells ("| 019,00 5 |") or leading-zero wrap ("019,00 5"),
+# preventing false swaps like "295,00 10" -> "10 295,00".
+SBER_BROKEN_AMOUNT_RE = re.compile(
+    r"(?:(?<=\|\s)(\d{3},\d{2})\s+(\d{1,3})(?=\s*\|)|(?<!\d)(0\d{2},\d{2})\s+(\d{1,3})(?=\s*\||\s*$))"
+)
+# Protects BOTH comma and dot decimals (never strips "150000" from "150000.50")!
+SBER_AUTH_CODE_RE = re.compile(r"(?<![\d.,*])\b\d{6}\b(?![\d.,])")
 SBER_CONT_HEADER_RE = re.compile(r"^(\d{2}\.\d{2}\.\d{4})\s+(\d{6})\s*(.*)$")
-SBER_CARD_WRAP_RE = re.compile(r"^(?:по\s+(?:карте|сч[её]ту)\s*|карте\s*)?\*{2,}\d{4}\.?$", re.IGNORECASE)
+SBER_CARD_WRAP_RE = re.compile(
+    r"^(?:по\s+(?:карте|сч[её]ту)\s*|карте\s*)?(?:\*{2,}\d{4}|\[CARD_MASKED\])\.?$",
+    re.IGNORECASE,
+)
 SBER_AMOUNT_RE = STRICT_DECIMAL_AMOUNT_RE
 SBER_CONT_MARKERS = (
     "операция по карте",
@@ -116,9 +124,21 @@ _REVOLUT_RESUME_SECTION_MARKERS = (
     "oczekujące transakcje",
 )
 
+_UNICODE_MINUS_BEFORE_NUM_RE = re.compile(r"[\u2212\u2013\u2014](?=\s*(?:[€$£₽₴₸₺¥]?\s*\d))")
+
+
+def repair_sber_broken_thousands(line: str) -> str:
+    def _swap(m: re.Match[str]) -> str:
+        if m.group(1) is not None:
+            return f"{m.group(2)} {m.group(1)}"
+        return f"{m.group(4)} {m.group(3)}"
+
+    return SBER_BROKEN_AMOUNT_RE.sub(_swap, line)
+
 
 def normalize_text(text: str) -> str:
     cleaned = normalize_currency_homoglyphs(text)
+    cleaned = _UNICODE_MINUS_BEFORE_NUM_RE.sub("-", cleaned)
     cleaned = BROKEN_TIME_RE.sub(r"\1:\2", cleaned)
     return cleaned.replace("\ufffd", " ")
 
@@ -146,27 +166,23 @@ def _serialize_row_with_headers(line: str, header_cols: list[str]) -> str:
 def preprocess_sberbank_lines(lines: list[str]) -> list[str]:
     """
     Merges multi-line Sberbank records into single transaction lines so both table parsing
-    and LLM chunking never split Line 1 (date/time/amount) from Line 2 (processing date + auth code + merchant):
-    1) Repairs wrapped thousands ('019,00 5' -> '5 019,00').
-    2) Recognizes Line 2 ('DD.MM.YYYY <6-digit auth> <desc>') and merges it onto Line 1.
-    3) Merges Line 3 ('по карте ****4896') onto the same record.
-    4) Strips 6-digit auth codes to avoid amount confusion.
+    and LLM chunking never split Line 1 (date/time/amount) from Line 2 (processing date + auth code + merchant).
     """
     merged: list[str] = []
     for raw_line in lines:
         if is_noise_line(raw_line):
             continue
-        cleaned = SBER_BROKEN_AMOUNT_RE.sub(r"\2 \1", raw_line)
+        cleaned = repair_sber_broken_thousands(raw_line)
         cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
         if not cleaned or cleaned.replace("|", "").strip() == "":
             continue
 
         flat = " ".join(c.strip() for c in cleaned.split("|") if c.strip())
         low = flat.lower()
+        # Skip signature/footer metadata safely (never `break`, so page headers/footers never truncate multi-page PDFs)
         if low.startswith(("сертификат:", "владелец:", "действителен:", "дата подписи:", "дата формирования")):
-            break
+            continue
 
-        # Line 2: "DD.MM.YYYY <6-digit auth> <merchant/desc>" — ALWAYS a continuation of Line 1
         cont_m = SBER_CONT_HEADER_RE.match(flat)
         if cont_m and merged:
             desc_part = cont_m.group(3).strip()
@@ -174,7 +190,6 @@ def preprocess_sberbank_lines(lines: list[str]) -> list[str]:
                 merged[-1] = f"{merged[-1]} | Описание: {desc_part}"
             continue
 
-        # Line 3: wrapped card/account tail ("****4896", "по карте ****4896")
         if (SBER_CARD_WRAP_RE.match(flat) or low.startswith(("по карте", "карте ", "по счету", "по счёту"))) and merged:
             merged[-1] = f"{merged[-1]} {flat}"
             continue
@@ -268,6 +283,13 @@ def strip_revolut_rejected_lines(lines: list[str]) -> list[str]:
 
 
 def split_header_and_operation_lines(pages: list[str]) -> tuple[str, str, list[str]]:
+    """
+    Splits statement text into (header_text, table_header, op_lines).
+    Uses structural table header detection (map_table_columns) in addition to markers so
+    unknown banks ALWAYS keep their column headers across chunks 2..N!
+    """
+    from app.banks.table_parser import map_table_columns
+
     all_lines: list[str] = []
     for page in pages:
         for line in page.splitlines():
@@ -280,17 +302,34 @@ def split_header_and_operation_lines(pages: list[str]) -> tuple[str, str, list[s
 
     split_idx: int | None = None
     table_header = ""
-    for idx, line in enumerate(all_lines[:80]):
+    for idx, line in enumerate(all_lines[:100]):
         low = line.lower()
         if any(marker in low for marker in HEADER_STOP_MARKERS):
             table_header = line
             split_idx = idx + 1
             break
+        if "|" in line:
+            cells = [c.strip() for c in line.split("|")]
+            if len(cells) >= 3 and map_table_columns(cells) is not None:
+                table_header = line
+                split_idx = idx + 1
+                break
 
     if split_idx is None:
-        for idx, line in enumerate(all_lines[:50]):
+        for idx, line in enumerate(all_lines[:80]):
             low = line.lower()
-            if any(skip in low for skip in ("дата выписки", "период", "сформирован", "дата открытия", "generated on", "statement date")):
+            if any(
+                skip in low
+                for skip in (
+                    "дата выписки",
+                    "период",
+                    "сформирован",
+                    "дата открытия",
+                    "generated on",
+                    "statement date",
+                    "period",
+                )
+            ):
                 continue
             if DATE_START_RE.search(line) or has_textual_date(line):
                 split_idx = idx
@@ -311,6 +350,8 @@ def split_header_and_operation_lines(pages: list[str]) -> tuple[str, str, list[s
         low = " ".join(line.lower().replace("|", " ").split())
         has_date = bool(DATE_START_RE.search(line) or has_textual_date(line))
         if not has_date and any(hdr in low for hdr in TABLE_HEADER_SUBSTRINGS):
+            continue
+        if not has_date and "|" in line and map_table_columns([c.strip() for c in line.split("|")]) is not None:
             continue
         op_lines.append(_serialize_row_with_headers(line, header_cols))
 

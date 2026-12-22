@@ -75,6 +75,14 @@ describe('features/statement-import/domain/statementImportHelpers', () => {
     expect(formatFileSize(2048)).toBe('2.0 КБ');
     expect(formatFileSize(1024 * 1024 * 2.5)).toBe('2.5 МБ');
     expect(getFileFormatLabel({ uri: 'file:///a', name: 'bank.csv' })).toBe('CSV');
+    expect(getFileFormatLabel({ uri: 'file:///a', name: 'bank.xlsx' })).toBe('XLSX');
+    expect(
+      getFileFormatLabel({
+        uri: 'file:///a',
+        name: 'export',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    ).toBe('XLSX');
     expect(
       getFileFormatLabel({ uri: 'file:///a', name: 'doc', mimeType: 'application/pdf' }),
     ).toBe('PDF');

@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -30,23 +31,29 @@ public class StatementParserClient {
     private static final String GENERIC_UNAVAILABLE_MESSAGE =
             "Не удалось обработать выписку прямо сейчас. Попробуйте ещё раз чуть позже.";
     private static final String GENERIC_INVALID_FILE_MESSAGE =
-            "Не удалось прочитать файл выписки. Проверьте формат файла (PDF, CSV, PNG или JPG) и попробуйте снова.";
+            "Не удалось прочитать файл выписки. Проверьте формат файла (PDF, CSV, XLSX, PNG или JPG) и попробуйте снова.";
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final KeycloakServiceAccountTokenProvider tokenProvider;
     private final String defaultMode;
     private final String defaultPromptStrategy;
+    private final boolean authEnabled;
 
     public StatementParserClient(
             @Qualifier("statementParserRestClient") RestClient restClient,
             ObjectMapper objectMapper,
+            KeycloakServiceAccountTokenProvider tokenProvider,
             @Value("${app.statement-parser.default-mode:hybrid}") String defaultMode,
-            @Value("${app.statement-parser.default-prompt-strategy:zero_shot}") String defaultPromptStrategy
+            @Value("${app.statement-parser.default-prompt-strategy:zero_shot}") String defaultPromptStrategy,
+            @Value("${app.statement-parser.auth-enabled:true}") boolean authEnabled
     ) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
+        this.tokenProvider = tokenProvider;
         this.defaultMode = defaultMode;
         this.defaultPromptStrategy = defaultPromptStrategy;
+        this.authEnabled = authEnabled;
     }
 
     public ParserStatementResponse parseStatement(
@@ -88,9 +95,44 @@ public class StatementParserClient {
         body.add("prompt_strategy", defaultPromptStrategy);
 
         try {
-            ParserStatementResponse response = restClient.post()
+            return executeParseRequest(body, originalFilename, true);
+        } catch (RestClientResponseException ex) {
+            String responseBody = ex.getResponseBodyAsString();
+            log.warn("Statement parser HTTP error: status={}, file={}, body={}", ex.getStatusCode(), originalFilename, responseBody);
+            if (ex.getStatusCode().value() == HttpStatus.PAYLOAD_TOO_LARGE.value()) {
+                throw new IllegalArgumentException("Файл выписки слишком большой. Максимальный размер — 20 МБ.");
+            }
+            if (ex.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()
+                    || ex.getStatusCode().value() == HttpStatus.FORBIDDEN.value()) {
+                throw new StatementParserException(HttpStatus.BAD_GATEWAY, GENERIC_UNAVAILABLE_MESSAGE, ex);
+            }
+            if (ex.getStatusCode().is4xxClientError()) {
+                String detail = extractSafeUserDetail(responseBody);
+                throw new IllegalArgumentException(detail != null ? detail : GENERIC_INVALID_FILE_MESSAGE);
+            }
+            throw new StatementParserException(HttpStatus.BAD_GATEWAY, GENERIC_UNAVAILABLE_MESSAGE, ex);
+        } catch (RestClientException | IllegalStateException ex) {
+            log.error("Failed to reach statement parser for file={}", originalFilename, ex);
+            throw new StatementParserException(HttpStatus.BAD_GATEWAY, GENERIC_UNAVAILABLE_MESSAGE, ex);
+        }
+    }
+
+    private ParserStatementResponse executeParseRequest(
+            MultiValueMap<String, Object> body,
+            String originalFilename,
+            boolean allowAuthRetry
+    ) {
+        try {
+            RestClient.RequestBodySpec req = restClient.post()
                     .uri("/api/v1/parse/statement")
-                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .contentType(MediaType.MULTIPART_FORM_DATA);
+
+            if (authEnabled) {
+                String bearer = tokenProvider.getAccessToken();
+                req = req.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer);
+            }
+
+            ParserStatementResponse response = req
                     .body(body)
                     .retrieve()
                     .body(ParserStatementResponse.class);
@@ -101,19 +143,12 @@ public class StatementParserClient {
             }
             return response;
         } catch (RestClientResponseException ex) {
-            String responseBody = ex.getResponseBodyAsString();
-            log.warn("Statement parser HTTP error: status={}, file={}, body={}", ex.getStatusCode(), originalFilename, responseBody);
-            if (ex.getStatusCode().value() == HttpStatus.PAYLOAD_TOO_LARGE.value()) {
-                throw new IllegalArgumentException("Файл выписки слишком большой. Максимальный размер — 20 МБ.");
+            if (authEnabled && allowAuthRetry && ex.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()) {
+                log.info("Statement parser returned 401; invalidating cached M2M token and retrying once");
+                tokenProvider.invalidate();
+                return executeParseRequest(body, originalFilename, false);
             }
-            if (ex.getStatusCode().is4xxClientError()) {
-                String detail = extractSafeUserDetail(responseBody);
-                throw new IllegalArgumentException(detail != null ? detail : GENERIC_INVALID_FILE_MESSAGE);
-            }
-            throw new StatementParserException(HttpStatus.BAD_GATEWAY, GENERIC_UNAVAILABLE_MESSAGE, ex);
-        } catch (RestClientException ex) {
-            log.error("Failed to reach statement parser for file={}", originalFilename, ex);
-            throw new StatementParserException(HttpStatus.BAD_GATEWAY, GENERIC_UNAVAILABLE_MESSAGE, ex);
+            throw ex;
         }
     }
 

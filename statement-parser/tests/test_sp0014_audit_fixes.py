@@ -2,13 +2,13 @@ from datetime import date, datetime
 
 import pymupdf
 
+from app.banks.csv_parser import parse_tabular_csv
 from app.banks.detector import detect_bank_and_currency
-from app.banks.moneyflow_csv import parse_money_flow_csv
-from app.banks.registry import parse_with_deterministic_router
+from app.banks.registry import parse_deterministic
 from app.enrichment.categorizer import categorize_operations
 from app.ingestion.digital_pdf import expand_merged_table_row
 from app.ingestion.document_extractor import extract_document
-from app.normalization.normalizer import validate_and_build_response
+from app.normalization.normalizer import normalize_and_validate
 from app.normalization.transfer_classifier import classify_transfer
 from app.schemas import CategoryInput, OperationType, ParsedOperation, TransferDirection
 
@@ -155,7 +155,7 @@ def test_validator_handles_multicurrency_and_pending_balance_verification() -> N
         {"date_time": "2026-11-11 10:00:00", "amount": -5.0, "currency": "BYN", "type": "EXPENSE", "is_pending": True},
         {"date_time": "2026-11-12 10:00:00", "amount": -10.0, "currency": "EUR", "type": "EXPENSE"},
     ]
-    res = validate_and_build_response(
+    res, _ = normalize_and_validate(
         raw_operations=raw_ops,
         categories=[],
         fallback_currency="BYN",
@@ -177,7 +177,7 @@ def test_csv_parser_semicolon_and_honest_balance_flag() -> None:
         CategoryInput(id=1, name="Продукты", type=OperationType.INCOME),
         CategoryInput(id=2, name="Продукты", type=OperationType.EXPENSE),
     ]
-    res = parse_money_flow_csv(csv_text, categories=cats, fallback_currency="BYN")
+    res, _, _ = parse_tabular_csv(csv_text, categories=cats, fallback_currency="BYN")
     assert len(res.operations) == 1
     assert res.operations[0].amount == 1250.5
     assert res.operations[0].suggested_category_id == 2
@@ -192,7 +192,7 @@ def test_deterministic_router_negative_balance_supported() -> None:
         "Дата | Примечание | Сумма в валюте счета | Сумма в валюте операции\n"
         "27.11.2026 | Покупка | -15.00 BYN | -15.00 BYN\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="BYN")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="BYN")
     assert res.summary.opening_balance == -10.0
     assert res.summary.closing_balance == -25.0
     assert res.summary.is_balance_verified is True
@@ -208,7 +208,7 @@ def test_oplati_belinvest_preserves_table_header_and_verifies_balance() -> None:
         "25.11.2026 | Оплата товара/услуги | Магазин | 2.14 BYN\n"
         "26.11.2026 | Мани-бэк | Вознаграждение | 1.00 BYN\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="BYN")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="BYN")
     assert res.bank_name == "ОАО «Белинвестбанк»"
     assert len(res.operations) == 2
     assert res.operations[0].type == OperationType.EXPENSE
@@ -230,7 +230,7 @@ def test_revolut_pln_borderless_columns_and_summary_balance_verified() -> None:
         "Курс Revolut 1 PLN = 0,23 EUR (€381.45)\n"
         "12 ноя 2026 г. | Top-up | | 100,00 PLN | 441,51 PLN\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="PLN")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="PLN")
     assert res.bank_name == "Revolut Bank UAB"
     assert res.currency == "PLN"
     assert res.summary.opening_balance == 2000.0
@@ -255,7 +255,7 @@ def test_alfabank_incoming_outgoing_balance_and_original_currency_preserved() ->
         "Дата | Примечание | Сумма в валюте счета | Сумма в валюте операции\n"
         "27.11.2026 | 20261126 MINSK Покупка Steam | -100.00 BYN | -30.00 EUR\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="BYN")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="BYN")
     assert res.summary.opening_balance == 500.0
     assert res.summary.closing_balance == 400.0
     assert res.summary.is_balance_verified is True
@@ -281,7 +281,7 @@ def test_revolut_commission_not_duplicated_and_sender_is_income() -> None:
         "Комиссия: 0,09€ | 8,72€\n"
         "Курс Revolut 1,00€ = 1,12$ (курс ECB * 1,00€ = 1,12$) | 9,76$\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="EUR")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="EUR")
     assert res.bank_name == "Revolut Bank UAB"
     assert res.period_from == date(2023, 7, 1)
     assert res.period_to == date(2026, 12, 2)
@@ -335,7 +335,7 @@ def test_belinvest_oplati_closing_balance_payment_type_and_pii_cleanup() -> None
         "Итого обороты за период | | | 30.00 | 10.00 | | BYN\n"
         "Остаток на конец периода | 26.07 | BYN\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="BYN")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="BYN")
     assert res.bank_name == "ОАО «Белинвестбанк»"
     assert res.summary.opening_balance == 6.07
     assert res.summary.closing_balance == 26.07
@@ -362,7 +362,7 @@ def test_revolut_summary_balances_with_multiline_closing_header() -> None:
         "Отклоненные | операции 1 июля 2023г. – 2 декабря 2026г.\n"
         "22 нояб. 2023г. | Google | 4,00€ | |\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="EUR")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="EUR")
     assert res.summary.opening_balance == 0.0
     assert res.summary.closing_balance == 6.19
     assert res.summary.is_balance_verified is True
@@ -381,7 +381,7 @@ def test_alfabank_card_statement_table_with_iso_dates_and_operation_kinds() -> N
         "6326703826042693 | 2026-06-26 13:39:27 | Поступление (Credit) | Завершено успешно | 37.03 BYN | MINSK | BLR | WILDBERRIES\n"
         "6000000000000001 | 2026-06-01 10:00:00 | Безналичная операция | Отклонено | 10.00 BYN | MINSK | BLR | FAILED\n"
     )
-    res = parse_with_deterministic_router(text, categories=[], fallback_currency="BYN")
+    res, _ = parse_deterministic(text, categories=[], fallback_currency="BYN")
     assert res.bank_name == "ЗАО «Альфа-Банк»"
     assert res.period_from == date(2026, 5, 24)
     assert res.period_to == date(2026, 12, 1)

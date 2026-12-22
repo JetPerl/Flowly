@@ -51,6 +51,10 @@ NON_TRANSFER_EXCLUSIONS: tuple[str, ...] = (
 ERIP_SELF_CREDIT_MARKERS: tuple[str, ...] = (
     "зачисление средств на текущий счет",
     "зачисление средств на текущий счёт",
+    "пополнение счета",
+    "пополнение счёта",
+    "пополнение карт",
+    "пополнение вклад",
 )
 
 STRONG_TRANSFER_KEYWORDS: tuple[str, ...] = (
@@ -97,7 +101,7 @@ STRONG_TRANSFER_KEYWORDS: tuple[str, ...] = (
     "пополнение счёта с ",
     "пополнение счета",
     "пополнение счёта",
-    # Account-to-account & P2P transfers (RU / EN / PL)
+    # Account-to-account & P2P transfers (RU / EN / PL / DE / FR)
     "bnb-bank p2p",
     "перевод между",
     "между своими счетами",
@@ -133,9 +137,13 @@ STRONG_TRANSFER_KEYWORDS: tuple[str, ...] = (
     "transfer from ",
     "payment from ",
     "money added",
+    "internal transfer",
+    "own account transfer",
     "przelew od ",
     "przelew do ",
     "przelew własny",
+    "überweisung",
+    "virement",
 )
 
 INCOMING_DIRECTION_HINTS: tuple[str, ...] = (
@@ -329,31 +337,40 @@ def classify_transfer(
     operation_kind: str | None = None,
     sign_source: SignSource = SignSource.UNKNOWN,
 ) -> tuple[OperationType, TransferDirection | None]:
-    text = _normalize_text(operation_kind, merchant, note)
+    # Authoritative ATM/cash MCCs are ALWAYS transfers regardless of free-form user notes
+    if mcc in CASH_TRANSFER_MCCS:
+        full_text = _normalize_text(operation_kind, merchant, note)
+        return (
+            OperationType.TRANSFER,
+            resolve_transfer_direction(raw_direction, op_type, raw_amount, full_text, mcc, sign_source),
+        )
 
-    if any(excl in text for excl in NON_TRANSFER_EXCLUSIONS):
-        return _fallback_non_transfer_type(op_type, raw_direction, raw_amount, text, sign_source), None
+    # Evaluate exclusions strictly on bank merchant + operation_kind (NEVER on user note like "возврат долга")
+    primary_text = _normalize_text(operation_kind, merchant)
+    full_text = _normalize_text(operation_kind, merchant, note)
 
-    is_erip_self_credit = any(marker in text for marker in ERIP_SELF_CREDIT_MARKERS)
-    if ("erip" in text or "ерип" in text) and not is_erip_self_credit:
-        return _fallback_non_transfer_type(op_type, raw_direction, raw_amount, text, sign_source), None
+    if primary_text and any(excl in primary_text for excl in NON_TRANSFER_EXCLUSIONS):
+        return _fallback_non_transfer_type(op_type, raw_direction, raw_amount, full_text, sign_source), None
+
+    is_erip_self_credit = any(marker in full_text for marker in ERIP_SELF_CREDIT_MARKERS)
+    if ("erip" in primary_text or "ерип" in primary_text) and not is_erip_self_credit:
+        return _fallback_non_transfer_type(op_type, raw_direction, raw_amount, full_text, sign_source), None
 
     if op_type == OperationType.TRANSFER:
         return (
             OperationType.TRANSFER,
-            resolve_transfer_direction(raw_direction, op_type, raw_amount, text, mcc, sign_source),
+            resolve_transfer_direction(raw_direction, op_type, raw_amount, full_text, mcc, sign_source),
         )
 
-    is_cash_mcc = mcc in CASH_TRANSFER_MCCS
     is_p2p_mcc = mcc in P2P_TRANSFER_MCCS
-    is_transfer_keyword = any(kw in text for kw in STRONG_TRANSFER_KEYWORDS)
+    is_transfer_keyword = any(kw in full_text for kw in STRONG_TRANSFER_KEYWORDS)
     kind_low = (operation_kind or "").strip().lower()
     is_explicit_transfer_kind = kind_low in {"перевод", "transfer", "topup", "top-up", "exchange", "atm"}
 
-    is_6012_transfer = mcc == "6012" and any(kw in text for kw in MCC_6012_TRANSFER_MARKERS)
+    is_6012_transfer = mcc == "6012" and any(kw in full_text for kw in MCC_6012_TRANSFER_MARKERS)
 
-    if is_cash_mcc or is_p2p_mcc or is_transfer_keyword or is_explicit_transfer_kind or is_6012_transfer:
-        direction = resolve_transfer_direction(raw_direction, op_type, raw_amount, text, mcc, sign_source)
+    if is_p2p_mcc or is_transfer_keyword or is_explicit_transfer_kind or is_6012_transfer:
+        direction = resolve_transfer_direction(raw_direction, op_type, raw_amount, full_text, mcc, sign_source)
         return OperationType.TRANSFER, direction
 
     return op_type, None

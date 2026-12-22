@@ -1,11 +1,11 @@
 from datetime import date
 
 from app.banks.common import extract_opening_and_closing_balances
-from app.banks.detector import BANK_ALFA, BANK_REVOLUT, detect_bank_and_currency
-from app.banks.moneyflow_csv import (
-    parse_money_flow_csv,
+from app.banks.csv_parser import (
     parse_money_flow_csv_with_quality,
+    parse_tabular_csv,
 )
+from app.banks.detector import BANK_ALFA, BANK_REVOLUT, detect_bank_and_currency
 from app.banks.registry import parse_deterministic
 from app.schemas import OperationType, TransferDirection
 
@@ -112,11 +112,12 @@ def test_csv_warns_multi_account_filters_and_preserves_cross_currency_transfer_p
     assert res_all.operations[0].original_currency == "BYN"
 
     # 2) С фильтром по счёту: только операции выбранного счёта, без предупреждения
-    res_filtered = parse_money_flow_csv(csv_text, categories=[], fallback_currency="USD", account_name="Банковская карта")
+    res_filtered, _, _ = parse_tabular_csv(csv_text, categories=[], fallback_currency="USD", account_name="Банковская карта")
     assert len(res_filtered.operations) == 1
     assert not any("нескольким счетам" in w for w in res_filtered.warnings)
 
     # 3) Неизвестный формат CSV -> 0 операций и понятное пользовательское уведомление
-    res_bad = parse_money_flow_csv("foo,bar\n1,2\n", categories=[], fallback_currency="USD")
+    res_bad, _, recognized = parse_tabular_csv("foo,bar\n1,2\n", categories=[], fallback_currency="USD")
+    assert recognized is False
     assert len(res_bad.operations) == 0
     assert any(n.code == "UNRECOGNIZED_CSV_FORMAT" for n in res_bad.notices)

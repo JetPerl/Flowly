@@ -1,0 +1,17 @@
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+.git/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+.DS_Store
+experiments/
+tests/
+README.md
+

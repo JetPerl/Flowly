@@ -1,8 +1,8 @@
+from app.normalization.balance_sign import reconcile_signs_via_running_balance
 from app.normalization.normalizer import (
     PII_TOKEN_RE,
     clean_merchant,
     normalize_and_validate,
-    validate_and_build_response,
 )
 from app.normalization.transfer_classifier import (
     CASH_TRANSFER_MCCS,
@@ -30,7 +30,6 @@ __all__ = [
     "classify_transfer",
     "clean_merchant",
     "normalize_and_validate",
+    "reconcile_signs_via_running_balance",
     "resolve_transfer_direction",
-    "validate_and_build_response",
 ]
-

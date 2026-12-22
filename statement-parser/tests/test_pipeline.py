@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.normalization.normalizer import validate_and_build_response
+from app.normalization.normalizer import normalize_and_validate
 from app.schemas import CategoryInput, OperationType
 
 client = TestClient(app)
@@ -22,7 +22,7 @@ def test_validator_normalizes_negative_amount_skips_zero_and_verifies_balance() 
         {"date_time": "2026-05-09 12:00:00", "amount": 20.0, "currency": "RUB", "type": "TRANSFER", "category_id": 1},
     ]
 
-    res = validate_and_build_response(
+    res, _ = normalize_and_validate(
         raw_operations=raw_ops,
         categories=cats,
         fallback_currency="RUB",

@@ -70,11 +70,12 @@ def _op_boundary_signature(op: dict) -> tuple[str, str, str, str, str] | None:
 
 def deduplicate_boundary_operations(
     indexed_ops: list[tuple[int, dict]],
-    boundary_window: int = 4,
+    boundary_window: int = 1,
 ) -> list[dict]:
     """
-    Removes duplicate operations ONLY across adjacent chunk boundaries (tail of chunk i-1 vs head of chunk i).
-    Identical legitimate transactions within the same chunk or in non-adjacent positions are preserved.
+    Removes duplicate operations ONLY at the immediate boundary between adjacent batches
+    (default boundary_window=1: last op of batch i-1 vs first op of batch i),
+    minimizing false deletions of legitimate identical same-day purchases (e.g. transit tickets).
     """
     if not indexed_ops:
         return []
@@ -99,7 +100,6 @@ def deduplicate_boundary_operations(
         for pos, op in enumerate(ops):
             sig = _op_boundary_signature(op)
             if is_adjacent and pos < boundary_window and sig is not None and sig in prev_tail_sigs:
-                # Consume once so a pair of identical ops at the boundary only drops the duplicate copy
                 prev_tail_sigs.discard(sig)
                 continue
             kept_in_chunk.append(op)

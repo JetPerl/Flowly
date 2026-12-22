@@ -208,5 +208,5 @@ def test_reconcile_balance_handles_pending_and_discrepancy() -> None:
     assert res_bad.is_verified is False
     assert res_bad.discrepancy == 30.0
     assert any(n.code == "BALANCE_VARIANCE" for n in res_bad.notices)
-    assert any("30.00 BYN" in w for w in res_bad.warnings)
+    assert any("30.00 BYN" in n.message for n in res_bad.notices)
 

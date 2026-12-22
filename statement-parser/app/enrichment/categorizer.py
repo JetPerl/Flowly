@@ -8,6 +8,7 @@ from collections.abc import Callable
 from app.core.config import settings
 from app.enrichment.rules import (
     _OPERATION_KIND_BUCKETS,
+    AGGREGATOR_MERCHANTS,
     CATEGORY_BUCKET_ALIASES,
     EXACT_MERCHANT_BUCKETS,
     GENERIC_CATEGORY_NAMES,
@@ -17,6 +18,7 @@ from app.enrichment.rules import (
     MCC_TO_BUCKET,
     SHOPPING_REFUND_MERCHANTS,
 )
+from app.privacy.pii_masker import mask_pii
 from app.schemas import CategoryInput, OperationType, ParsedOperation
 
 _NON_ALNUM_RE = re.compile(r"[^a-zа-я0-9\s]+")
@@ -83,6 +85,12 @@ def normalize_merchant(merchant: str | None) -> str:
     return normalized
 
 
+def is_aggregator_merchant(norm_merchant: str) -> bool:
+    if not norm_merchant:
+        return True
+    return norm_merchant in AGGREGATOR_MERCHANTS
+
+
 def is_generic_category(category: CategoryInput | None) -> bool:
     if category is None:
         return True
@@ -129,13 +137,22 @@ def resolve_deterministic_category(
     op: ParsedOperation,
     categories: list[CategoryInput],
 ) -> int | None:
+    """
+    Universal deterministic cascade:
+    1) Shopping refund on INCOME
+    2) Exact normalized brand match
+    3) Authoritative international bank MCC code (NEVER overridden by generic keyword collisions!)
+    4) Neutral keyword rules (merchant-first; note consulted when merchant is empty or an aggregator)
+    5) Bank operation_kind fallback
+    """
     if op.type == OperationType.TRANSFER:
         return None
 
     norm_merchant = normalize_merchant(op.merchant)
     raw_merchant_low = _fold_text(op.merchant)
     note_low = _fold_text(op.note)
-    full_text = f"{norm_merchant} {raw_merchant_low} {note_low}".strip()
+    merchant_text = f"{norm_merchant} {raw_merchant_low}".strip()
+    full_text = f"{merchant_text} {note_low}".strip()
 
     if op.type == OperationType.INCOME and any(m in full_text for m in SHOPPING_REFUND_MERCHANTS):
         matched_id = _find_category_for_bucket("refund", op.type, categories)
@@ -147,17 +164,20 @@ def resolve_deterministic_category(
         if matched_id is not None:
             return matched_id
 
-    for pattern, bucket in KEYWORD_BUCKET_PATTERNS:
-        if pattern.search(full_text):
-            matched_id = _find_category_for_bucket(bucket, op.type, categories)
-            if matched_id is not None:
-                return matched_id
-
+    # International standard MCC takes precedence over heuristic keyword rules
     if op.mcc and op.mcc in MCC_TO_BUCKET:
         bucket = MCC_TO_BUCKET[op.mcc]
         matched_id = _find_category_for_bucket(bucket, op.type, categories)
         if matched_id is not None:
             return matched_id
+
+    keyword_target = full_text if is_aggregator_merchant(norm_merchant) else merchant_text
+    if keyword_target:
+        for pattern, bucket in KEYWORD_BUCKET_PATTERNS:
+            if pattern.search(keyword_target):
+                matched_id = _find_category_for_bucket(bucket, op.type, categories)
+                if matched_id is not None:
+                    return matched_id
 
     kind_bucket = _resolve_bucket_from_operation_kind(op.operation_kind)
     if kind_bucket is not None:
@@ -183,8 +203,8 @@ def categorize_operations(
     use_merchant_cache: bool = True,
 ) -> dict[str, int | bool]:
     """
-    Deterministic cascade (exact brand -> keyword -> MCC -> bank operation_kind -> merchant LRU cache -> LLM batch)
-    followed by majority-vote consistency across operations sharing the same normalized merchant.
+    Deterministic cascade (exact -> MCC -> keywords -> bank operation_kind -> merchant LRU cache -> PII-masked LLM batch)
+    followed by majority-vote consistency ONLY for non-aggregator merchants.
     """
     category_map = {c.id: c for c in categories}
     cat_fp = _category_set_fingerprint(categories) if categories else ""
@@ -223,15 +243,16 @@ def categorize_operations(
         if not norm_m and not op.mcc and not op.note and not op.operation_kind:
             continue
 
+        is_agg = is_aggregator_merchant(norm_m)
         note_suffix = ""
-        if not norm_m and not op.mcc and (op.note or op.operation_kind):
+        if (is_agg or (not norm_m and not op.mcc)) and (op.note or op.operation_kind):
             raw_hint = f"{op.operation_kind or ''} {op.note or ''}"
             note_suffix = hashlib.sha1(" ".join(raw_hint.lower().split()).encode("utf-8")).hexdigest()[:10]
 
         group_key = f"{op.type.value}|{norm_m}|{op.mcc or ''}|{note_suffix}"
         m_cache_key = f"{cat_fp}|{group_key}"
 
-        if use_merchant_cache and cat_fp:
+        if use_merchant_cache and cat_fp and not is_agg:
             cached_id = merchant_category_cache.get(m_cache_key)
             if cached_id is not None:
                 matched_cat = category_map.get(cached_id)
@@ -242,15 +263,19 @@ def categorize_operations(
 
         if llm_categorizer is not None:
             if group_key not in unresolved_groups:
+                # Strictly mask PII on merchant/note before sending to external LLM (protects Fast-Path & CSV/XLSX!)
+                safe_merchant = mask_pii(op.merchant or "").masked_text if op.merchant else ""
+                safe_note = mask_pii((op.note or "")[:120]).masked_text if op.note else ""
                 unresolved_groups[group_key] = {
                     "group_key": group_key,
                     "type": op.type.value,
-                    "merchant": op.merchant or "",
+                    "merchant": safe_merchant,
                     "operation_kind": op.operation_kind or "",
                     "mcc": op.mcc,
-                    "note": (op.note or "")[:120],
+                    "note": safe_note,
                 }
-                cache_key_by_group[group_key] = m_cache_key
+                if not is_agg:
+                    cache_key_by_group[group_key] = m_cache_key
             unresolved_ops_by_key.setdefault(group_key, []).append(op)
 
     if unresolved_groups and llm_categorizer is not None:
@@ -262,7 +287,6 @@ def categorize_operations(
             llm_calls += 1
             if not resolved:
                 llm_failed = True
-                # Stop hammering an unavailable/rate-limited categorizer on remaining batches
                 break
             for group_key, cat_id in resolved.items():
                 if cat_id is None:
@@ -279,12 +303,13 @@ def categorize_operations(
                 if assigned_any and use_merchant_cache and group_key in cache_key_by_group:
                     merchant_category_cache.set(cache_key_by_group[group_key], cat_id)
 
+    # Majority-vote consistency ONLY for non-aggregator merchants (never merges ERIP/SBP/PayPal bills!)
     by_merchant_type: dict[tuple[str, OperationType], list[ParsedOperation]] = {}
     for op in operations:
         if op.type == OperationType.TRANSFER:
             continue
         norm_m = normalize_merchant(op.merchant)
-        if not norm_m:
+        if not norm_m or is_aggregator_merchant(norm_m):
             continue
         by_merchant_type.setdefault((norm_m, op.type), []).append(op)
 

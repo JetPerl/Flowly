@@ -77,15 +77,15 @@
     }
   },
   "operation_types": {
-    "EXPENSE": 1076,
-    "INCOME": 200,
-    "TRANSFER": 145
+    "EXPENSE": 1050,
+    "TRANSFER": 312,
+    "INCOME": 59
   },
   "missing_values_pct": {
     "merchant": 15.34,
     "city": 17.73,
     "mcc": 32.86,
-    "category_id": 10.2,
+    "category_id": 21.96,
     "note": 8.37
   },
   "duplicates": {

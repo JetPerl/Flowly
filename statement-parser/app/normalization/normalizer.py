@@ -60,16 +60,18 @@ def normalize_and_validate(
     initial_warnings: list[str] | None = None,
     initial_notices: list[ParseNotice] | None = None,
     apply_transfer_heuristics: bool = True,
+    prefer_us_dates: bool = False,
 ) -> tuple[StatementParseResponse, QualityReport]:
     notices: list[ParseNotice] = list(initial_notices or [])
     doc_currency = normalize_currency(header_currency, fallback_currency)
     category_map = {c.id: c for c in categories}
 
-    explicit_p_from = parse_flexible_date(period_from)
-    explicit_p_to = parse_flexible_date(period_to)
+    explicit_p_from = parse_flexible_date(period_from, prefer_us_dates=prefer_us_dates)
+    explicit_p_to = parse_flexible_date(period_to, prefer_us_dates=prefer_us_dates)
 
     operations: list[ParsedOperation] = []
     running_balance_rows: list[tuple[Decimal, Decimal, bool]] = []
+    inferred_tz_names: set[str] = set()
     total_income = Decimal("0.00")
     total_expense = Decimal("0.00")
     settled_income = Decimal("0.00")
@@ -89,11 +91,14 @@ def normalize_and_validate(
             rejected_filtered += 1
             continue
 
-        parsed_dt = parse_flexible_datetime_with_precision(txn.date_time)
+        parsed_dt = parse_flexible_datetime_with_precision(txn.date_time, prefer_us_dates=prefer_us_dates)
         if parsed_dt is None:
             invalid_date_skipped += 1
             logger.debug("Skipped row #%d due to unparseable date: %r", idx, txn.date_time)
             continue
+
+        if parsed_dt.tz_name:
+            inferred_tz_names.add(parsed_dt.tz_name)
 
         dt, was_repaired = repair_date_year_if_needed(parsed_dt.value, explicit_p_from, explicit_p_to)
         if was_repaired:
@@ -153,12 +158,14 @@ def normalize_and_validate(
         op_currency = normalize_currency(txn.currency, doc_currency)
         orig_amt_val: float | None = None
         orig_cur_val: str | None = None
-        if txn.original_amount is not None:
+        if txn.original_amount is not None and txn.original_currency:
             try:
                 dec_orig = abs(parse_amount(txn.original_amount))
-                if dec_orig > 0:
+                cand_orig_cur = normalize_currency(txn.original_currency, op_currency)
+                # Strict contract: populate originalAmount/originalCurrency ONLY when currency differs!
+                if dec_orig > 0 and cand_orig_cur != op_currency:
                     orig_amt_val = float(quantize_money(dec_orig))
-                    orig_cur_val = normalize_currency(txn.original_currency, op_currency)
+                    orig_cur_val = cand_orig_cur
             except (ValueError, ArithmeticError):
                 orig_amt_val = None
                 orig_cur_val = None
@@ -256,7 +263,11 @@ def normalize_and_validate(
     )
     notices.extend(reconciliation.notices)
 
-    running_bal_verified = verify_running_balance_chain(running_balance_rows)
+    running_bal_verified = verify_running_balance_chain(
+        running_balance_rows,
+        opening_balance=opening_balance,
+        closing_balance=closing_balance,
+    )
 
     dates = [op.date_time.date() for op in operations]
     p_from = explicit_p_from or (min(dates) if dates else None)
@@ -265,7 +276,12 @@ def normalize_and_validate(
     opening_float = float(opening_balance) if opening_balance is not None else None
     closing_float = float(closing_balance) if closing_balance is not None else None
 
-    # Keep warnings strictly clean and deduplicated (never populated with raw exceptions)
+    effective_tz = statement_timezone
+    if effective_tz is None and len(inferred_tz_names) == 1:
+        only_tz = next(iter(inferred_tz_names))
+        if only_tz == "UTC":
+            effective_tz = "UTC"
+
     clean_warnings: list[str] = []
     seen_msgs: set[str] = set()
     for n in notices:
@@ -280,7 +296,7 @@ def normalize_and_validate(
     response = StatementParseResponse(
         bank_name=bank_name,
         currency=doc_currency,
-        statement_timezone=statement_timezone,
+        statement_timezone=effective_tz,
         period_from=p_from,
         period_to=p_to,
         summary=StatementSummary(
@@ -309,30 +325,3 @@ def normalize_and_validate(
     )
 
     return response, quality
-
-
-def validate_and_build_response(
-    raw_operations: Sequence[RawTxn | dict],
-    categories: list[CategoryInput],
-    fallback_currency: str,
-    bank_name: str | None = None,
-    header_currency: str | None = None,
-    period_from: str | None = None,
-    period_to: str | None = None,
-    opening_balance: Decimal | float | None = None,
-    closing_balance: Decimal | float | None = None,
-    initial_warnings: list[str] | None = None,
-) -> StatementParseResponse:
-    response, _quality = normalize_and_validate(
-        raw_operations=raw_operations,
-        categories=categories,
-        fallback_currency=fallback_currency,
-        bank_name=bank_name,
-        header_currency=header_currency,
-        period_from=period_from,
-        period_to=period_to,
-        opening_balance=opening_balance,
-        closing_balance=closing_balance,
-        initial_warnings=initial_warnings,
-    )
-    return response

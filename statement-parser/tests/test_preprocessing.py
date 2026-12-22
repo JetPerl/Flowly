@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from app.banks.moneyflow_csv import parse_money_flow_csv
-from app.banks.registry import parse_with_deterministic_router
+from app.banks.csv_parser import parse_tabular_csv
+from app.banks.registry import parse_deterministic
 from app.ingestion.document_extractor import extract_document
 from app.privacy.pii_masker import mask_pii
 from app.schemas import CategoryInput
@@ -68,7 +68,7 @@ def test_csv_parser_matches_ground_truth_count_and_totals() -> None:
     cats = _load_categories()
 
     doc = extract_document(path.read_bytes(), path.name)
-    parsed = parse_money_flow_csv(doc.full_text, cats, fallback_currency="USD")
+    parsed, _, _ = parse_tabular_csv(doc.full_text, cats, fallback_currency="USD")
 
     assert len(parsed.operations) == len(gt["operations"])
     assert abs((parsed.summary.total_expense or 0) - gt["summary"]["totalExpense"]) < 0.02
@@ -85,8 +85,8 @@ def test_regex_baseline_runs_on_all_val_docs() -> None:
         doc = extract_document(path.read_bytes(), path.name)
         masked = mask_pii(doc.full_text).masked_text
         if doc.file_kind == "csv":
-            res = parse_money_flow_csv(masked, cats, fallback_currency=item["currency"])
+            res, _, _ = parse_tabular_csv(masked, cats, fallback_currency=item["currency"])
         else:
-            res = parse_with_deterministic_router(masked, cats, fallback_currency=item["currency"])
+            res, _ = parse_deterministic(masked, cats, fallback_currency=item["currency"])
         assert res.operations is not None
         assert all(op.amount > 0 for op in res.operations)

@@ -1,6 +1,6 @@
 import pymupdf
 
-from app.banks.moneyflow_csv import parse_money_flow_csv
+from app.banks.csv_parser import parse_tabular_csv
 from app.ingestion.document_extractor import extract_document
 from app.schemas import OperationType, TransferDirection
 
@@ -12,7 +12,7 @@ def test_csv_parser_counts_incoming_transfer_in_total_income():
         "2026-11-11T12:00:00,-40.00,BYN,Основной,Копилка,,,,\n"
     )
 
-    result = parse_money_flow_csv(csv_text, categories=[], fallback_currency="BYN")
+    result, _, _ = parse_tabular_csv(csv_text, categories=[], fallback_currency="BYN")
 
     assert len(result.operations) == 2
     assert result.operations[0].type == OperationType.TRANSFER

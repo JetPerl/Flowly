@@ -1,12 +1,14 @@
 import re
 
 from app.banks.common import clean_city, is_rejected_description
+from app.core.currency import SUPPORTED_CURRENCIES
 from app.core.dates import STANDARD_DATE_RE
 from app.core.money import STRICT_CURRENCY_AMOUNT_RE, try_parse_amount
 from app.domain.models import RawTxn, SignSource
 
+_ALL_CUR_ALT = "|".join(sorted(SUPPORTED_CURRENCIES))
 INLINE_COMMISSION_RE = re.compile(
-    r"комиссия\s+\d+(?:[.,]\d{1,2})?\s*(?:BYN|RUB|USD|EUR|PLN|GBP)",
+    rf"комиссия\s+\d+(?:[.,]\d{{1,2}})?\s*(?:{_ALL_CUR_ALT})\b",
     re.IGNORECASE,
 )
 ALFA_EMBEDDED_DATE_RE = re.compile(r"\b(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\b")
@@ -14,7 +16,11 @@ ALFA_PURCHASE_RE = re.compile(
     r"^(20\d{6})\s+(.+?)\s+Покупка товара\s*/\s*получение услуг\s+(.+)$",
     re.IGNORECASE,
 )
-ALFA_ONLINE_RE = re.compile(r"^(20\d{6})\s+(ONLINE SERVICE|MINSK|Minsk|G\.MINSK)\s+(.+)$", re.IGNORECASE)
+# Supports ONLINE SERVICE or any city token (MINSK, G.MINSK, GOMEL, BREST, WARSAW, VILNIUS, etc.)
+ALFA_ONLINE_RE = re.compile(
+    r"^(20\d{6})\s+(ONLINE SERVICE|(?:G\.|Г\.)?[A-ZА-ЯЁ][A-Za-zА-Яа-яЁё-]{2,20})\s+(.+)$",
+    re.IGNORECASE,
+)
 ALFA_TERMINAL_DT_RE = re.compile(
     r"ДАТА\s+ОПЕРАЦИИ\s+(\d{2}\.\d{2}\.\d{4})\s+(\d{2})[.:](\d)\s*(\d)[.:](\d{2})",
     re.IGNORECASE,
@@ -43,11 +49,13 @@ def parse_alfabank_note(raw_desc: str, fallback_date: str) -> tuple[str, str | N
     m_online = ALFA_ONLINE_RE.match(cleaned)
     if m_online:
         emb, tag, rest = m_online.groups()
-        date_str = f"{emb[:4]}-{emb[4:6]}-{emb[6:8]}"
-        if tag.upper() != "ONLINE SERVICE":
-            city = clean_city(tag)
-        merchant = rest.strip()
-        return date_str, city, merchant, False
+        # Only treat single-word token as city when it isn't a generic operation word
+        if tag.upper() == "ONLINE SERVICE" or tag.lower() not in {"покупка", "перевод", "оплата", "комиссия", "возврат", "зачисление"}:
+            date_str = f"{emb[:4]}-{emb[4:6]}-{emb[6:8]}"
+            if tag.upper() != "ONLINE SERVICE":
+                city = clean_city(tag)
+            merchant = rest.strip()
+            return date_str, city, merchant, False
 
     term_dt = ALFA_TERMINAL_DT_RE.search(cleaned)
     if term_dt:
@@ -71,16 +79,24 @@ def _extract_amounts_and_desc(
 ) -> tuple[str, str, str | None, str | None, str]:
     if "|" in line:
         cells = [c.strip() for c in line.split("|")]
-        last_amt_cells: list[tuple[str, str]] = []
-        for cell in cells:
-            cm = list(STRICT_CURRENCY_AMOUNT_RE.finditer(cell))
-            if len(cm) == 1:
-                last_amt_cells.append((cm[0].group(1).strip(), (cm[0].group(2) or currency).upper()))
-        if len(last_amt_cells) >= 2:
-            raw_amt_str, op_cur = last_amt_cells[-2]
-            orig_amt_str, orig_cur = last_amt_cells[-1]
-            desc_clean = " ".join(c for c in cells[1:-2] if c) if len(cells) >= 4 else " ".join(cells)
+        # Only accept pure amount cells (prevents inline "50 USD" inside description from masquerading as amount column)
+        pure_amt_cells: list[tuple[int, str, str]] = []
+        for idx, cell in enumerate(cells):
+            if not cell:
+                continue
+            cm = STRICT_CURRENCY_AMOUNT_RE.fullmatch(cell)
+            if cm:
+                pure_amt_cells.append((idx, cm.group(1).strip(), (cm.group(2) or currency).upper()))
+        if len(pure_amt_cells) >= 2:
+            acc_idx, raw_amt_str, op_cur = pure_amt_cells[-2]
+            op_idx, orig_amt_str, orig_cur = pure_amt_cells[-1]
+            skip_indices = {0, acc_idx, op_idx}
+            desc_clean = " ".join(c for i, c in enumerate(cells) if c and i not in skip_indices)
             return raw_amt_str, op_cur, orig_amt_str, orig_cur, desc_clean
+        if len(pure_amt_cells) == 1:
+            acc_idx, raw_amt_str, op_cur = pure_amt_cells[0]
+            desc_clean = " ".join(c for i, c in enumerate(cells) if c and i not in {0, acc_idx})
+            return raw_amt_str, op_cur, None, None, desc_clean
 
     account_amt_match = amt_matches[-2] if len(amt_matches) >= 2 else amt_matches[0]
     op_amt_match = amt_matches[-1] if len(amt_matches) >= 2 else None

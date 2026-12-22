@@ -4,7 +4,6 @@ from app.privacy.visual_pii import (
     VISUAL_PII_TOKEN_PATTERNS,
     analyze_and_redact_image,
     preprocess_ocr_image,
-    redact_image_pii_and_encode,
     redact_pdf_page_pii_and_encode,
 )
 
@@ -16,7 +15,5 @@ __all__ = [
     "analyze_and_redact_image",
     "mask_pii",
     "preprocess_ocr_image",
-    "redact_image_pii_and_encode",
     "redact_pdf_page_pii_and_encode",
 ]
-

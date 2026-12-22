@@ -4,14 +4,12 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from typing import TypeVar
+from pathlib import Path
 
 from app.core.config import settings
 from app.schemas import CategoryInput, StatementParseResponse
 
-PARSER_CACHE_VERSION = "sp0018-v5"
-
-T = TypeVar("T")
+PARSER_CACHE_VERSION = "sp0019-universal-v1"
 
 
 def build_cache_key(
@@ -23,6 +21,8 @@ def build_cache_key(
     model_name: str = "",
     base_url: str = "",
     chunk_size: int = 75,
+    filename: str = "",
+    fallback_model: str = "",
 ) -> str:
     file_hash = hashlib.sha256(file_bytes).hexdigest()
     cat_payload = sorted((c.id, c.name, c.type.value, c.parent_name or "") for c in categories)
@@ -30,10 +30,12 @@ def build_cache_key(
         {
             "v": PARSER_CACHE_VERSION,
             "file": file_hash,
+            "ext": Path(filename).suffix.lower() if filename else "",
             "currency": account_currency.strip().upper(),
             "mode": mode,
             "prompt_strategy": prompt_strategy,
             "model": model_name,
+            "fallback_model": fallback_model,
             "base_url": base_url,
             "chunk_size": chunk_size,
             "categories": cat_payload,
@@ -85,7 +87,7 @@ class _InFlightCall:
 
 
 class SingleFlightGroup:
-    """Coalesces concurrent identical parse requests onto a single execution to prevent thundering herds."""
+    """Coalesces concurrent identical parse requests onto a single execution with bounded wait timeout."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -95,6 +97,8 @@ class SingleFlightGroup:
         self,
         key: str,
         fn: Callable[[], tuple[StatementParseResponse, dict]],
+        *,
+        timeout_seconds: float | None = None,
     ) -> tuple[StatementParseResponse, dict]:
         with self._lock:
             existing = self._in_flight.get(key)
@@ -107,7 +111,10 @@ class SingleFlightGroup:
                 is_leader = False
 
         if not is_leader:
-            call.event.wait()
+            wait_limit = timeout_seconds if timeout_seconds is not None else float(settings.llm_timeout_seconds + 20)
+            finished = call.event.wait(timeout=max(5.0, wait_limit))
+            if not finished:
+                raise TimeoutError("Timed out waiting for concurrent statement parse")
             if call.error is not None:
                 raise call.error
             assert call.result is not None

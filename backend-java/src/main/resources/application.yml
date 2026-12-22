@@ -57,3 +57,4 @@ app:
     read-timeout: ${STATEMENT_PARSER_READ_TIMEOUT:120s}
     default-mode: hybrid
     default-prompt-strategy: zero_shot
+    auth-enabled: ${STATEMENT_PARSER_AUTH_ENABLED:true}

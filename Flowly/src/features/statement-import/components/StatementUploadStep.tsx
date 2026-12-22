@@ -291,6 +291,7 @@ const styles = StyleSheet.create({
   },
   formatChipsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
