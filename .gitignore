@@ -52,5 +52,18 @@ Flowly/android/build/
 # iOS build-time copied assets
 Flowly/ios/assets/
 Flowly/ios/assets/**
+# Environment files
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+
+# Local uploaded user media
+backend-java/uploads/
+
+# Maven build outputs
 backend-java/target/
-backend-java/target/
+auth-service/target/
+analytics-service/target/

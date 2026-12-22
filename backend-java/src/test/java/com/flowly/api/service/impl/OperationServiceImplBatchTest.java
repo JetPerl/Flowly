@@ -17,6 +17,7 @@ import com.flowly.api.repository.OperationRepository;
 import com.flowly.api.repository.TagRepository;
 import com.flowly.api.repository.UserCategoryRepository;
 import com.flowly.api.repository.UserTagRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.RateService;
 import com.flowly.api.support.AbstractServiceTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +57,8 @@ class OperationServiceImplBatchTest extends AbstractServiceTest {
     UserTagRepository userTagRepository;
     @Mock
     RateService rateService;
+    @Mock
+    CurrentUserResolver currentUserResolver;
 
     OperationServiceImpl operationService;
 
@@ -73,8 +76,10 @@ class OperationServiceImplBatchTest extends AbstractServiceTest {
                 userCategoryRepository,
                 userTagRepository,
                 rateService,
-                tagMapper
+                tagMapper,
+                currentUserResolver
         );
+        when(currentUserResolver.getCurrentUserId()).thenReturn(DEFAULT_USER_ID);
     }
 
     @Test

@@ -1,0 +1,148 @@
+# Лёгкий API Gateway (Nginx) — единая точка входа для мобильного клиента Flowly (:8080).
+# Переменные окружения подставляются встроенным envsubst-механизмом образа nginx:1.27-alpine.
+
+limit_req_zone $binary_remote_addr zone=auth_strict:10m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=auth_general:10m rate=15r/s;
+
+server {
+    listen 8080;
+    server_name _;
+
+    # Динамический DNS-резолвинг Docker: шлюз не падает, если сервисы ещё стартуют или перезапускаются
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $auth_upstream "${AUTH_SERVICE_UPSTREAM}";
+    set $core_upstream "${CORE_SERVICE_UPSTREAM}";
+
+    client_max_body_size 25M;
+    server_tokens off;
+
+    # Базовые security-заголовки
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+
+    # Единый JSON-формат ошибок шлюза (совместим с HttpErrorResponse и ApiError в Flowly)
+    error_page 429 = @error_429;
+    error_page 502 = @error_502;
+    error_page 503 = @error_503;
+    error_page 504 = @error_504;
+
+    location @error_429 {
+        default_type application/json;
+        add_header Retry-After 5 always;
+        return 429 '{"status":429,"type":"Too Many Requests","message":"Слишком много запросов. Повторите попытку позже"}';
+    }
+
+    location @error_502 {
+        default_type application/json;
+        return 502 '{"status":502,"type":"Bad Gateway","message":"Сервис временно недоступен. Попробуйте чуть позже"}';
+    }
+
+    location @error_503 {
+        default_type application/json;
+        return 503 '{"status":503,"type":"Service Unavailable","message":"Сервис временно недоступен. Попробуйте чуть позже"}';
+    }
+
+    location @error_504 {
+        default_type application/json;
+        return 504 '{"status":504,"type":"Gateway Timeout","message":"Превышено время ожидания ответа сервиса"}';
+    }
+
+    # Healthcheck самого API Gateway
+    location = /health {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"UP"}';
+    }
+
+    # Внутренние M2M-эндпоинты категорически закрыты снаружи
+    location ^~ /internal/ {
+        default_type application/json;
+        return 403 '{"status":403,"type":"Forbidden","message":"Доступ к внутренним эндпоинтам запрещён"}';
+    }
+
+    # Критичные эндпоинты с проверкой/сменой пароля — жёсткий rate-limit
+    location ~ ^/api/v1/auth/(login|register|change-password|me)$ {
+        limit_req zone=auth_strict burst=10 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://$auth_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # Остальные эндпоинты аутентификации (refresh, logout, logout-all)
+    location /api/v1/auth/ {
+        limit_req zone=auth_general burst=20 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://$auth_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 20s;
+    }
+
+    # Администрирование пользователей (auth-service)
+    location ^~ /api/v1/admin/users/ {
+        limit_req zone=auth_general burst=15 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://$auth_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # Импорт выписок требует увеличенного read-timeout (парсинг LLM/OCR до 120s)
+    location ^~ /api/v1/statements/ {
+        proxy_pass http://$core_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 135s;
+        proxy_send_timeout 60s;
+    }
+
+    # Все остальные REST-эндпоинты и загруженные медиа -> backend-java
+    location /api/v1/ {
+        proxy_pass http://$core_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    location ^~ /uploads/ {
+        proxy_pass http://$core_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+}

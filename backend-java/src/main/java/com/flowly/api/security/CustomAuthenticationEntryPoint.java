@@ -31,6 +31,8 @@ public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint 
         );
 
         String json = objectMapper.writeValueAsString(errorResponse);
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("WWW-Authenticate", "Bearer");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

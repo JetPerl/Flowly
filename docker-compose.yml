@@ -1,0 +1,190 @@
+name: flowly
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: flowly-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres_dev_pass}
+      POSTGRES_DB: postgres
+      POSTGRES_CORE_DB: ${POSTGRES_CORE_DB:-flowly_core}
+      POSTGRES_CORE_USER: ${POSTGRES_CORE_USER:-flowly_core}
+      POSTGRES_CORE_PASSWORD: ${POSTGRES_CORE_PASSWORD:-flowly_core_dev_pass}
+      POSTGRES_KEYCLOAK_DB: ${POSTGRES_KEYCLOAK_DB:-keycloak}
+      POSTGRES_KEYCLOAK_USER: ${POSTGRES_KEYCLOAK_USER:-keycloak}
+      POSTGRES_KEYCLOAK_PASSWORD: ${POSTGRES_KEYCLOAK_PASSWORD:-keycloak_dev_pass}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - flowly_postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: flowly-keycloak
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev_pass}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_KEYCLOAK_DB:-keycloak}
+      KC_DB_USERNAME: ${POSTGRES_KEYCLOAK_USER:-keycloak}
+      KC_DB_PASSWORD: ${POSTGRES_KEYCLOAK_PASSWORD:-keycloak_dev_pass}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "${KEYCLOAK_PORT:-8180}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '200'"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 25s
+    restart: unless-stopped
+
+  keycloak-config-cli:
+    image: ${KEYCLOAK_CONFIG_CLI_IMAGE:-quay.io/adorsys/keycloak-config-cli:latest-26}
+    container_name: flowly-keycloak-config-cli
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_USER: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KEYCLOAK_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev_pass}
+      KEYCLOAK_AVAILABILITYCHECK_ENABLED: "true"
+      KEYCLOAK_AVAILABILITYCHECK_TIMEOUT: 120s
+      IMPORT_VARSUBSTITUTION_ENABLED: "true"
+      IMPORT_VARSUBSTITUTION_PREFIX: "$${"
+      IMPORT_VARSUBSTITUTION_SUFFIX: "}"
+      IMPORT_VARSUBSTITUTION_UNDEFINEDISERROR: "true"
+      IMPORT_FILES_LOCATIONS: /config/*
+      IMPORT_MANAGED_CLIENT: no-delete
+      IMPORT_MANAGED_REALM_ROLE: no-delete
+      IMPORT_MANAGED_GROUP: no-delete
+      IMPORT_MANAGED_CLIENT_SCOPE: no-delete
+      KEYCLOAK_AUTH_CLIENT_SECRET: ${KEYCLOAK_AUTH_CLIENT_SECRET:?Set KEYCLOAK_AUTH_CLIENT_SECRET in .env}
+      KEYCLOAK_BACKEND_CLIENT_SECRET: ${KEYCLOAK_BACKEND_CLIENT_SECRET:?Set KEYCLOAK_BACKEND_CLIENT_SECRET in .env}
+    volumes:
+      - ./infra/keycloak/config:/config:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    restart: "no"
+
+  statement-parser:
+    build:
+      context: ./statement-parser
+      dockerfile: Dockerfile
+    container_name: flowly-statement-parser
+    env_file:
+      - path: ./statement-parser/.env
+        required: false
+    environment:
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/flowly
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/flowly/protocol/openid-connect/certs
+      KEYCLOAK_ALLOWED_CLIENT_ID: flowly-backend
+      KEYCLOAK_REQUIRE_SERVICE_ACCOUNT: "true"
+    ports:
+      - "127.0.0.1:${STATEMENT_PARSER_PORT:-8001}:8001"
+    depends_on:
+      keycloak-config-cli:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: flowly-gateway
+    environment:
+      AUTH_SERVICE_UPSTREAM: ${AUTH_SERVICE_UPSTREAM:-host.docker.internal:8003}
+      CORE_SERVICE_UPSTREAM: ${CORE_SERVICE_UPSTREAM:-host.docker.internal:8004}
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    volumes:
+      - ./infra/gateway/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # Опциональный профиль `--profile app` для запуска Java-микросервисов в контейнерах
+  auth-service:
+    profiles: ["app"]
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: flowly-auth-service
+    init: true
+    mem_limit: 512m
+    environment:
+      SERVER_PORT: 8003
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0"
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/flowly
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/flowly/protocol/openid-connect/certs
+      KEYCLOAK_REALM: flowly
+      KEYCLOAK_CLIENT_ID: flowly-auth-service
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_AUTH_CLIENT_SECRET:?Set KEYCLOAK_AUTH_CLIENT_SECRET in .env}
+      KEYCLOAK_REQUIRE_CLIENT_SECRET: "true"
+      KEYCLOAK_EXPECTED_AUDIENCE: flowly-auth-service
+      CORE_SERVICE_BASE_URL: http://backend-java:8004
+      ANALYTICS_SERVICE_BASE_URL: http://analytics-service:8002
+      ANALYTICS_CLEANUP_ENABLED: ${ANALYTICS_CLEANUP_ENABLED:-false}
+    ports:
+      - "127.0.0.1:8003:8003"
+    depends_on:
+      keycloak-config-cli:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  backend-java:
+    profiles: ["app"]
+    build:
+      context: ./backend-java
+      dockerfile: Dockerfile
+    container_name: flowly-backend-java
+    init: true
+    mem_limit: 768m
+    environment:
+      SERVER_PORT: 8004
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_CORE_DB:-flowly_core}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_CORE_USER:-flowly_core}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_CORE_PASSWORD:-flowly_core_dev_pass}
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/flowly
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/flowly/protocol/openid-connect/certs
+      KEYCLOAK_REALM: flowly
+      KEYCLOAK_CLIENT_ID: flowly-backend
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_BACKEND_CLIENT_SECRET:?Set KEYCLOAK_BACKEND_CLIENT_SECRET in .env}
+      KEYCLOAK_EXPECTED_AUDIENCE: flowly-backend
+      STATEMENT_PARSER_URL: http://statement-parser:8001
+    ports:
+      - "127.0.0.1:8004:8004"
+    volumes:
+      - ./backend-java/uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-config-cli:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  flowly_postgres_data:

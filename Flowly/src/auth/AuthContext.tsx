@@ -14,113 +14,144 @@ import {
   clearSessionTokens,
   getAuthToken,
   getRefreshToken,
+  getUserFacingErrorMessage,
   isApiError,
 } from '@/services/http';
-import { loginUser, logoutUser, registerUser } from '@/api/auth.api';
+import {
+  changeUserPassword,
+  deleteCurrentUserAccount,
+  loginUser,
+  logoutAllUserSessions,
+  logoutUser,
+  registerUser,
+} from '@/api/auth.api';
 import { fetchCurrentUser, updateCurrentUser } from '@/entities/user/api';
-import type { LoginRequest, RegisterRequest, UserProfile } from '@/types/auth';
+import type {
+  ChangePasswordRequest,
+  DeleteAccountRequest,
+  LoginRequest,
+  RegisterRequest,
+  UserProfile,
+} from '@/types/auth';
 
 type AuthContextValue = {
   isAuthenticated: boolean;
   initializing: boolean;
+  bootstrapError: string | null;
   user: UserProfile | null;
   login: (payload: LoginRequest) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
+  changePassword: (payload: ChangePasswordRequest) => Promise<void>;
+  deleteAccount: (payload: DeleteAccountRequest) => Promise<void>;
   refreshProfile: () => Promise<UserProfile | null>;
+  retryBootstrap: () => Promise<void>;
   updateBaseCurrency: (currency: string) => Promise<UserProfile | null>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function isAuthRejection(err: unknown): boolean {
+  return isApiError(err) && (err.kind === 'unauthorized' || err.kind === 'forbidden');
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [initializing, setInitializing] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
 
-  const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
+  const loadProfileInternal = useCallback(async (): Promise<{
+    profile: UserProfile | null;
+    transientError: string | null;
+  }> => {
     try {
       const profile = await fetchCurrentUser();
       setUser(profile);
       setIsAuthenticated(true);
+      setBootstrapError(null);
       queryClient.setQueryData(queryKeys.user.me(), profile);
-      return profile;
+      return { profile, transientError: null };
     } catch (err: unknown) {
-      if (isApiError(err) && (err.kind === 'unauthorized' || err.kind === 'forbidden')) {
+      if (isAuthRejection(err)) {
         await clearSessionTokens(false);
         clearQueryCache();
         setUser(null);
         setIsAuthenticated(false);
+        setBootstrapError(null);
+        return { profile: null, transientError: null };
       }
-      return null;
+      return {
+        profile: null,
+        transientError: getUserFacingErrorMessage(
+          err,
+          'Не удалось связаться с сервером. Проверьте подключение и попробуйте снова.',
+        ),
+      };
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const bootstrap = async () => {
-      try {
-        const [access, refresh] = await Promise.all([getAuthToken(), getRefreshToken()]);
-        if (!access && !refresh) {
-          if (active) {
-            setIsAuthenticated(false);
-            setUser(null);
-          }
-          return;
-        }
-        if (active) {
-          setIsAuthenticated(Boolean(access || refresh));
-        }
-        await refreshProfile();
-      } finally {
-        if (active) {
-          setInitializing(false);
-        }
+  const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
+    const { profile } = await loadProfileInternal();
+    return profile;
+  }, [loadProfileInternal]);
+
+  const runBootstrap = useCallback(async () => {
+    setInitializing(true);
+    setBootstrapError(null);
+    try {
+      const [access, refresh] = await Promise.all([getAuthToken(), getRefreshToken()]);
+      if (!access && !refresh) {
+        setIsAuthenticated(false);
+        setUser(null);
+        return;
       }
-    };
-    void bootstrap();
-    return () => {
-      active = false;
-    };
-  }, [refreshProfile]);
+      const { profile, transientError } = await loadProfileInternal();
+      if (!profile && transientError) {
+        setBootstrapError(transientError);
+      }
+    } finally {
+      setInitializing(false);
+    }
+  }, [loadProfileInternal]);
+
+  useEffect(() => {
+    void runBootstrap();
+  }, [runBootstrap]);
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(AUTH_SESSION_EXPIRED_EVENT, () => {
       clearQueryCache();
       setIsAuthenticated(false);
       setUser(null);
+      setBootstrapError(null);
     });
     return () => sub.remove();
   }, []);
 
   const login = useCallback(
     async (payload: LoginRequest) => {
-      const res = await loginUser(payload);
-      setUser({
-        id: res.userId,
-        email: res.email,
-        baseCurrency: 'BYN',
-        createdAt: new Date().toISOString(),
-      });
-      setIsAuthenticated(true);
-      await refreshProfile();
+      await loginUser(payload);
+      setBootstrapError(null);
+      const { profile, transientError } = await loadProfileInternal();
+      if (!profile && transientError) {
+        setBootstrapError(transientError);
+      }
     },
-    [refreshProfile],
+    [loadProfileInternal],
   );
 
   const register = useCallback(
     async (payload: RegisterRequest) => {
-      const res = await registerUser(payload);
-      setUser({
-        id: res.userId,
-        email: res.email,
-        baseCurrency: 'BYN',
-        createdAt: new Date().toISOString(),
-      });
-      setIsAuthenticated(true);
-      await refreshProfile();
+      await registerUser(payload);
+      setBootstrapError(null);
+      const { profile, transientError } = await loadProfileInternal();
+      if (!profile && transientError) {
+        setBootstrapError(transientError);
+      }
     },
-    [refreshProfile],
+    [loadProfileInternal],
   );
 
   const logout = useCallback(async () => {
@@ -128,6 +159,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearQueryCache();
     setUser(null);
     setIsAuthenticated(false);
+    setBootstrapError(null);
+  }, []);
+
+  const logoutAll = useCallback(async () => {
+    await logoutAllUserSessions();
+    clearQueryCache();
+    setUser(null);
+    setIsAuthenticated(false);
+    setBootstrapError(null);
+  }, []);
+
+  const changePassword = useCallback(async (payload: ChangePasswordRequest) => {
+    await changeUserPassword(payload);
+  }, []);
+
+  const deleteAccount = useCallback(async (payload: DeleteAccountRequest) => {
+    await deleteCurrentUserAccount(payload);
+    clearQueryCache();
+    setUser(null);
+    setIsAuthenticated(false);
+    setBootstrapError(null);
   }, []);
 
   const updateBaseCurrency = useCallback(async (currency: string): Promise<UserProfile | null> => {
@@ -142,20 +194,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       isAuthenticated,
       initializing,
+      bootstrapError,
       user,
       login,
       register,
       logout,
+      logoutAll,
+      changePassword,
+      deleteAccount,
       refreshProfile,
+      retryBootstrap: runBootstrap,
       updateBaseCurrency,
     }),
     [
+      bootstrapError,
+      changePassword,
+      deleteAccount,
       initializing,
       isAuthenticated,
       login,
       logout,
+      logoutAll,
       refreshProfile,
       register,
+      runBootstrap,
       updateBaseCurrency,
       user,
     ],

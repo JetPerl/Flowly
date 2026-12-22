@@ -25,6 +25,7 @@ import com.flowly.api.model.response.parser.statement.StatementConfirmResponse;
 import com.flowly.api.model.response.parser.statement.StatementPreviewResponse;
 import com.flowly.api.repository.AccountRepository;
 import com.flowly.api.repository.OperationRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.CategoryService;
 import com.flowly.api.service.OperationService;
 import com.flowly.api.service.RateService;
@@ -74,6 +75,8 @@ class StatementServiceImplTest extends AbstractServiceTest {
     StatementParserClient statementParserClient;
     @Mock
     RateService rateService;
+    @Mock
+    CurrentUserResolver currentUserResolver;
 
     StatementServiceImpl statementService;
 
@@ -93,8 +96,10 @@ class StatementServiceImplTest extends AbstractServiceTest {
                 statementMapper,
                 duplicateDetector,
                 counterpartyMatcher,
-                historyResolver
+                historyResolver,
+                currentUserResolver
         );
+        org.mockito.Mockito.lenient().when(currentUserResolver.getCurrentUserId()).thenReturn(DEFAULT_USER_ID);
     }
 
     @Test
@@ -728,5 +733,47 @@ class StatementServiceImplTest extends AbstractServiceTest {
         verify(operationService).createOperationsBatch(captor.capture());
         assertEquals(OperationType.INCOME, captor.getValue().getFirst().type());
         assertNull(captor.getValue().getFirst().categoryId());
+    }
+
+    @Test
+    @DisplayName("confirmImport безопасно обрезает merchant, place, recipient и note до 255 символов для VARCHAR(255)")
+    void confirmImport_truncatesLongTextFieldsTo255Chars() {
+        Account rubAcc = account(7, "Сбербанк", "RUB", AccountType.CARD, "1000.00");
+        when(accountRepository.findById(7)).thenReturn(Optional.of(rubAcc));
+        when(accountRepository.findByUserId(DEFAULT_USER_ID)).thenReturn(List.of(rubAcc));
+        when(operationService.createOperationsBatch(any())).thenReturn(List.of());
+
+        String long300 = "A".repeat(300);
+        StatementConfirmRequest req = new StatementConfirmRequest(
+                7,
+                List.of(
+                        new StatementConfirmItemRequest(
+                                OperationType.EXPENSE,
+                                null,
+                                new BigDecimal("500.00"),
+                                "RUB",
+                                null,
+                                null,
+                                null,
+                                utcDateTime(2026, 12, 20, 12, 0),
+                                long300,
+                                long300,
+                                long300,
+                                long300,
+                                null
+                        )
+                )
+        );
+
+        statementService.confirmImport(req);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<OperationCreateRequest>> captor = ArgumentCaptor.forClass(List.class);
+        verify(operationService).createOperationsBatch(captor.capture());
+        OperationCreateRequest created = captor.getValue().getFirst();
+        assertEquals(255, created.merchant().length());
+        assertEquals(255, created.place().length());
+        assertEquals(255, created.recipient().length());
+        assertEquals(255, created.note().length());
     }
 }

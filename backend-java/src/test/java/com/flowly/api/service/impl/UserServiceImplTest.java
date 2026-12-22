@@ -6,6 +6,7 @@ import com.flowly.api.model.dto.UserDto;
 import com.flowly.api.model.entity.User;
 import com.flowly.api.model.request.user.UserUpdateRequest;
 import com.flowly.api.repository.UserRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.support.AbstractServiceTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +16,6 @@ import org.mockito.Mock;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,13 +27,15 @@ class UserServiceImplTest extends AbstractServiceTest {
 
     @Mock
     UserRepository userRepository;
+    @Mock
+    CurrentUserResolver currentUserResolver;
 
     UserServiceImpl userService;
 
     @BeforeEach
     void setUpService() {
         UserMapper userMapper = Mappers.getMapper(UserMapper.class);
-        userService = new UserServiceImpl(userRepository, userMapper);
+        userService = new UserServiceImpl(userRepository, userMapper, currentUserResolver);
     }
 
     @Test
@@ -42,12 +44,13 @@ class UserServiceImplTest extends AbstractServiceTest {
         OffsetDateTime createdAt = OffsetDateTime.of(2026, 10, 1, 12, 0, 0, 0, ZoneOffset.UTC);
         User user = User.builder()
                 .id(DEFAULT_USER_ID)
+                .keycloakId(DEFAULT_KEYCLOAK_ID)
                 .email("user@flowly.dev")
                 .baseCurrency("BYN")
                 .createdAt(createdAt)
                 .build();
 
-        when(userRepository.findById(DEFAULT_USER_ID)).thenReturn(Optional.of(user));
+        when(currentUserResolver.getCurrentUser()).thenReturn(user);
 
         UserDto result = userService.getCurrentUser();
 
@@ -62,11 +65,12 @@ class UserServiceImplTest extends AbstractServiceTest {
     void updateCurrentUser_normalizesBaseCurrencyToUppercase() {
         User user = User.builder()
                 .id(DEFAULT_USER_ID)
+                .keycloakId(DEFAULT_KEYCLOAK_ID)
                 .email("user@flowly.dev")
                 .baseCurrency("USD")
                 .build();
 
-        when(userRepository.findById(DEFAULT_USER_ID)).thenReturn(Optional.of(user));
+        when(currentUserResolver.getCurrentUser()).thenReturn(user);
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         UserDto updated = userService.updateCurrentUser(new UserUpdateRequest("eur"));
@@ -76,9 +80,9 @@ class UserServiceImplTest extends AbstractServiceTest {
     }
 
     @Test
-    @DisplayName("Запрос профиля несуществующего пользователя выбрасывает ResourceNotFoundException")
+    @DisplayName("Запрос профиля несуществующего пользователя пробрасывает ResourceNotFoundException")
     void getCurrentUser_throwsWhenUserMissing() {
-        when(userRepository.findById(DEFAULT_USER_ID)).thenReturn(Optional.empty());
+        when(currentUserResolver.getCurrentUser()).thenThrow(new ResourceNotFoundException("Пользователь не найден"));
 
         assertThrows(ResourceNotFoundException.class, () -> userService.getCurrentUser());
     }

@@ -11,8 +11,7 @@ public enum StringFieldConstraintType {
     TAG_NAME("Наименование метки", 1, 50, PatternType.ENTITY_NAME),
     ICON("Идентификатор иконки", 1, 100, PatternType.ICON_NAME),
     CURRENCY_CODE("Код валюты", 3, 3, PatternType.CURRENCY_CODE),
-    COMMENT("Комментарий", 1, 255, PatternType.COMMENT),
-    PASSWORD("Пароль", 8, 72, PatternType.PASSWORD);
+    COMMENT("Комментарий", 1, 255, PatternType.COMMENT);
 
     private final String fieldName;
     private final int minLength;

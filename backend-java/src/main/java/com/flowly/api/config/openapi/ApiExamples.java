@@ -18,14 +18,6 @@ public final class ApiExamples {
             }
             """;
 
-    public static final String INVALID_CREDENTIALS_UNAUTHORIZED = """
-            {
-              "status": 401,
-              "type": "Unauthorized",
-              "message": "Неверный адрес электронной почты или пароль"
-            }
-            """;
-
     public static final String STANDARD_FORBIDDEN = """
             {
               "status": 403,
@@ -63,17 +55,6 @@ public final class ApiExamples {
               "status": 500,
               "type": "Internal Server Error",
               "message": "Неизвестная ошибка сервера. Попробуйте снова"
-            }
-            """;
-
-    public static final String AUTH_RESPONSE_SUCCESS = """
-            {
-              "token": "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJFR3dSWTNpN1FFbXBET3cySHNTN2E2azR2cUN6WU1qdU5LMkpR...",
-              "refreshToken": "eyJhbGciOiJIUzUxMiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICI4MzlhNmMzYS1kYTRmLTQ1NTAtOTExNi0zNTdjODRlYz...",
-              "tokenType": "Bearer",
-              "expiresIn": 300,
-              "userId": 13,
-              "email": "test_user@test.com"
             }
             """;
 

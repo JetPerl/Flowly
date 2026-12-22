@@ -87,4 +87,13 @@ public interface OperationRepository extends JpaRepository<Operation, Integer> {
 
     @Query(value = "SELECT nextval('transfer_id_seq')", nativeQuery = true)
     Long nextTransferId();
+
+    @Query("""
+            SELECT o.photoUrl
+            FROM Operation o
+            WHERE o.account.user.id = :userId
+              AND o.photoUrl IS NOT NULL
+              AND o.photoUrl <> ''
+            """)
+    List<String> findPhotoUrlsByUserId(@Param("userId") Integer userId);
 }

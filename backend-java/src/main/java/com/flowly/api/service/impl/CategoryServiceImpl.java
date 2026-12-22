@@ -15,11 +15,10 @@ import com.flowly.api.model.request.category.CategoryUpdateRequest;
 import com.flowly.api.repository.CategoryRepository;
 import com.flowly.api.repository.OperationRepository;
 import com.flowly.api.repository.UserCategoryRepository;
-import com.flowly.api.repository.UserRepository;
+import com.flowly.api.security.CurrentUserResolver;
 import com.flowly.api.service.CategoryService;
 import com.flowly.api.utils.CategoryAccessPolicy;
 import com.flowly.api.utils.CategoryHierarchyPolicy;
-import com.flowly.api.utils.SecurityUtils;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -44,12 +43,12 @@ public class CategoryServiceImpl implements CategoryService {
     CategoryMapper categoryMapper;
     UserCategoryRepository userCategoryRepository;
     OperationRepository operationRepository;
-    UserRepository userRepository;
+    CurrentUserResolver currentUserResolver;
 
     @Override
     @Transactional(readOnly = true)
     public List<CategoryDto> getCategories(CategoryType type, boolean includeHidden, boolean asTree) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
 
         List<Category> accessible = categoryRepository.findAllAccessibleByUserId(userId);
         Map<Integer, UserCategory> overridesByCategoryId = userCategoryRepository.findAllByUserId(userId)
@@ -91,7 +90,7 @@ public class CategoryServiceImpl implements CategoryService {
     @Override
     @Transactional(readOnly = true)
     public CategoryDto getCategoryById(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Category category = findAccessibleCategory(id, userId);
         UserCategory override = userCategoryRepository.findByUserIdAndCategoryId(userId, category.getId()).orElse(null);
         return categoryMapper.toDto(resolveEffectiveCategory(category, override), List.of());
@@ -100,8 +99,8 @@ public class CategoryServiceImpl implements CategoryService {
     @Override
     @Transactional
     public CategoryDto createCategory(CategoryCreateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
-        User user = getCurrentUserEntity(userId);
+        User user = currentUserResolver.getCurrentUser();
+        Integer userId = user.getId();
 
         Category parent = request.parentId() != null
                 ? CategoryHierarchyPolicy.validateAndResolveParent(
@@ -117,8 +116,8 @@ public class CategoryServiceImpl implements CategoryService {
     @Override
     @Transactional
     public CategoryDto updateCategory(Integer id, CategoryUpdateRequest request) {
-        Integer userId = SecurityUtils.getCurrentUserId();
-        User user = getCurrentUserEntity(userId);
+        User user = currentUserResolver.getCurrentUser();
+        Integer userId = user.getId();
         Category category = findAccessibleCategory(id, userId);
 
         if (!Boolean.TRUE.equals(category.getIsSystem())) {
@@ -131,7 +130,7 @@ public class CategoryServiceImpl implements CategoryService {
     @Override
     @Transactional
     public CategoryDto resetCategory(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Category category = findAccessibleCategory(id, userId);
 
         if (!Boolean.TRUE.equals(category.getIsSystem())) {
@@ -147,7 +146,7 @@ public class CategoryServiceImpl implements CategoryService {
     @Override
     @Transactional
     public void deleteCategory(Integer id) {
-        Integer userId = SecurityUtils.getCurrentUserId();
+        Integer userId = currentUserResolver.getCurrentUserId();
         Category category = findAccessibleCategory(id, userId);
 
         if (Boolean.TRUE.equals(category.getIsSystem())) {
@@ -262,11 +261,6 @@ public class CategoryServiceImpl implements CategoryService {
             return candidates.getFirst();
         }
         throw new ResourceNotFoundException("Системная категория 'Без категории' для типа " + type + " не найдена");
-    }
-
-    private User getCurrentUserEntity(Integer userId) {
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Пользователь с ID " + userId + " не найден"));
     }
 
     private EffectiveCategory resolveEffectiveCategory(Category category, UserCategory override) {
