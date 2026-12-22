@@ -4,19 +4,23 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-from app.banks.moneyflow_csv import parse_money_flow_csv_with_quality
+from app.banks.common import extract_opening_and_closing_balances, extract_period
+from app.banks.csv_parser import parse_tabular_csv
+from app.banks.detector import detect_bank_and_currency, detect_statement_timezone
 from app.banks.registry import parse_deterministic
 from app.core.config import settings
-from app.domain.models import QualityReport
+from app.domain.models import QualityReport, RawTxn, SignSource
 from app.enrichment.categorizer import categorize_operations
 from app.ingestion.document_extractor import ExtractedDocument, extract_document
 from app.llm.extractor import LLMStatementParser, model_supports_vision
+from app.normalization.normalizer import normalize_and_validate
 from app.orchestration.cache import build_cache_key, single_flight, statement_cache
 from app.privacy.pii_masker import mask_pii
 from app.schemas import (
     CategoryInput,
     NoticeSeverity,
     ParseDiagnostics,
+    ParsedOperation,
     ParseNotice,
     StatementParseResponse,
 )
@@ -24,7 +28,7 @@ from app.validation.quality import compute_effective_score
 
 logger = logging.getLogger("statement-parser.pipeline")
 
-# Explicit tier routing weights (Tier 0 -> Tier 1 -> Tier 2 -> Tier 3)
+# Completeness-weighted scores used ONLY when comparing degraded/partial candidates
 TIER_WEIGHT_DETERMINISTIC = 1.00
 TIER_WEIGHT_PRIMARY_LLM = 0.85
 TIER_WEIGHT_FALLBACK_LLM = 0.75
@@ -44,6 +48,7 @@ class _TierCandidate:
     chunks_ok: int
     internal_errors: list[str]
     extra: dict
+    parser: LLMStatementParser | None = None
 
 
 def _mask_pages_for_llm(pages: list[str]) -> tuple[list[str], dict[str, int]]:
@@ -110,6 +115,54 @@ def _create_fallback_parser() -> LLMStatementParser | None:
     return LLMStatementParser(base_url=base_url, api_key=api_key, model=model)
 
 
+def _parsed_op_to_raw_txn(op: ParsedOperation) -> RawTxn:
+    return RawTxn(
+        date_time=op.date_time,
+        amount=op.amount,
+        currency=op.currency,
+        original_amount=op.original_amount,
+        original_currency=op.original_currency,
+        raw_type=op.type.value,
+        sign_source=SignSource.EXPLICIT_SIGN,
+        transfer_direction=op.transfer_direction.value if op.transfer_direction else None,
+        merchant=op.merchant,
+        operation_kind=op.operation_kind,
+        city=op.city,
+        mcc=op.mcc,
+        note=op.note,
+        suggested_category_id=op.suggested_category_id,
+        is_pending=op.is_pending,
+        confidence=op.confidence,
+        has_time=op.has_time,
+    )
+
+
+def _select_best_candidate(candidates: list[_TierCandidate]) -> _TierCandidate:
+    """
+    Principled tier selection:
+    1) Clean (non-degraded) LLM candidates ALWAYS beat a rejected Tier 0 rescue candidate
+       (fixes tier inversion where rejected deterministic Tier 0 overwrote a clean LLM parse!),
+       unless the rescue candidate had a verified balance match that LLM failed to match.
+    2) When all LLM candidates are degraded/partial, completeness-weighted effective_score
+       selects the most complete parse (preventing a 1/6 chunk LLM from overwriting a full rescue).
+    """
+    clean_llm = [c for c in candidates if c.tier in {1, 2} and not c.degraded and c.quality.total_ops > 0]
+    rescue = next((c for c in candidates if c.tier == 3), None)
+
+    if clean_llm:
+        best_llm = max(clean_llm, key=lambda c: (c.quality.balance_verified, c.quality.score, len(c.response.operations), -c.tier))
+        if (
+            rescue is not None
+            and rescue.quality.balance_verified
+            and not best_llm.quality.balance_verified
+            and len(rescue.response.operations) >= len(best_llm.response.operations)
+        ):
+            return rescue
+        return best_llm
+
+    return max(candidates, key=lambda c: (c.effective_score, len(c.response.operations), -c.tier))
+
+
 def parse_statement_bytes(
     file_bytes: bytes,
     filename: str,
@@ -125,6 +178,11 @@ def parse_statement_bytes(
     cache_enabled = settings.cache_enabled if use_cache is None else use_cache
     model_name = llm_parser.model if llm_parser is not None else settings.llm_model
     base_url = llm_parser.base_url if llm_parser is not None else settings.llm_base_url
+    fallback_model = (
+        fallback_llm_parser.model
+        if fallback_llm_parser is not None
+        else (settings.llm_fallback_model or "")
+    )
     cache_key: str | None = None
 
     if cache_enabled:
@@ -137,12 +195,19 @@ def parse_statement_bytes(
             model_name=model_name,
             base_url=base_url,
             chunk_size=chunk_size,
+            filename=filename,
+            fallback_model=fallback_model,
         )
         cached = statement_cache.get(cache_key)
         if cached is not None:
             return cached
 
     def _execute() -> tuple[StatementParseResponse, dict]:
+        # Re-check cache inside single-flight leader to avoid TOCTOU duplicate execution
+        if cache_key is not None:
+            cached_inside = statement_cache.get(cache_key)
+            if cached_inside is not None:
+                return cached_inside
         return _parse_statement_uncached(
             file_bytes=file_bytes,
             filename=filename,
@@ -189,6 +254,7 @@ def _parse_statement_uncached(
         chunks_ok: int = 0,
         fallback_reason: str | None = None,
         internal_errors: list[str] | None = None,
+        suppress_review_notice: bool = False,
     ) -> tuple[StatementParseResponse, dict]:
         response.parse_route = route
         response.quality_score = quality.score
@@ -203,10 +269,9 @@ def _parse_statement_uncached(
             fallback_reason=fallback_reason,
             internal_errors=list(internal_errors or []),
         )
-        if degraded and response.operations:
+        if degraded and response.operations and not suppress_review_notice:
             _add_calm_review_notice(response)
 
-        # Never cache degraded/partial parses so transient 503s do not poison the cache
         if cache_key is not None and not degraded:
             statement_cache.set(cache_key, response, meta)
         return response, {**meta, "cache_hit": False, "cache_skipped": degraded}
@@ -250,46 +315,67 @@ def _parse_statement_uncached(
     )
     include_ocr_text = mode == "baseline" or not use_vision_for_scans
 
+    # Per-page hybrid for mixed PDFs: do NOT render digital pages into JPEG!
     extracted = extract_document(
         file_bytes,
         filename,
         include_ocr_text=include_ocr_text,
         render_images=use_vision_for_scans,
+        render_digital_in_mixed=False,
     )
 
-    # 1) Tier 0: CSV fast-path (Money Flow + universal bank CSV)
-    if extracted.file_kind == "csv":
-        response, quality = parse_money_flow_csv_with_quality(
-            extracted.full_text,
-            categories=categories,
-            fallback_currency=account_currency,
-        )
-        cat_stats = categorize_operations(
-            response.operations,
-            categories,
-            llm_categorizer=_make_llm_categorizer() if settings.fast_path_llm_categorize and mode == "hybrid" else None,
-        )
-        meta = _build_meta(
-            extracted,
-            mode=mode,
-            route="csv_deterministic",
-            tier=0,
-            quality=quality,
-            llm_calls=int(cat_stats["categorizer_llm_calls"]),
-            pii_masked={},
-            extra=cat_stats,
-        )
-        return _finalize(response, route="csv_deterministic", tier=0, quality=quality, meta=meta)
+    # 1) Tier 0: Tabular fast-path (CSV + XLSX) with automatic LLM fallback when layout is unrecognized!
+    if extracted.file_kind in {"csv", "xlsx"}:
+        best_tab: tuple[StatementParseResponse, QualityReport, bool] | None = None
+        for sheet_text in extracted.pages:
+            resp_s, qual_s, recognized_s = parse_tabular_csv(
+                sheet_text,
+                categories=categories,
+                fallback_currency=account_currency,
+            )
+            if recognized_s and resp_s.operations:
+                best_tab = (resp_s, qual_s, True)
+                break
+            if best_tab is None:
+                best_tab = (resp_s, qual_s, recognized_s)
 
-    # 2) Tier 2 (Vision) for truly scanned PDFs/images, with Tier 3 OCR rescue on failure
+        assert best_tab is not None
+        tab_resp, tab_qual, tab_recognized = best_tab
+        tab_route = "xlsx_deterministic" if extracted.file_kind == "xlsx" else "csv_deterministic"
+
+        if tab_recognized or mode == "baseline":
+            cat_stats = categorize_operations(
+                tab_resp.operations,
+                categories,
+                llm_categorizer=_make_llm_categorizer() if settings.fast_path_llm_categorize and mode == "hybrid" else None,
+            )
+            meta = _build_meta(
+                extracted,
+                mode=mode,
+                route=tab_route,
+                tier=0,
+                quality=tab_qual,
+                llm_calls=int(cat_stats["categorizer_llm_calls"]),
+                pii_masked={},
+                extra=cat_stats,
+            )
+            return _finalize(tab_resp, route=tab_route, tier=0, quality=tab_qual, meta=meta)
+        # Unrecognized CSV/XLSX in hybrid/llm mode -> fall through to PII-masked Tier 1/2 LLM!
+
+    # 2) Tier 2 (Vision) for scanned PDFs/images AND per-page hybrid for mixed PDFs
     if extracted.used_ocr and use_vision_for_scans and extracted.page_images:
+        digital_pages_text = [p.text for p in extracted.digital_pages if p.text.strip()]
+        digital_header_hint = "\n".join(digital_pages_text[:2]) if digital_pages_text else ""
+
         primary = _get_parser()
+        winning_parser = primary
         response, quality, llm_stats = primary.parse_images_with_quality(
             page_images=extracted.page_images,
             categories=categories,
             fallback_currency=account_currency,
             prompt_strategy=prompt_strategy,
             deadline_monotonic=deadline_monotonic,
+            extra_header_text=digital_header_hint,
         )
         total_chunks = int(llm_stats.get("total_chunks", 0))
         valid_chunks = int(llm_stats.get("valid_chunks", 0))
@@ -307,6 +393,7 @@ def _parse_statement_uncached(
                     fallback_currency=account_currency,
                     prompt_strategy=prompt_strategy,
                     deadline_monotonic=deadline_monotonic,
+                    extra_header_text=digital_header_hint,
                 )
                 total_llm_calls += int(fb_stats.get("llm_calls", 0))
                 internal_errors.extend(fb_stats.get("internal_errors") or [])
@@ -320,11 +407,60 @@ def _parse_statement_uncached(
                 )
                 if fb_eff > primary_eff:
                     response, quality, llm_stats = fb_resp, fb_qual, fb_stats
+                    winning_parser = fb_parser
                     total_chunks, valid_chunks = fb_total, fb_valid
                     vision_failed = total_chunks > 0 and valid_chunks < total_chunks
 
-        # Tier 3 local OCR + deterministic rescue if Vision returned 0 operations
-        if len(response.operations) == 0 and vision_failed:
+        # Per-page hybrid merge for mixed PDFs: parse digital pages deterministically (or via text LLM)
+        # without ever rendering those digital pages to JPEG!
+        route_name = "llm_vision"
+        if extracted.is_mixed_pdf and digital_pages_text:
+            digital_full = "\n\n".join(digital_pages_text)
+            dig_resp, _dig_qual = parse_deterministic(
+                digital_full,
+                categories=categories,
+                fallback_currency=account_currency,
+            )
+            if not dig_resp.operations and not winning_parser.is_circuit_open and (deadline_monotonic - time.monotonic()) > 10.0:
+                masked_dig, _ = _mask_pages_for_llm(digital_pages_text)
+                dig_llm_resp, _dig_llm_q, dig_stats = winning_parser.parse_pages_with_quality(
+                    pages=masked_dig,
+                    categories=categories,
+                    fallback_currency=account_currency,
+                    chunk_size=chunk_size,
+                    prompt_strategy=prompt_strategy,
+                    deadline_monotonic=deadline_monotonic,
+                )
+                total_llm_calls += int(dig_stats.get("llm_calls", 0))
+                if dig_llm_resp.operations:
+                    dig_resp = dig_llm_resp
+
+            if dig_resp.operations:
+                route_name = "mixed_hybrid_vision"
+                combined_raw = [_parsed_op_to_raw_txn(op) for op in dig_resp.operations] + [
+                    _parsed_op_to_raw_txn(op) for op in response.operations
+                ]
+                det_bank, det_cur = detect_bank_and_currency(digital_full, account_currency)
+                det_open, det_close = extract_opening_and_closing_balances(digital_full)
+                det_p_from, det_p_to = extract_period(digital_full)
+                merged_bank = det_bank or dig_resp.bank_name or response.bank_name
+                merged_cur = dig_resp.currency or response.currency or det_cur
+                merged_tz = detect_statement_timezone(merged_bank, digital_full) or response.statement_timezone
+                response, quality = normalize_and_validate(
+                    raw_operations=combined_raw,
+                    categories=categories,
+                    fallback_currency=account_currency,
+                    bank_name=merged_bank,
+                    header_currency=merged_cur,
+                    statement_timezone=merged_tz,
+                    period_from=det_p_from or (str(response.period_from) if response.period_from else None),
+                    period_to=det_p_to or (str(response.period_to) if response.period_to else None),
+                    opening_balance=det_open if det_open is not None else response.summary.opening_balance,
+                    closing_balance=det_close if det_close is not None else response.summary.closing_balance,
+                )
+
+        # Tier 3 local OCR + deterministic / text-LLM rescue if Vision returned 0 ops (respecting deadline!)
+        if len(response.operations) == 0 and vision_failed and (deadline_monotonic - time.monotonic()) > 6.0:
             ocr_doc = extract_document(file_bytes, filename, include_ocr_text=True, render_images=False)
             ocr_resp, ocr_qual = parse_deterministic(
                 ocr_doc.full_text, categories=categories, fallback_currency=account_currency
@@ -356,7 +492,55 @@ def _parse_statement_uncached(
                     internal_errors=internal_errors,
                 )
 
-        cat_fn = None if vision_failed else _make_llm_categorizer(primary)
+            # If local OCR+regex found 0 ops, try a text-only fallback LLM on PII-masked OCR text!
+            fb_text_parser = _get_fallback_parser()
+            if (
+                fb_text_parser is not None
+                and not fb_text_parser.is_circuit_open
+                and (deadline_monotonic - time.monotonic()) > 8.0
+            ):
+                masked_ocr, ocr_pii = _mask_pages_for_llm(ocr_doc.pages)
+                t_resp, t_qual, t_stats = fb_text_parser.parse_pages_with_quality(
+                    pages=masked_ocr,
+                    categories=categories,
+                    fallback_currency=account_currency,
+                    chunk_size=chunk_size,
+                    prompt_strategy=prompt_strategy,
+                    deadline_monotonic=deadline_monotonic,
+                )
+                total_llm_calls += int(t_stats.get("llm_calls", 0))
+                internal_errors.extend(t_stats.get("internal_errors") or [])
+                if t_resp.operations:
+                    cat_stats = categorize_operations(
+                        t_resp.operations, categories, llm_categorizer=_make_llm_categorizer(fb_text_parser)
+                    )
+                    total_llm_calls += int(cat_stats["categorizer_llm_calls"])
+                    meta = _build_meta(
+                        extracted,
+                        mode=mode,
+                        route="ocr_llm_fallback",
+                        tier=2,
+                        quality=t_qual,
+                        llm_calls=total_llm_calls,
+                        pii_masked={**ocr_pii, "VISUAL_HEADER_REDACTIONS": extracted.visual_pii_redacted},
+                        json_validity_rate=float(t_stats.get("json_validity_rate", 1.0)),
+                        degraded=True,
+                        extra={**t_stats, **cat_stats},
+                    )
+                    return _finalize(
+                        t_resp,
+                        route="ocr_llm_fallback",
+                        tier=2,
+                        quality=t_qual,
+                        meta=meta,
+                        degraded=True,
+                        chunks_total=int(t_stats.get("total_chunks", 0)),
+                        chunks_ok=int(t_stats.get("valid_chunks", 0)),
+                        fallback_reason="vision_failed_ocr_text_llm",
+                        internal_errors=internal_errors,
+                    )
+
+        cat_fn = None if vision_failed else _make_llm_categorizer(winning_parser)
         cat_stats = categorize_operations(response.operations, categories, llm_categorizer=cat_fn)
         total_llm_calls += int(cat_stats["categorizer_llm_calls"])
         degraded = vision_failed or bool(cat_stats.get("categorizer_llm_failed", False))
@@ -364,7 +548,7 @@ def _parse_statement_uncached(
         meta = _build_meta(
             extracted,
             mode=mode,
-            route="llm_vision",
+            route=route_name,
             tier=2,
             quality=quality,
             llm_calls=total_llm_calls,
@@ -375,7 +559,7 @@ def _parse_statement_uncached(
         )
         return _finalize(
             response,
-            route="llm_vision",
+            route=route_name,
             tier=2,
             quality=quality,
             meta=meta,
@@ -406,19 +590,18 @@ def _parse_statement_uncached(
         )
         return _finalize(response, route="regex_baseline", tier=0, quality=quality, meta=meta)
 
-    # 4) Tier 0: Hybrid Deterministic Fast-Path (0 ms LLM extraction, unmasked local text)
+    # 4) Tier 0: Universal Deterministic Fast-Path (0 ms LLM extraction, unmasked local text)
     candidates: list[_TierCandidate] = []
     fast_response: StatementParseResponse | None = None
     fast_quality: QualityReport | None = None
 
-    if mode == "hybrid" and not extracted.used_ocr:
+    if mode == "hybrid" and not extracted.used_ocr and extracted.file_kind == "pdf":
         fast_response, fast_quality = parse_deterministic(
             extracted.full_text,
             categories=categories,
             fallback_currency=account_currency,
         )
         if fast_quality.accepted_for_fast_path:
-            # Optional best-effort LLM categorization for unknown merchants; never fails/degrades fast-path parse
             fast_llm_cat = _make_llm_categorizer() if settings.fast_path_llm_categorize else None
             cat_stats = categorize_operations(
                 fast_response.operations,
@@ -437,20 +620,16 @@ def _parse_statement_uncached(
                 degraded=cat_failed,
                 extra=cat_stats,
             )
-            # Do not attach alarming review notice on a verified Tier 0 parse just because optional categorizer skipped
-            fast_response.parse_route = "regex_fast_path"
-            fast_response.quality_score = fast_quality.score
-            fast_response.diagnostics = ParseDiagnostics(
+            return _finalize(
+                fast_response,
                 route="regex_fast_path",
                 tier=0,
+                quality=fast_quality,
+                meta=meta,
                 degraded=cat_failed,
-                quality_score=fast_quality.score,
-                llm_calls=int(cat_stats["categorizer_llm_calls"]),
                 fallback_reason="categorizer_skipped" if cat_failed else None,
+                suppress_review_notice=True,
             )
-            if cache_key is not None and not cat_failed:
-                statement_cache.set(cache_key, fast_response, meta)
-            return fast_response, {**meta, "cache_hit": False, "cache_skipped": cat_failed}
 
         if fast_response.operations:
             candidates.append(
@@ -466,6 +645,7 @@ def _parse_statement_uncached(
                     chunks_ok=0,
                     internal_errors=[],
                     extra={},
+                    parser=None,
                 )
             )
 
@@ -530,6 +710,7 @@ def _parse_statement_uncached(
                 chunks_ok=primary_valid_chunks,
                 internal_errors=t1_errs,
                 extra=t1_stats,
+                parser=primary_parser,
             )
         )
     else:
@@ -575,10 +756,11 @@ def _parse_statement_uncached(
                     chunks_ok=t2_valid,
                     internal_errors=t2_errs,
                     extra=t2_stats,
+                    parser=fb_parser,
                 )
             )
 
-    # 8) Select best candidate using completeness-weighted score (fixes partial 1/6 LLM overwriting complete Tier 0)
+    # 8) Select best candidate (clean LLM beats rejected Tier 0; degraded tiers compare by completeness)
     if not candidates:
         empty_resp, empty_qual = parse_deterministic("", categories=categories, fallback_currency=account_currency)
         meta = _build_meta(
@@ -603,14 +785,14 @@ def _parse_statement_uncached(
             internal_errors=all_internal_errors,
         )
 
-    best = max(candidates, key=lambda c: (c.effective_score, len(c.response.operations), -c.tier))
+    best = _select_best_candidate(candidates)
 
-    # Avoid hammering a dead/degraded LLM with categorization calls right after extraction failed
+    # Pass the WINNING healthy parser (e.g., fb_parser on Tier 2 failover!) to categorizer
     allow_llm_cat = (best.tier in {1, 2}) and not best.degraded
     cat_stats = categorize_operations(
         best.response.operations,
         categories,
-        llm_categorizer=_make_llm_categorizer() if allow_llm_cat else None,
+        llm_categorizer=_make_llm_categorizer(best.parser) if allow_llm_cat else None,
     )
     total_llm_calls += int(cat_stats["categorizer_llm_calls"])
     final_degraded = best.degraded or bool(cat_stats.get("categorizer_llm_failed", False))

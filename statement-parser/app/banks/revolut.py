@@ -9,20 +9,18 @@ from app.core.money import (
     MatchedAmount,
     extract_symbol_amounts,
     is_pure_amount_token,
-    try_parse_amount,
 )
 from app.domain.models import RawTxn, SignSource
+from app.normalization.balance_sign import reconcile_signs_via_running_balance
 
 REVOLUT_ORPHAN_YEAR_RE = re.compile(r"^\.?\s*(20\d{2})\s*(?:г\.?|r\.?)?$", re.IGNORECASE)
 
-# Match FX rate lines even when prefixed by pipe cells ("| Курс Revolut ...")
 REVOLUT_RATE_LINE_RE = re.compile(
     r"(?:kypc|курс)\s+revolut\b|(?:курс|kypc)\s+(?:ecb|есв|ецб)\b|"
     r"revolut\s+rate\b|ecb\s+rate\b|kurs\s+revolut\b|kurs\s+ebc\b",
     re.IGNORECASE,
 )
 
-# Match fee lines even when preceded by pipe delimiters ("| Комиссия: 0,09€ | 8,72€")
 REVOLUT_COMMISSION_LINE_RE = re.compile(
     r"(?:^|\|)\s*(?:комиссия|fee|opłata|prowizja)\s*:",
     re.IGNORECASE,
@@ -87,8 +85,6 @@ _METADATA_PREFIXES = (
     "tytuł:",
 )
 
-_BALANCE_TOLERANCE = Decimal("0.05")
-
 
 def extract_revolut_summary_balances(text: str) -> tuple[float | None, float | None]:
     """Extracts Opening and Closing balance from Revolut Balance Summary table (RU/EN/PL, prefix/suffix symbols)."""
@@ -143,14 +139,7 @@ def _resolve_default_year(filtered_lines: list[str], period_to: str | None, peri
 
 
 def _extract_fx_original(rate_lines: list[str], statement_currency: str) -> tuple[Decimal | None, str | None]:
-    """
-    Extracts original foreign-currency amount from Revolut FX rate lines, e.g.:
-    - "Курс Revolut 1,00€ = 1,12$ (курс ECB * 1,00€ = 1,12$) | 9,76$" -> (9.76, "USD")
-    - "Курс Revolut 1 PLN = 0,23 EUR (€381.45)" -> (381.45, "EUR")
-    - "Revolut rate €1.00 = PLN 4.30 | PLN 43.00" -> (43.00, "PLN")
-    """
     for ln in rate_lines:
-        # Strip the "1,00X = Y" exchange-rate ratio pairs before looking for the actual transaction amount
         stripped_rates = re.sub(
             r"(?:[€$£₽]?\s*1(?:[.,]00)?\s*(?:[A-Z]{3}|[€$£₽]|zł)?\s*=\s*[€$£₽]?\s*\d+(?:[.,]\d{1,6})?\s*(?:[A-Z]{3}|[€$£₽]|zł)?)",
             " ",
@@ -163,7 +152,6 @@ def _extract_fx_original(rate_lines: list[str], statement_currency: str) -> tupl
             if a.currency and a.currency != statement_currency and a.value > 0
         ]
         if candidates:
-            # Prefer last foreign amount (typically the right-column or parenthesized total)
             chosen = candidates[-1]
             return abs(chosen.value), chosen.currency
     return None, None
@@ -179,64 +167,13 @@ def _extract_fee_note(fee_lines: list[str]) -> str | None:
     return "; ".join(parts) if parts else None
 
 
-def _reconcile_signs_via_running_balance(txns: list[RawTxn]) -> None:
-    """
-    Bank-grade deterministic sign proof using Revolut's per-row running balance.
-    Determines ascending vs descending statement order, then verifies/corrects any row
-    whose running balance delta mathematically proves INCOME vs EXPENSE.
-    """
-    bal_rows = [(i, try_parse_amount(t.running_balance), try_parse_amount(t.amount)) for i, t in enumerate(txns)]
-    valid = [(i, b, abs(a)) for i, b, a in bal_rows if b is not None and a is not None and a != 0]
-    if len(valid) < 2:
-        return
-
-    # Score chronological order: ascending (prev_bal +- amt == curr_bal) vs descending (curr_bal +- amt == prev_bal)
-    asc_hits = 0
-    desc_hits = 0
-    for idx in range(1, len(valid)):
-        _, prev_b, prev_a = valid[idx - 1]
-        _, curr_b, curr_a = valid[idx]
-        if abs((prev_b + curr_a) - curr_b) <= _BALANCE_TOLERANCE or abs((prev_b - curr_a) - curr_b) <= _BALANCE_TOLERANCE:
-            asc_hits += 1
-        if abs((curr_b + prev_a) - prev_b) <= _BALANCE_TOLERANCE or abs((curr_b - prev_a) - prev_b) <= _BALANCE_TOLERANCE:
-            desc_hits += 1
-
-    if asc_hits == 0 and desc_hits == 0:
-        return
-
-    is_ascending = asc_hits >= desc_hits
-    for idx in range(1, len(valid)):
-        prev_i, prev_b, prev_a = valid[idx - 1]
-        curr_i, curr_b, curr_a = valid[idx]
-        if is_ascending:
-            target_txn = txns[curr_i]
-            delta = curr_b - prev_b
-            amt = curr_a
-        else:
-            target_txn = txns[prev_i]
-            delta = prev_b - curr_b
-            amt = prev_a
-
-        if abs(delta - amt) <= _BALANCE_TOLERANCE:
-            if target_txn.sign_source in {SignSource.DEFAULT, SignSource.KEYWORD, SignSource.UNKNOWN}:
-                target_txn.raw_type = "INCOME"
-                target_txn.sign_source = SignSource.RUNNING_BALANCE
-                target_txn.confidence = max(target_txn.confidence, 0.97)
-        elif abs(delta + amt) <= _BALANCE_TOLERANCE and target_txn.sign_source in {
-            SignSource.DEFAULT,
-            SignSource.KEYWORD,
-            SignSource.UNKNOWN,
-        }:
-            target_txn.raw_type = "EXPENSE"
-            target_txn.sign_source = SignSource.RUNNING_BALANCE
-            target_txn.confidence = max(target_txn.confidence, 0.97)
-
-
 def parse_revolut_rows(
     lines: list[str],
     currency: str,
     period_from: str | None = None,
     period_to: str | None = None,
+    opening_balance: Decimal | float | None = None,
+    closing_balance: Decimal | float | None = None,
 ) -> list[RawTxn] | None:
     filtered = strip_revolut_rejected_lines(lines)
     start_idx: int | None = None
@@ -248,7 +185,7 @@ def parse_revolut_rows(
 
     col_bounds_map: dict[str, int] = {}
     search_from = start_idx if start_idx is not None else 0
-    for idx in range(search_from, min(len(filtered), search_from + 30)):
+    for idx in range(search_from, min(len(filtered), search_from + 120)):
         ln = filtered[idx]
         if "|" in ln:
             hdr_cells = [c.strip().lower() for c in ln.split("|")]
@@ -274,7 +211,6 @@ def parse_revolut_rows(
 
     default_year = _resolve_default_year(filtered, period_to=period_to, period_from=period_from)
 
-    # Tuple: (is_pending_section, block_lines)
     blocks: list[tuple[bool, list[str]]] = []
     in_pending_section = False
     in_pocket_section = False
@@ -294,8 +230,6 @@ def parse_revolut_rows(
         ):
             continue
 
-        # Section transitions — only standalone section headings (which may include a date range),
-        # never metadata lines (e.g., "Получатель: Ubr* Pending.uber.com") or multi-column table rows.
         is_metadata_or_row = low.startswith(_METADATA_PREFIXES) or (
             "|" in line and sum(1 for c in line.split("|") if c.strip()) >= 2
         )
@@ -366,7 +300,6 @@ def parse_revolut_rows(
         chosen_raw: str | None = None
         running_bal: Decimal | None = None
 
-        # Scan ALL non-rate lines (not only line 0!) so wrapped dates/descriptions still resolve columns
         if col_bounds_map and non_rate_lines:
             deb_i = col_bounds_map.get("debit")
             cred_i = col_bounds_map.get("credit")
@@ -380,7 +313,6 @@ def parse_revolut_rows(
                     if bal_amts:
                         running_bal = bal_amts[0].value
                 if chosen_raw is not None:
-                    # Capture continuation-line foreign currency amounts (e.g., Revolut "10 165,00 RUB" under "415,91 PLN")
                     if orig_amt is None:
                         for c_idx in (deb_i, cred_i):
                             if c_idx is not None and c_idx < len(cells) and cells[c_idx]:
@@ -526,7 +458,6 @@ def parse_revolut_rows(
             sign_source = SignSource.DEFAULT
             confidence = 0.80
 
-        # Also scan continuation lines for standalone foreign-currency amounts when no column map was used
         if orig_amt is None and len(non_rate_lines) > 1:
             for cont_ln in non_rate_lines[1:]:
                 if cont_ln.strip().lower().startswith(_METADATA_PREFIXES):
@@ -568,5 +499,9 @@ def parse_revolut_rows(
     if not txns:
         return None
 
-    _reconcile_signs_via_running_balance(txns)
+    reconcile_signs_via_running_balance(
+        txns,
+        opening_balance=opening_balance,
+        closing_balance=closing_balance,
+    )
     return txns

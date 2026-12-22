@@ -21,13 +21,15 @@ from openai import (
 )
 from pydantic import BaseModel, ValidationError
 
+from app.banks.common import extract_opening_and_closing_balances, extract_period
 from app.banks.detector import detect_bank_and_currency, detect_statement_timezone
 from app.banks.normalizers import split_header_and_operation_lines
 from app.core.config import settings
+from app.core.dates import detect_us_date_order
 from app.domain.models import QualityReport, SignSource
+from app.enrichment.rules import GENERIC_CATEGORY_NAMES
 from app.llm.chunker import chunk_lines, deduplicate_boundary_operations
 from app.llm.prompts import (
-    FEW_SHOT_EXAMPLES,
     build_categorization_prompt,
     build_extraction_prompt,
     build_vision_user_prompt,
@@ -73,12 +75,65 @@ def _get_shared_client(base_url: str, api_key: str, timeout: int) -> OpenAI:
         return client
 
 
+def close_shared_clients() -> None:
+    """Closes pooled OpenAI/httpx clients cleanly on service shutdown."""
+    with _CLIENT_POOL_LOCK:
+        for client in _CLIENT_POOL.values():
+            try:
+                client.close()
+            except Exception:
+                logger.debug("Ignoring error closing OpenAI client", exc_info=True)
+        _CLIENT_POOL.clear()
+
+
 def _is_transient_status(exc: Exception) -> bool:
     if isinstance(exc, (InternalServerError, APITimeoutError, APIConnectionError)):
         return True
     if isinstance(exc, APIStatusError):
         return exc.status_code in {408, 429, 500, 502, 503, 504}
     return False
+
+
+def _merge_chunk_results(
+    results: dict[int, tuple[Any, bool, str | None]],
+    total_chunks: int,
+    *,
+    error_prefix: str,
+) -> tuple[
+    list[tuple[int, dict]],
+    RawStatementHeader | None,
+    float | None,
+    str | None,
+    int,
+    list[str],
+]:
+    """Shared aggregator for parallel text chunks and Vision page batches."""
+    indexed_raw_ops: list[tuple[int, dict]] = []
+    header: RawStatementHeader | None = None
+    tail_closing_balance: float | None = None
+    tail_period_to: str | None = None
+    valid_calls = 0
+    internal_errors: list[str] = []
+
+    for idx in range(total_chunks):
+        parsed_res, ok, err = results[idx]
+        if not ok:
+            internal_errors.append(f"{error_prefix}_{idx + 1}_of_{total_chunks}:{err}")
+            continue
+        valid_calls += 1
+        if idx == 0 and isinstance(parsed_res, RawFullStatementExtraction):
+            header = parsed_res.header
+            for op in parsed_res.operations:
+                indexed_raw_ops.append((idx, {**op.model_dump(), "sign_source": SignSource.LLM}))
+        elif isinstance(parsed_res, RawChunkExtraction):
+            for op in parsed_res.operations:
+                indexed_raw_ops.append((idx, {**op.model_dump(), "sign_source": SignSource.LLM}))
+            if parsed_res.closing_balance is not None:
+                tail_closing_balance = parsed_res.closing_balance
+            if parsed_res.period_to is not None:
+                tail_period_to = parsed_res.period_to
+
+    return indexed_raw_ops, header, tail_closing_balance, tail_period_to, valid_calls, internal_errors
 
 
 class LLMStatementParser:
@@ -146,13 +201,31 @@ class LLMStatementParser:
         request_timeout: float | None = None,
         deadline_monotonic: float | None = None,
     ) -> tuple[BaseModel | None, bool, str | None]:
-        if not self.breaker.allow_request():
-            return None, False, "circuit_open"
+        with self.breaker.probe() as allowed:
+            if not allowed:
+                return None, False, "circuit_open"
+            return self._call_structured_inner(
+                system_prompt=system_prompt,
+                user_content=user_content,
+                response_model=response_model,
+                max_attempts=max_attempts,
+                request_timeout=request_timeout,
+                deadline_monotonic=deadline_monotonic,
+            )
 
+    def _call_structured_inner(
+        self,
+        system_prompt: str,
+        user_content: str | list[dict[str, Any]],
+        response_model: type[BaseModel],
+        max_attempts: int | None = None,
+        request_timeout: float | None = None,
+        deadline_monotonic: float | None = None,
+    ) -> tuple[BaseModel | None, bool, str | None]:
         last_error: str | None = None
         extra_kwargs = self._build_request_kwargs()
         attempts = max(1, max_attempts if max_attempts is not None else self.max_retries)
-        limiter = get_concurrency_limiter()
+        limiter = get_concurrency_limiter(self.base_url, self.model)
         per_req_cap = request_timeout or float(settings.llm_request_timeout_seconds)
 
         for attempt in range(1, attempts + 1):
@@ -270,7 +343,7 @@ class LLMStatementParser:
             return {}
 
         specific_categories = [
-            c for c in categories if c.name.strip().lower() not in {"без категории", "uncategorized", "другое", "other"}
+            c for c in categories if c.name.strip().lower() not in GENERIC_CATEGORY_NAMES
         ]
         prompt_categories = specific_categories or categories
         system_prompt = build_categorization_prompt(prompt_categories)
@@ -303,14 +376,15 @@ class LLMStatementParser:
         full_doc = "\n".join(pages)
         detected_bank, detected_cur = detect_bank_and_currency(full_doc, fallback_currency)
         statement_tz = detect_statement_timezone(detected_bank, full_doc)
+        det_open, det_close = extract_opening_and_closing_balances(full_doc)
+        det_p_from, det_p_to = extract_period(full_doc)
+        prefer_us_dates = detect_us_date_order(op_lines)
         effective_currency = detected_cur or fallback_currency
-        internal_errors: list[str] = []
 
         if self.is_local_ollama:
             effective_chunk = min(chunk_size, 10)
             effective_max_chars = max_chunk_chars
         elif self.is_gemini:
-            # Large context window: fit typical 30-80 op statements in 1 single LLM call
             effective_chunk = max(chunk_size, 80)
             effective_max_chars = max(max_chunk_chars, 26000)
         else:
@@ -324,6 +398,7 @@ class LLMStatementParser:
         tail_period_to: str | None = None
         valid_calls = 0
         total_calls = 0
+        internal_errors: list[str] = []
 
         if not chunks:
             if header_text.strip():
@@ -344,12 +419,13 @@ class LLMStatementParser:
         else:
             full_prompt = build_extraction_prompt(prompt_strategy, include_header_rules=True)
             chunk_prompt = build_extraction_prompt(prompt_strategy, include_header_rules=False)
+            hdr_hint = f" | Columns: {table_header}" if table_header else ""
 
             def _process_indexed_chunk(item: tuple[int, list[str]]) -> tuple[Any, bool, str | None]:
                 idx, lines_batch = item
                 if idx == 0:
                     user_prompt = (
-                        f"Bank: {detected_bank or 'unknown'} | Default currency: {effective_currency}\n"
+                        f"Bank: {detected_bank or 'unknown'} | Default currency: {effective_currency}{hdr_hint}\n"
                         f"Header:\n{header_text}\n\n"
                         "Transactions:\n" + "\n".join(lines_batch)
                     )
@@ -363,7 +439,6 @@ class LLMStatementParser:
                         return parsed, True, None
                     return None, False, err
 
-                hdr_hint = f" | Columns: {table_header}" if table_header else ""
                 user_prompt = (
                     f"Bank: {detected_bank or 'unknown'} | Account currency: {effective_currency}{hdr_hint}\n"
                     + "\n".join(lines_batch)
@@ -380,33 +455,38 @@ class LLMStatementParser:
 
             total_calls = len(chunks)
             results = self._run_parallel_batches(list(enumerate(chunks)), _process_indexed_chunk)
+            (
+                indexed_raw_ops,
+                header,
+                tail_closing_balance,
+                tail_period_to,
+                valid_calls,
+                internal_errors,
+            ) = _merge_chunk_results(results, len(chunks), error_prefix="chunk")
 
-            for idx in range(len(chunks)):
-                parsed_res, ok, err = results[idx]
-                if not ok:
-                    internal_errors.append(f"chunk_{idx + 1}_of_{len(chunks)}:{err}")
-                    continue
-                valid_calls += 1
-                if idx == 0 and isinstance(parsed_res, RawFullStatementExtraction):
-                    header = parsed_res.header
-                    for op in parsed_res.operations:
-                        indexed_raw_ops.append((idx, {**op.model_dump(), "sign_source": SignSource.LLM}))
-                elif isinstance(parsed_res, RawChunkExtraction):
-                    for op in parsed_res.operations:
-                        indexed_raw_ops.append((idx, {**op.model_dump(), "sign_source": SignSource.LLM}))
-                    if parsed_res.closing_balance is not None:
-                        tail_closing_balance = parsed_res.closing_balance
-                    if parsed_res.period_to is not None:
-                        tail_period_to = parsed_res.period_to
-
-        raw_ops = deduplicate_boundary_operations(indexed_raw_ops)
+        # Text chunks are strictly disjoint atomic blocks: do NOT drop legitimate identical same-day purchases
+        raw_ops = [op for _, op in indexed_raw_ops]
 
         doc_currency = (header.currency if header and header.currency else effective_currency).upper()
         bank_name = detected_bank or (header.bank_name if header else None)
-        closing_balance = (
-            header.closing_balance if header and header.closing_balance is not None else tail_closing_balance
+        opening_balance = (
+            header.opening_balance if header and header.opening_balance is not None else det_open
         )
-        period_to = header.period_to if header and header.period_to else tail_period_to
+        # On multi-chunk statements, the final chunk's closing_balance is authoritative over chunk 0
+        if len(chunks) > 1 and tail_closing_balance is not None:
+            closing_balance: float | None = tail_closing_balance
+        elif header and header.closing_balance is not None:
+            closing_balance = header.closing_balance
+        else:
+            closing_balance = tail_closing_balance if tail_closing_balance is not None else det_close
+
+        period_from = (header.period_from if header and header.period_from else det_p_from)
+        if len(chunks) > 1 and tail_period_to:
+            period_to: str | None = tail_period_to
+        elif header and header.period_to:
+            period_to = header.period_to
+        else:
+            period_to = tail_period_to or det_p_to
 
         response, quality = normalize_and_validate(
             raw_operations=raw_ops,
@@ -415,10 +495,11 @@ class LLMStatementParser:
             bank_name=bank_name,
             header_currency=doc_currency,
             statement_timezone=statement_tz,
-            period_from=header.period_from if header else None,
+            period_from=period_from,
             period_to=period_to,
-            opening_balance=header.opening_balance if header else None,
+            opening_balance=opening_balance,
             closing_balance=closing_balance,
+            prefer_us_dates=prefer_us_dates,
         )
 
         stats = {
@@ -432,25 +513,6 @@ class LLMStatementParser:
         }
         return response, quality, stats
 
-    def parse_pages(
-        self,
-        pages: list[str],
-        categories: list[CategoryInput],
-        fallback_currency: str = "BYN",
-        chunk_size: int = 75,
-        prompt_strategy: Literal["few_shot", "zero_shot"] = "zero_shot",
-        max_chunk_chars: int = 2800,
-    ) -> tuple[StatementParseResponse, dict]:
-        response, _quality, stats = self.parse_pages_with_quality(
-            pages=pages,
-            categories=categories,
-            fallback_currency=fallback_currency,
-            chunk_size=chunk_size,
-            prompt_strategy=prompt_strategy,
-            max_chunk_chars=max_chunk_chars,
-        )
-        return response, stats
-
     def parse_images_with_quality(
         self,
         page_images: list[bytes],
@@ -459,15 +521,8 @@ class LLMStatementParser:
         prompt_strategy: Literal["few_shot", "zero_shot"] = "zero_shot",
         pages_per_call: int = 3,
         deadline_monotonic: float | None = None,
+        extra_header_text: str = "",
     ) -> tuple[StatementParseResponse, QualityReport, dict]:
-        internal_errors: list[str] = []
-        indexed_raw_ops: list[tuple[int, dict]] = []
-        header: RawStatementHeader | None = None
-        tail_closing_balance: float | None = None
-        tail_period_to: str | None = None
-        valid_calls = 0
-        total_calls = 0
-
         batches = [page_images[i : i + pages_per_call] for i in range(0, len(page_images), pages_per_call)]
         if not batches:
             response, quality = normalize_and_validate([], categories, fallback_currency)
@@ -496,7 +551,11 @@ class LLMStatementParser:
 
         def _process_vision_batch(item: tuple[int, list[bytes]]) -> tuple[Any, bool, str | None]:
             idx, batch = item
-            text_part = build_vision_user_prompt(is_first_batch=(idx == 0), fallback_currency=fallback_currency)
+            text_part = build_vision_user_prompt(
+                is_first_batch=(idx == 0),
+                fallback_currency=fallback_currency,
+                header_hint=extra_header_text if idx == 0 else "",
+            )
             if idx == 0:
                 parsed, ok, err = self._call_structured(
                     full_prompt,
@@ -520,32 +579,50 @@ class LLMStatementParser:
 
         total_calls = len(batches)
         results = self._run_parallel_batches(list(enumerate(batches)), _process_vision_batch)
+        (
+            indexed_raw_ops,
+            header,
+            tail_closing_balance,
+            tail_period_to,
+            valid_calls,
+            internal_errors,
+        ) = _merge_chunk_results(results, len(batches), error_prefix="vision_batch")
 
-        for idx in range(len(batches)):
-            parsed_res, ok, err = results[idx]
-            if not ok:
-                internal_errors.append(f"vision_batch_{idx + 1}_of_{len(batches)}:{err}")
-                continue
-            valid_calls += 1
-            if idx == 0 and isinstance(parsed_res, RawFullStatementExtraction):
-                header = parsed_res.header
-                for op in parsed_res.operations:
-                    indexed_raw_ops.append((idx, {**op.model_dump(), "sign_source": SignSource.LLM}))
-            elif isinstance(parsed_res, RawChunkExtraction):
-                for op in parsed_res.operations:
-                    indexed_raw_ops.append((idx, {**op.model_dump(), "sign_source": SignSource.LLM}))
-                if parsed_res.closing_balance is not None:
-                    tail_closing_balance = parsed_res.closing_balance
-                if parsed_res.period_to is not None:
-                    tail_period_to = parsed_res.period_to
+        raw_ops = deduplicate_boundary_operations(indexed_raw_ops, boundary_window=1)
 
-        raw_ops = deduplicate_boundary_operations(indexed_raw_ops)
-        doc_currency = (header.currency if header and header.currency else fallback_currency).upper()
-        bank_name = header.bank_name if header else None
-        closing_balance = (
-            header.closing_balance if header and header.closing_balance is not None else tail_closing_balance
+        det_bank, det_cur = (
+            detect_bank_and_currency(extra_header_text, fallback_currency)
+            if extra_header_text.strip()
+            else (None, fallback_currency)
         )
-        period_to = header.period_to if header and header.period_to else tail_period_to
+        det_open, det_close = (
+            extract_opening_and_closing_balances(extra_header_text)
+            if extra_header_text.strip()
+            else (None, None)
+        )
+        det_p_from, det_p_to = extract_period(extra_header_text) if extra_header_text.strip() else (None, None)
+
+        doc_currency = (header.currency if header and header.currency else det_cur).upper()
+        bank_name = det_bank or (header.bank_name if header else None)
+        statement_tz = detect_statement_timezone(bank_name, extra_header_text)
+
+        opening_balance = (
+            header.opening_balance if header and header.opening_balance is not None else det_open
+        )
+        if len(batches) > 1 and tail_closing_balance is not None:
+            closing_balance: float | None = tail_closing_balance
+        elif header and header.closing_balance is not None:
+            closing_balance = header.closing_balance
+        else:
+            closing_balance = tail_closing_balance if tail_closing_balance is not None else det_close
+
+        period_from = (header.period_from if header and header.period_from else det_p_from)
+        if len(batches) > 1 and tail_period_to:
+            period_to: str | None = tail_period_to
+        elif header and header.period_to:
+            period_to = header.period_to
+        else:
+            period_to = tail_period_to or det_p_to
 
         response, quality = normalize_and_validate(
             raw_operations=raw_ops,
@@ -553,9 +630,10 @@ class LLMStatementParser:
             fallback_currency=fallback_currency,
             bank_name=bank_name,
             header_currency=doc_currency,
-            period_from=header.period_from if header else None,
+            statement_timezone=statement_tz,
+            period_from=period_from,
             period_to=period_to,
-            opening_balance=header.opening_balance if header else None,
+            opening_balance=opening_balance,
             closing_balance=closing_balance,
         )
 
@@ -571,22 +649,5 @@ class LLMStatementParser:
         }
         return response, quality, stats
 
-    def parse_images(
-        self,
-        page_images: list[bytes],
-        categories: list[CategoryInput],
-        fallback_currency: str = "BYN",
-        prompt_strategy: Literal["few_shot", "zero_shot"] = "zero_shot",
-        pages_per_call: int = 3,
-    ) -> tuple[StatementParseResponse, dict]:
-        response, _quality, stats = self.parse_images_with_quality(
-            page_images=page_images,
-            categories=categories,
-            fallback_currency=fallback_currency,
-            prompt_strategy=prompt_strategy,
-            pages_per_call=pages_per_call,
-        )
-        return response, stats
 
-
-__all__ = ["FEW_SHOT_EXAMPLES", "LLMStatementParser", "model_supports_vision"]
+__all__ = ["LLMStatementParser", "close_shared_clients", "model_supports_vision"]

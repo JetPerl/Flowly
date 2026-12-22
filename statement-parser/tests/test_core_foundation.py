@@ -14,12 +14,12 @@ from app.core.money import (
     STRICT_CELL_AMOUNT_RE,
     STRICT_CURRENCY_AMOUNT_RE,
     STRICT_DECIMAL_AMOUNT_RE,
-    STRICT_SYMBOL_AMOUNT_RE,
+    extract_symbol_amounts,
     parse_amount,
     try_parse_amount,
 )
 from app.domain.models import RawTxn, SignSource
-from app.normalization.normalizer import validate_and_build_response
+from app.normalization.normalizer import normalize_and_validate
 
 
 @pytest.mark.parametrize(
@@ -79,7 +79,7 @@ def test_strict_amount_regexes_prevent_gluing_and_date_capture() -> None:
     # P0-4: не захватывает фрагменты дат вида 01.11.2026
     balance_line = "Остаток на начало 01.11.2026 | 150,00 BYN"
     assert [m.group(1) for m in STRICT_CELL_AMOUNT_RE.finditer(balance_line)] == ["150,00"]
-    assert [m.group(1) for m in STRICT_SYMBOL_AMOUNT_RE.finditer("01.11.2026 15,00€")] == ["15,00"]
+    assert [a.raw_number for a in extract_symbol_amounts("01.11.2026 15,00€")] == ["15,00"]
 
 
 def test_currency_normalization_and_homoglyphs() -> None:
@@ -117,7 +117,7 @@ def test_dates_precision_and_year_repair() -> None:
 
 
 def test_validator_accepts_thousand_grouped_amounts_p0_7() -> None:
-    res = validate_and_build_response(
+    res, _ = normalize_and_validate(
         raw_operations=[
             {"date_time": "2026-01-10", "amount": "1,234.56", "currency": "EUR", "type": "EXPENSE"},
             {"date_time": "2026-01-11", "amount": "1.234,56", "currency": "EUR", "type": "INCOME"},

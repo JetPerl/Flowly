@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 
 from openai import InternalServerError
 
+from app.banks.csv_parser import parse_money_flow_csv_with_quality
 from app.banks.detector import BANK_REVOLUT, BANK_SBER, detect_bank_and_currency
-from app.banks.moneyflow_csv import parse_money_flow_csv_with_quality
 from app.banks.normalizers import preprocess_sberbank_lines
 from app.banks.registry import parse_deterministic
 from app.domain.models import PageContent

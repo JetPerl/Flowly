@@ -243,7 +243,7 @@ export function useStatementImport() {
       return;
     }
     if (!selectedFile) {
-      Alert.alert('Выберите файл', 'Прикрепите выписку в формате PDF, CSV, PNG или JPG.');
+      Alert.alert('Выберите файл', 'Прикрепите выписку в формате PDF, CSV, XLSX, PNG или JPG.');
       return;
     }
 

@@ -1,8 +1,8 @@
 from datetime import datetime
 
-from app.banks.registry import parse_with_deterministic_router
+from app.banks.registry import parse_deterministic
 from app.enrichment.categorizer import categorize_operations, normalize_merchant
-from app.normalization.normalizer import validate_and_build_response
+from app.normalization.normalizer import normalize_and_validate
 from app.orchestration.cache import StatementParseCache, build_cache_key
 from app.schemas import CategoryInput, OperationType, ParsedOperation, TransferDirection
 
@@ -40,7 +40,7 @@ def test_validator_repairs_hallucinated_year_outside_statement_period() -> None:
         },
     ]
 
-    res = validate_and_build_response(
+    res, _ = normalize_and_validate(
         raw_operations=raw_ops,
         categories=cats,
         fallback_currency="BYN",
@@ -96,7 +96,7 @@ def test_transfer_classifier_handles_cash_p2p_and_keeps_erip_as_expense() -> Non
         },
     ]
 
-    res = validate_and_build_response(
+    res, _ = normalize_and_validate(
         raw_operations=raw_ops,
         categories=cats,
         fallback_currency="BYN",
@@ -193,7 +193,7 @@ def test_structured_table_fast_path_parses_bnb_statement_with_homoglyphs() -> No
 05.10.2026 15:44:13 | 01.10.2026 18: 49:02 | Безналичная оплата | Hello | - 7.35 ΒΥΝ | - 7.35 ΒΥΝ | 92.65 ΒΥΝ | BLR MINSK | 7512
 В обработке | 26.11.2026 10:59:28 | Безналичная оплата | SHOP SEM PYATNITS | - 3.84 ΒΥΝ | - 3.84 ΒΥΝ | 88.81 ΒΥΝ | MINSK, BLR | 5921
 """
-    res = parse_with_deterministic_router(bnb_text, categories=cats, fallback_currency="BYN")
+    res, _ = parse_deterministic(bnb_text, categories=cats, fallback_currency="BYN")
     categorize_operations(res.operations, cats)
 
     assert res.bank_name == "ОАО «БНБ-Банк»"
@@ -212,7 +212,7 @@ def test_parse_cache_returns_deep_copy_for_identical_inputs() -> None:
     cats = _sample_categories()
     key = build_cache_key(b"pdf-bytes", "BYN", cats, "hybrid", "zero_shot", "gemini")
 
-    res = validate_and_build_response([], cats, "BYN", bank_name="БНБ-Банк")
+    res, _ = normalize_and_validate([], cats, "BYN", bank_name="БНБ-Банк")
     cache.set(key, res, {"route": "regex_fast_path"})
 
     hit = cache.get(key)
@@ -246,7 +246,7 @@ def test_alfabank_fast_path_parses_integer_amounts_refunds_and_erip_self_transfe
 26.11.2026 | БУРНОС ИЛЬЯ ЮРЬЕВИЧ Перевод через А К в рамках одного ФЛэл, . сообщ. от 26.11.2026 | -30 BYN | -30 BYN
 29.06.2026 | WILDBERRIES | 37.03 ΒΥΝ | 37.03 ΒΥΝ
 """
-    res = parse_with_deterministic_router(alfa_text, categories=cats, fallback_currency="BYN")
+    res, _ = parse_deterministic(alfa_text, categories=cats, fallback_currency="BYN")
     categorize_operations(res.operations, cats)
 
     assert res.summary.is_balance_verified is True

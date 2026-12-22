@@ -3,7 +3,6 @@ from app.domain.models import (
     QualityReport,
     RawTxn,
     SignSource,
-    StatementHeader,
 )
 
 __all__ = [
@@ -11,5 +10,4 @@ __all__ = [
     "QualityReport",
     "RawTxn",
     "SignSource",
-    "StatementHeader",
 ]

@@ -104,6 +104,7 @@ export function getFileFormatLabel(file: StatementUploadFile): string {
   }
   const mime = (file.mimeType || '').toLowerCase();
   if (mime.includes('pdf')) return 'PDF';
+  if (mime.includes('spreadsheetml') || mime.includes('xlsx')) return 'XLSX';
   if (mime.includes('csv') || mime.includes('excel')) return 'CSV';
   if (mime.includes('png')) return 'PNG';
   if (mime.includes('jpeg') || mime.includes('jpg')) return 'JPG';

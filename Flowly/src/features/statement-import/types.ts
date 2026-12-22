@@ -16,9 +16,10 @@ export const SUPPORTED_MIME_TYPES = [
   'text/csv',
   'text/comma-separated-values',
   'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'image/png',
   'image/jpeg',
 ];
 
-export const SUPPORTED_FORMAT_LABELS = ['PDF', 'CSV', 'PNG', 'JPG'] as const;
+export const SUPPORTED_FORMAT_LABELS = ['PDF', 'CSV', 'XLSX', 'PNG', 'JPG'] as const;
 

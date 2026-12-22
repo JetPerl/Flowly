@@ -1,7 +1,7 @@
 [project]
 name = "statement-parser"
 version = "0.1.0"
-description = "Add your description here"
+description = "Universal hybrid bank statement parser (Data-Driven Tier 0 + Resilient Multi-Tier LLM/Vision)"
 readme = "README.md"
 authors = [
     { name = "Бурнос Илья", email = "ilyaburnas@gmail.com" }
@@ -10,9 +10,11 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
     "openai>=3.60.0",
+    "openpyxl>=3.1.5",
     "pdfplumber>=0.11.11",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.3",
+    "pyjwt>=2.15.1",
     "pymupdf>=2.2",
     "pytesseract>=0.3.13",
     "python-multipart>=0.0.34",
@@ -25,6 +27,7 @@ dev = [
     "httpx>=0.29.0",
     "matplotlib>=3.11.2",
     "pandas>=3.1.1",
+    "psutil>=7.2.2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

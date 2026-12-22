@@ -96,8 +96,13 @@ class SyntheticOp:
     sber_category: str
     flowly_category_id: int | None
     note: str
+    transfer_direction: str | None = None  # INCOMING | OUTGOING (for TRANSFER)
     is_pending: bool = False
     is_zero_noise: bool = False  # например, капитализация 0.00 BYN в БНБ
+
+
+def _is_credit(op: SyntheticOp) -> bool:
+    return op.op_type == "INCOME" or (op.op_type == "TRANSFER" and op.transfer_direction == "INCOMING")
 
 
 def _cents(rng: random.Random, low: float, high: float) -> Decimal:
@@ -178,25 +183,33 @@ def _generate_operations(
             continue
 
         if roll < 0.14:
-            # Пополнение / доход
+            # Пополнение / входящий перевод / возврат / кэшбэк
             if currency == "RUB":
                 amt = _cents(rng, 1000, 15000)
                 merchant = rng.choice(["Перевод от И. Алексей Петрович", "VKLAD-KARTA"])
-                cat_id = 16 if "Перевод" in merchant else 14
+                op_type = "TRANSFER"
+                transfer_dir: str | None = "INCOMING"
+                cat_id: int | None = None
                 sber_cat = "Перевод на карту" if "Перевод" in merchant else "Прочие операции"
             else:
                 amt = _cents(rng, 25, 450)
                 if bank == "ALFA" and rng.random() < 0.25:
                     merchant = "WILDBERRIES"
+                    op_type = "INCOME"
+                    transfer_dir = None
                     cat_id = 17
                     note = "WILDBERRIES (возврат средств)"
                 elif bank == "ALFA" and rng.random() < 0.3:
                     merchant = "Альфа-Бонус"
+                    op_type = "INCOME"
+                    transfer_dir = None
                     cat_id = 15
                     note = 'Зачисление бонусов по программе лояльности "Альфа-Бонус"'
                 else:
                     merchant = "BNB-Bank Cash" if bank == "BNB" else "ПОПОЛНЕНИЕ КАРТСЧЕТОВ ТЕРМИНАЛ 2709"
-                    cat_id = 14
+                    op_type = "TRANSFER"
+                    transfer_dir = "INCOMING"
+                    cat_id = None
                     note = merchant
                 sber_cat = "Пополнение"
 
@@ -207,13 +220,14 @@ def _generate_operations(
                     amount=amt,
                     op_amount=amt,
                     currency=currency,
-                    op_type="INCOME",
+                    op_type=op_type,
                     merchant=merchant,
                     city="MINSK" if currency == "BYN" else "MOSCOW",
                     mcc="6536" if bank == "BNB" else None,
                     sber_category=sber_cat,
                     flowly_category_id=cat_id,
                     note=note if currency == "BYN" else merchant,
+                    transfer_direction=transfer_dir,
                 )
             )
         elif roll < 0.24:
@@ -234,6 +248,7 @@ def _generate_operations(
                         sber_category="Перевод с карты",
                         flowly_category_id=None,
                         note="Перевод на копилку по механике От округлений",
+                        transfer_direction="OUTGOING",
                     )
                 )
             else:
@@ -252,19 +267,24 @@ def _generate_operations(
                         sber_category="Перевод с карты",
                         flowly_category_id=None,
                         note="KARTA-VKLAD" if bank == "SBER" else "Перевод между счетами",
+                        transfer_direction="OUTGOING",
                     )
                 )
         else:
-            # Обычный расход
+            # Обычный расход (или P2P-перевод с комиссией в Альфе)
             merch, mcc, city, sber_cat, cat_id, lo, hi = rng.choice(merchants)
             amt = _cents(rng, lo, hi)
             # Краевой случай Альфы: P2P с комиссией (сумма в валюте счёта != сумме операции)
             op_amt = amt
+            op_type = "EXPENSE"
+            transfer_dir = None
             if bank == "ALFA" and rng.random() < 0.08:
                 op_amt = amt
                 amt = amt + Decimal("1.24")
                 merch = "ALFA P2P WEB INSNC"
-                cat_id = 12
+                op_type = "TRANSFER"
+                transfer_dir = "OUTGOING"
+                cat_id = None
 
             ops.append(
                 SyntheticOp(
@@ -273,13 +293,14 @@ def _generate_operations(
                     amount=amt,
                     op_amount=op_amt,
                     currency=currency,
-                    op_type="EXPENSE",
+                    op_type=op_type,
                     merchant=merch,
                     city=city,
                     mcc=mcc,
                     sber_category=sber_cat,
                     flowly_category_id=cat_id,
                     note=f"{cur_dt.strftime('%Y%m%d')} {city} Покупка товара / получение услуг {merch}",
+                    transfer_direction=transfer_dir,
                 )
             )
 
@@ -308,7 +329,7 @@ def _build_ground_truth(
             skipped_zero += 1
             continue
 
-        if op.op_type == "INCOME":
+        if _is_credit(op):
             total_income += op.amount
         else:
             total_expense += op.amount
@@ -319,6 +340,7 @@ def _build_ground_truth(
                 "amount": float(op.amount),
                 "currency": op.currency,
                 "type": op.op_type,
+                "transferDirection": op.transfer_direction,
                 "merchant": op.merchant,
                 "city": op.city,
                 "mcc": op.mcc,
@@ -386,7 +408,7 @@ def generate_alfa_pdf(out_path: Path, rng: random.Random, doc_id: str, op_count:
         for col in ("Дата", "Примечание", "Сумма в валюте счета", "Сумма в валюте операции"):
             hdr.cell(col)
         for op in reversed(ops):
-            sign = "" if op.op_type == "INCOME" else "-"
+            sign = "" if _is_credit(op) else "-"
             row = table.row()
             row.cell(op.posting_dt.strftime("%d.%m.%Y"))
             row.cell(op.note)
@@ -409,7 +431,7 @@ def generate_sber_pdf(out_path: Path, rng: random.Random, doc_id: str, op_count:
     running = opening
     balances: list[Decimal] = []
     for op in ops:
-        running = running + op.amount if op.op_type == "INCOME" else running - op.amount
+        running = running + op.amount if _is_credit(op) else running - op.amount
         balances.append(running)
 
     pdf = _make_pdf("P")
@@ -444,7 +466,7 @@ def generate_sber_pdf(out_path: Path, rng: random.Random, doc_id: str, op_count:
         for op, bal in reversed(list(zip(ops, balances))):
             auth = rng.randint(100000, 999999)
             # Инверсия знака Сбербанка: доход с "+", расход БЕЗ "-"
-            amt_str = f"+{_fmt_ru_amount(op.amount)}" if op.op_type == "INCOME" else _fmt_ru_amount(op.amount)
+            amt_str = f"+{_fmt_ru_amount(op.amount)}" if _is_credit(op) else _fmt_ru_amount(op.amount)
             row = table.row()
             row.cell(f"{op.dt.strftime('%d.%m.%Y %H:%M')}\n{op.posting_dt.strftime('%d.%m.%Y')} {auth}")
             row.cell(f"{op.sber_category}\n{op.merchant}. Операция по карте ****3258")
@@ -467,7 +489,7 @@ def generate_bnb_pdf(out_path: Path, rng: random.Random, doc_id: str, op_count: 
     balances: list[Decimal] = []
     for op in ops:
         if not op.is_zero_noise:
-            running = running + op.amount if op.op_type == "INCOME" else running - op.amount
+            running = running + op.amount if _is_credit(op) else running - op.amount
         balances.append(running)
 
     pdf = _make_pdf("L")  # Альбомная ориентация для 9 колонок БНБ
@@ -510,7 +532,7 @@ def generate_bnb_pdf(out_path: Path, rng: random.Random, doc_id: str, op_count: 
                 desc = ""
                 op_amt_str = "0.00 BYN"
                 acc_amt_str = "0.00 BYN"
-            elif op.op_type == "INCOME":
+            elif _is_credit(op):
                 op_kind = (
                     "Комиссионное вознаграждение (money-back)"
                     if op.op_amount == Decimal("0.00")

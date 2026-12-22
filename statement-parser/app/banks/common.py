@@ -14,7 +14,7 @@ _CLOSING_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _DATE_STRIP_RE = re.compile(r"\b(?:\d{2}[./]\d{2}[./]\d{4}|\d{4}-\d{2}-\d{2})\b")
-_ALLOWED_BETWEEN_LABEL_AND_AMT_RE = re.compile(r"^[\s:|()\-–—]*$")
+_ALLOWED_BETWEEN_LABEL_AND_AMT_RE = re.compile(r"^[\s:|,;()\-–—]*$")
 
 # Explicit status-column rejection tokens (safe on status columns)
 REJECTED_STATUS_TOKENS: tuple[str, ...] = (

@@ -24,9 +24,10 @@ from app.banks.normalizers import (
 from app.banks.revolut import extract_revolut_summary_balances, parse_revolut_rows
 from app.banks.sber import extract_sberbank_summary, parse_sberbank_rows
 from app.banks.table_parser import MCC_RE, parse_structured_tables
-from app.core.dates import STANDARD_DATE_RE
+from app.core.dates import STANDARD_DATE_RE, detect_us_date_order
 from app.core.money import STRICT_DECIMAL_AMOUNT_RE
 from app.domain.models import QualityReport, RawTxn, SignSource
+from app.normalization.balance_sign import reconcile_signs_via_running_balance
 from app.normalization.normalizer import normalize_and_validate
 from app.schemas import CategoryInput, StatementParseResponse
 
@@ -92,11 +93,12 @@ def parse_deterministic(
     fallback_currency: str = "BYN",
 ) -> tuple[StatementParseResponse, QualityReport]:
     """
-    Modular deterministic router (Tier 0):
-    1) Normalizes text and scores bank/currency/timezone.
+    Universal Tier 0 Deterministic Engine:
+    1) Normalizes text (including Unicode minus) and detects currency, timezone, and optional header-only bank adapter.
     2) Extracts statement period and header control balances.
-    3) Runs bank plugin -> universal table parser -> regex fallback.
-    4) Normalizes, reconciles balances & running balances, and evaluates QualityReport.
+    3) Runs optional thin header-only adapter -> universal data-driven table parser -> regex fallback.
+    4) Applies bank-agnostic running-balance sign proof across ALL routes.
+    5) Normalizes, reconciles balances & running balance chain, and evaluates QualityReport.
     """
     normalized = normalize_text(text)
     bank_name, currency = detect_bank_and_currency(normalized, fallback_currency)
@@ -117,10 +119,18 @@ def parse_deterministic(
         closing = closing if closing is not None else sber_close
 
     lines = [ln.strip() for ln in normalized.splitlines() if ln.strip()]
+    prefer_us_dates = detect_us_date_order(lines)
 
     raw_txns: list[RawTxn] | None = None
     if bank_name == BANK_REVOLUT:
-        raw_txns = parse_revolut_rows(lines, currency, period_from=period_from, period_to=period_to)
+        raw_txns = parse_revolut_rows(
+            lines,
+            currency,
+            period_from=period_from,
+            period_to=period_to,
+            opening_balance=opening,
+            closing_balance=closing,
+        )
     elif bank_name == BANK_ALFA:
         raw_txns = parse_alfabank_rows(lines, currency)
     elif bank_name == BANK_SBER:
@@ -132,9 +142,23 @@ def parse_deterministic(
             table_lines = preprocess_belinvest_lines(lines)
         elif bank_name == BANK_SBER:
             table_lines = preprocess_sberbank_lines(lines)
-        raw_txns = parse_structured_tables(table_lines, bank_name, currency)
+        raw_txns = parse_structured_tables(
+            table_lines,
+            bank_name,
+            currency,
+            period_from=period_from,
+            period_to=period_to,
+        )
         if raw_txns is None:
             raw_txns = _parse_regex_fallback(table_lines, currency)
+
+    # Bank-agnostic running-balance sign proof for ALL deterministic routes
+    if raw_txns:
+        reconcile_signs_via_running_balance(
+            raw_txns,
+            opening_balance=opening,
+            closing_balance=closing,
+        )
 
     return normalize_and_validate(
         raw_operations=raw_txns,
@@ -149,17 +173,5 @@ def parse_deterministic(
         closing_balance=closing,
         expected_income=expected_income,
         expected_expense=expected_expense,
+        prefer_us_dates=prefer_us_dates,
     )
-
-
-def parse_with_deterministic_router(
-    text: str,
-    categories: list[CategoryInput],
-    fallback_currency: str = "BYN",
-) -> StatementParseResponse:
-    response, _quality = parse_deterministic(
-        text=text,
-        categories=categories,
-        fallback_currency=fallback_currency,
-    )
-    return response

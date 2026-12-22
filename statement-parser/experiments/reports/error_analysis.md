@@ -1,36 +1,34 @@
 # Анализ характерных ошибок на тестовой выборке
 
-## Прогон `baseline_regex` (всего ошибок: 164)
+## Прогон `baseline_regex` (всего ошибок: 58)
 
 | Тип ошибки | Количество |
 | :--- | :---: |
-| `WRONG_DATE` | 85 |
-| `MISSED_OPERATION` | 63 |
-| `WRONG_TYPE` | 16 |
+| `MISSED_OPERATION` | 58 |
 
 ### Примеры ошибок (первые 20 характерных кейсов)
 | # | Документ | Формат | Тип ошибки | Эталон (GT) | Предсказание |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | `test_038_bnb` | `BNB_PDF` | `MISSED_OPERATION` | 2026-07-28 | 5.72 | INCOME | Комиссионное вознаграждение (money-back) | — |
-| 2 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-11 | 61.06 | INCOME | BNB-Bank Cash | 2026-07-12 | 61.06 | INCOME | None |
-| 3 | `test_038_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-07-11 | 55.53 | TRANSFER | BNB-Bank P2P | 2026-07-11 | 55.53 | EXPENSE | None |
-| 4 | `test_039_bnb` | `BNB_PDF` | `MISSED_OPERATION` | 2026-02-02 | 4.64 | INCOME | Комиссионное вознаграждение (money-back) | — |
-| 5 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-13 | 53.03 | EXPENSE | RESTORAN DODO PIZZA | 2026-07-15 | 53.03 | EXPENSE | None |
-| 6 | `test_038_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-07-13 | 62.06 | TRANSFER | BNB-Bank P2P | 2026-07-13 | 62.06 | EXPENSE | None |
-| 7 | `test_040_bnb` | `BNB_PDF` | `MISSED_OPERATION` | 2026-08-30 | 3.04 | INCOME | Комиссионное вознаграждение (money-back) | — |
-| 8 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-14 | 251.04 | INCOME | BNB-Bank Cash | 2026-07-15 | 251.04 | INCOME | None |
-| 9 | `test_038_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-07-23 | 59.17 | TRANSFER | BNB-Bank P2P | 2026-07-23 | 59.17 | EXPENSE | None |
-| 10 | `test_041_bnb` | `BNB_PDF` | `MISSED_OPERATION` | 2026-01-24 | 4.4 | INCOME | Комиссионное вознаграждение (money-back) | — |
-| 11 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-15 | 10.63 | EXPENSE | SHOP "SOSEDI" | 2026-07-16 | 10.63 | EXPENSE | None |
-| 12 | `test_039_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-01-18 | 67.59 | TRANSFER | BNB-Bank P2P | 2026-01-18 | 67.59 | EXPENSE | None |
-| 13 | `test_042_bnb` | `BNB_PDF` | `MISSED_OPERATION` | 2026-09-30 | 2.54 | INCOME | Комиссионное вознаграждение (money-back) | — |
-| 14 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-17 | 1.34 | EXPENSE | TRANSPORT PAYBYCARD.BY | 2026-07-18 | 1.34 | EXPENSE | None |
-| 15 | `test_039_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-02-09 | 118.47 | TRANSFER | BNB-Bank P2P | 2026-02-09 | 118.47 | EXPENSE | None |
-| 16 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-03 | 32.54 | EXPENSE | MAGAZIN EVROOPT | — |
-| 17 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-18 | 409.81 | INCOME | BNB-Bank Cash | 2026-07-19 | 409.81 | INCOME | None |
-| 18 | `test_040_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-08-26 | 114.11 | TRANSFER | BNB-Bank P2P | 2026-08-26 | 114.11 | EXPENSE | None |
-| 19 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-04 | 30.38 | EXPENSE | KINOTEATR "SILVER SCREEN" | — |
-| 20 | `test_038_bnb` | `BNB_PDF` | `WRONG_DATE` | 2026-07-19 | 8.24 | EXPENSE | VARKA | 2026-07-20 | 8.24 | EXPENSE | None |
+| 1 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-03 | 32.54 | EXPENSE | MAGAZIN EVROOPT | — |
+| 2 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-04 | 30.38 | EXPENSE | KINOTEATR "SILVER SCREEN" | — |
+| 3 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-05 | 23.4 | TRANSFER | BNB-Bank P2P | — |
+| 4 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-05 | 69.39 | EXPENSE | MED.CENTR "NORDIN" | — |
+| 5 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-07 | 339.55 | TRANSFER | BNB-Bank Cash | — |
+| 6 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-08 | 23.71 | EXPENSE | YANDEX.GO | — |
+| 7 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-09 | 23.54 | EXPENSE | YANDEX.GO | — |
+| 8 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-09 | 5.99 | EXPENSE | KOFEYNYA PARAGRAPH | — |
+| 9 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-11 | 6.92 | INCOME | Комиссионное вознаграждение (money-back) | — |
+| 10 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-11 | 21.33 | EXPENSE | APTEKA N26 BELPHARMACIA | — |
+| 11 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-12 | 314.61 | TRANSFER | BNB-Bank Cash | — |
+| 12 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-12 | 5.97 | EXPENSE | SHOP "SOSEDI" | — |
+| 13 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-12 | 24.95 | EXPENSE | APTEKA N26 BELPHARMACIA | — |
+| 14 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-16 | 69.26 | TRANSFER | ПОПОЛНЕНИЕ КАРТСЧЕТОВ ТЕРМИНАЛ 2709 | — |
+| 15 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-17 | 202.74 | EXPENSE | MED.CENTR "NORDIN" | — |
+| 16 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-18 | 53.88 | INCOME | WILDBERRIES | — |
+| 17 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-19 | 50.49 | EXPENSE | AZS N38 BELARUSNEFT | — |
+| 18 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-20 | 12.46 | EXPENSE | YANDEX.GO | — |
+| 19 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-20 | 1.22 | TRANSFER | Копилка (округления) | — |
+| 20 | `test_048_scan` | `SCAN_ALFA_PDF` | `MISSED_OPERATION` | 2026-07-21 | 137.83 | EXPENSE | GOLDAPPLE.BY | — |
 
 ## Прогон `gemini_35_flash_lite_fewshot` (всего ошибок: 68)
 
@@ -163,27 +161,11 @@
 | 19 | `test_047_scan` | `SCAN_BNB_PDF` | `MISSED_OPERATION` | 2026-05-05 | 69.39 | EXPENSE | MED.CENTR "NORDIN" | — |
 | 20 | `test_050_scan` | `SCAN_BNB_PDF` | `WRONG_AMOUNT` | 2026-02-14 | 46.1 | INCOME | BNB-Bank Cash | 2026-02-14 | 500.74 | INCOME | BNB-Gank Cash |
 
-## Прогон `hybrid_router_gemini_vision` (всего ошибок: 15)
+## Прогон `hybrid_router_gemini_vision` (всего ошибок: 0)
 
 | Тип ошибки | Количество |
 | :--- | :---: |
-| `WRONG_TYPE` | 15 |
 
 ### Примеры ошибок (первые 20 характерных кейсов)
 | # | Документ | Формат | Тип ошибки | Эталон (GT) | Предсказание |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | `test_038_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-07-11 | 55.53 | TRANSFER | BNB-Bank P2P | 2026-07-11 | 55.53 | EXPENSE | BNB-Bank P2P |
-| 2 | `test_038_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-07-13 | 62.06 | TRANSFER | BNB-Bank P2P | 2026-07-13 | 62.06 | EXPENSE | BNB-Bank P2P |
-| 3 | `test_038_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-07-23 | 59.17 | TRANSFER | BNB-Bank P2P | 2026-07-23 | 59.17 | EXPENSE | BNB-Bank P2P |
-| 4 | `test_039_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-01-18 | 67.59 | TRANSFER | BNB-Bank P2P | 2026-01-18 | 67.59 | EXPENSE | BNB-Bank P2P |
-| 5 | `test_039_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-02-09 | 118.47 | TRANSFER | BNB-Bank P2P | 2026-02-09 | 118.47 | EXPENSE | BNB-Bank P2P |
-| 6 | `test_041_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-01-06 | 16.91 | TRANSFER | BNB-Bank P2P | 2026-01-06 | 16.91 | EXPENSE | BNB-Bank P2P |
-| 7 | `test_041_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-01-11 | 30.03 | TRANSFER | BNB-Bank P2P | 2026-01-11 | 30.03 | EXPENSE | BNB-Bank P2P |
-| 8 | `test_041_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-01-13 | 54.98 | TRANSFER | BNB-Bank P2P | 2026-01-13 | 54.98 | EXPENSE | BNB-Bank P2P |
-| 9 | `test_041_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-01-28 | 60.06 | TRANSFER | BNB-Bank P2P | 2026-01-28 | 60.06 | EXPENSE | BNB-Bank P2P |
-| 10 | `test_041_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-02-01 | 77.91 | TRANSFER | BNB-Bank P2P | 2026-02-01 | 77.91 | EXPENSE | BNB-Bank P2P |
-| 11 | `test_042_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-09-15 | 53.61 | TRANSFER | BNB-Bank P2P | 2026-09-15 | 53.61 | EXPENSE | BNB-Bank P2P |
-| 12 | `test_042_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-10-01 | 47.66 | TRANSFER | BNB-Bank P2P | 2026-10-01 | 47.66 | EXPENSE | BNB-Bank P2P |
-| 13 | `test_042_bnb` | `BNB_PDF` | `WRONG_TYPE` | 2026-10-04 | 56.54 | TRANSFER | BNB-Bank P2P | 2026-10-04 | 56.54 | EXPENSE | BNB-Bank P2P |
-| 14 | `test_049_scan` | `SCAN_SBER_PDF` | `WRONG_TYPE` | 2026-04-20 | 2762.19 | INCOME | VKLAD-KARTA | 2026-04-20 | 2762.19 | TRANSFER | VKLAD-KARTA |
-| 15 | `test_050_scan` | `SCAN_BNB_PDF` | `WRONG_TYPE` | 2026-02-03 | 42.21 | TRANSFER | BNB-Bank P2P | 2026-02-03 | 42.21 | EXPENSE | BNB-Bank P2P |
