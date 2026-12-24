@@ -72,5 +72,26 @@ describe('features/pickers/pickerSessionStore', () => {
     expect(usePickerSessionStore.getState().resolveParentCategoryPicker(pcatId, null)).toBe(true);
     expect(onParent).toHaveBeenCalledWith(null);
   });
+
+  it('registers, resolves once (including 0 and decimals), and cancels balance picker sessions', () => {
+    const onBalanceZero = jest.fn();
+    const zeroId = usePickerSessionStore.getState().registerBalancePicker(onBalanceZero);
+    expect(usePickerSessionStore.getState().resolveBalancePicker(zeroId, 0)).toBe(true);
+    expect(onBalanceZero).toHaveBeenCalledTimes(1);
+    expect(onBalanceZero).toHaveBeenCalledWith(0);
+    expect(usePickerSessionStore.getState().resolveBalancePicker(zeroId, 123.45)).toBe(false);
+    expect(onBalanceZero).toHaveBeenCalledTimes(1);
+
+    const onBalanceDecimal = jest.fn();
+    const decId = usePickerSessionStore.getState().registerBalancePicker(onBalanceDecimal);
+    expect(usePickerSessionStore.getState().resolveBalancePicker(decId, -125.75)).toBe(true);
+    expect(onBalanceDecimal).toHaveBeenCalledWith(-125.75);
+
+    const onBalanceCancel = jest.fn();
+    const cancelId = usePickerSessionStore.getState().registerBalancePicker(onBalanceCancel);
+    usePickerSessionStore.getState().cancelBalancePicker(cancelId);
+    expect(usePickerSessionStore.getState().resolveBalancePicker(cancelId, 50)).toBe(false);
+    expect(onBalanceCancel).not.toHaveBeenCalled();
+  });
 });
 

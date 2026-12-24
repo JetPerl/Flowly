@@ -42,5 +42,8 @@
     <include file="2026/11/30/2026-11-30_drop_legacy_accounts_account_group_column.sql" relativeToChangelogFile="true"/>
     <include file="2026/12/08/2026-12-08_add_transfer_id_sequence.sql" relativeToChangelogFile="true"/>
     <include file="2026/12/22/2026-12-22_cleanup_users_and_drop_user_sessions.sql" relativeToChangelogFile="true"/>
+    <include file="2026/12/23/2026-12-23_create_idempotency_keys_table.sql" relativeToChangelogFile="true"/>
+    <include file="2026/12/23/2026-12-23_add_users_tokens_revoked_before.sql" relativeToChangelogFile="true"/>
+    <include file="2026/12/23/2026-12-23_add_user_profile_fields.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

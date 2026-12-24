@@ -34,15 +34,28 @@ export interface DeleteAccountRequest {
   password: string;
 }
 
+export type UserGender = 'MALE' | 'FEMALE';
+
 export interface UserProfile {
   id: number;
   email: string;
   baseCurrency: string;
-  createdAt: string;
+  fullName?: string | null;
+  birthDate?: string | null;
+  gender?: UserGender | null;
+  country?: string | null;
+  avatarUrl?: string | null;
+  createdAt?: string;
 }
 
 export interface UpdateUserProfileRequest {
   baseCurrency?: string | null;
+  fullName?: string | null;
+  birthDate?: string | null;
+  gender?: UserGender | null;
+  country?: string | null;
+  clearBirthDate?: boolean;
+  clearGender?: boolean;
 }
 
 export const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d)\S{8,72}$/;

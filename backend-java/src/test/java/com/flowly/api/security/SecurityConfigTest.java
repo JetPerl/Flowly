@@ -30,6 +30,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -61,6 +62,9 @@ class SecurityConfigTest {
 
     @MockBean
     InternalUserService internalUserService;
+
+    @MockBean
+    TokenRevocationService tokenRevocationService;
 
     @Test
     @DisplayName("GET /actuator/health доступен без токена (200)")
@@ -113,6 +117,42 @@ class SecurityConfigTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
                 .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    @DisplayName("POST /internal/v1/users/{keycloakId}/revoke-tokens доступен только для INTERNAL_SERVICE (204)")
+    void shouldRestrictRevokeTokensToInternalService() throws Exception {
+        stubJwt("m2m-token", List.of("INTERNAL_SERVICE"));
+        stubJwt("user-token", List.of("USER"));
+        stubJwt("admin-token", List.of("ADMIN"));
+
+        mockMvc.perform(post(ApiPaths.INTERNAL_USERS + "/" + TARGET_UUID + "/revoke-tokens")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"revokedBefore\":\"2026-12-23T19:10:00Z\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post(ApiPaths.INTERNAL_USERS + "/" + TARGET_UUID + "/revoke-tokens")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer user-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"revokedBefore\":\"2026-12-23T19:10:00Z\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post(ApiPaths.INTERNAL_USERS + "/" + TARGET_UUID + "/revoke-tokens")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"revokedBefore\":\"2026-12-23T19:10:00Z\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post(ApiPaths.INTERNAL_USERS + "/" + TARGET_UUID + "/revoke-tokens")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer m2m-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"revokedBefore\":\"2026-12-23T19:10:00Z\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(internalUserService).revokeUserTokens(
+                TARGET_UUID,
+                Instant.parse("2026-12-23T19:10:00Z")
+        );
     }
 
     @Test

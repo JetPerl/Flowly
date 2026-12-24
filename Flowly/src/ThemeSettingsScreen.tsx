@@ -9,8 +9,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Haptics from 'expo-haptics';
+import { ProfileIcon } from './components/ProfileIcon';
+import type { ProfileIconName } from './icons/profileIcons';
 import {
   APP_FONT_FAMILY,
   THEME_PREFERENCE_LABELS,
@@ -20,31 +22,43 @@ import {
   type ThemePreference,
 } from '@/shared/theme';
 
-interface ThemeOptionItem {
-  value: ThemePreference;
-  title: string;
-  subtitle: string;
-  icon: React.ComponentProps<typeof Ionicons>['name'];
-}
+type ThemeOptionItem =
+  | {
+      value: ThemePreference;
+      title: string;
+      subtitle: string;
+      iconFamily: 'profile';
+      icon: ProfileIconName;
+    }
+  | {
+      value: ThemePreference;
+      title: string;
+      subtitle: string;
+      iconFamily: 'materialCommunity';
+      icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+    };
 
 const THEME_OPTIONS: readonly ThemeOptionItem[] = [
   {
     value: 'light',
     title: THEME_PREFERENCE_LABELS.light,
     subtitle: 'Всегда светлое оформление',
-    icon: 'sunny-outline',
+    iconFamily: 'profile',
+    icon: 'sun',
   },
   {
     value: 'dark',
     title: THEME_PREFERENCE_LABELS.dark,
     subtitle: 'Всегда тёмное оформление',
-    icon: 'moon-outline',
+    iconFamily: 'profile',
+    icon: 'new-moon',
   },
   {
     value: 'system',
     title: THEME_PREFERENCE_LABELS.system,
     subtitle: 'Как в настройках устройства',
-    icon: 'contrast-outline',
+    iconFamily: 'materialCommunity',
+    icon: 'theme-light-dark',
   },
 ];
 
@@ -52,6 +66,7 @@ const ThemeSettingsScreen: React.FC = () => {
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const { preference, setPreference } = useThemePreference();
+  const iconTint = pagePalette.isDark ? '#FFFFFF' : '#000000';
 
   const handleSelect = useCallback(
     (next: ThemePreference) => {
@@ -71,7 +86,7 @@ const ThemeSettingsScreen: React.FC = () => {
       <ScrollView
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
+        indicatorStyle={pagePalette.isDark ? 'white' : 'black'}
       >
         <View
           style={[
@@ -106,11 +121,19 @@ const ThemeSettingsScreen: React.FC = () => {
                     { backgroundColor: colors.iconSurface },
                   ]}
                 >
-                  <Ionicons
-                    name={option.icon}
-                    size={20}
-                    color={pagePalette.textPrimary}
-                  />
+                  {option.iconFamily === 'materialCommunity' ? (
+                    <MaterialCommunityIcons
+                      name={option.icon}
+                      size={20}
+                      color={iconTint}
+                    />
+                  ) : (
+                    <ProfileIcon
+                      name={option.icon}
+                      size={20}
+                      color={iconTint}
+                    />
+                  )}
                 </View>
 
                 <View style={styles.textBlock}>

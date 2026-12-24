@@ -291,12 +291,12 @@ export const MODAL_TYPOGRAPHY = {
     fontWeight: '500' as const,
     letterSpacing: -0.31,
   },
-  /** Numeric amount aligned with main screen operations (SF Pro Semibold 16/22 tabular) */
+  /** Numeric amount aligned with main screen operations (SF Pro Regular 16/22 tabular) */
   amount: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
     lineHeight: 22,
-    fontWeight: '600' as const,
+    fontWeight: '400' as const,
     letterSpacing: -0.31,
     fontVariant: ['tabular-nums' as const],
   },

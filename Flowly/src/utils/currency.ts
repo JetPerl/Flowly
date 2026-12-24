@@ -19,6 +19,75 @@ export const CURRENCY_SYMBOLS: Record<string, string> = {
 
 export const DEFAULT_MAIN_CURRENCY = 'BYN';
 
+export const CURRENCY_META: Record<string, { name: string; flag?: string }> = {
+  BYN: { name: 'Белорусский рубль', flag: '🇧🇾' },
+  EUR: { name: 'Евро', flag: '🇪🇺' },
+  USD: { name: 'Доллар США', flag: '🇺🇸' },
+  AED: { name: 'Дирхам ОАЭ', flag: '🇦🇪' },
+  AFN: { name: 'Афгани', flag: '🇦🇫' },
+  ALL: { name: 'Албанский лек', flag: '🇦🇱' },
+  AMD: { name: 'Армянский драм', flag: '🇦🇲' },
+  ANG: { name: 'Нидерландский антильский гульден', flag: '🇨🇼' },
+  AOA: { name: 'Ангольская кванза', flag: '🇦🇴' },
+  ARS: { name: 'Аргентинский песо', flag: '🇦🇷' },
+  AUD: { name: 'Австралийский доллар', flag: '🇦🇺' },
+  AZN: { name: 'Азербайджанский манат', flag: '🇦🇿' },
+  BGN: { name: 'Болгарский лев', flag: '🇧🇬' },
+  BRL: { name: 'Бразильский реал', flag: '🇧🇷' },
+  CAD: { name: 'Канадский доллар', flag: '🇨🇦' },
+  CHF: { name: 'Швейцарский франк', flag: '🇨🇭' },
+  CNY: { name: 'Юань', flag: '🇨🇳' },
+  CZK: { name: 'Чешская крона', flag: '🇨🇿' },
+  DKK: { name: 'Датская крона', flag: '🇩🇰' },
+  EGP: { name: 'Египетский фунт', flag: '🇪🇬' },
+  GBP: { name: 'Фунт стерлингов', flag: '🇬🇧' },
+  HKD: { name: 'Гонконгский доллар', flag: '🇭🇰' },
+  HUF: { name: 'Венгерский форинт', flag: '🇭🇺' },
+  ILS: { name: 'Новый израильский шекель', flag: '🇮🇱' },
+  INR: { name: 'Индийская рупия', flag: '🇮🇳' },
+  JPY: { name: 'Японская иена', flag: '🇯🇵' },
+  KZT: { name: 'Казахстанский тенге', flag: '🇰🇿' },
+  MXN: { name: 'Мексиканский песо', flag: '🇲🇽' },
+  NOK: { name: 'Норвежская крона', flag: '🇳🇴' },
+  PLN: { name: 'Польский злотый', flag: '🇵🇱' },
+  RON: { name: 'Румынский лей', flag: '🇷🇴' },
+  RUB: { name: 'Российский рубль', flag: '🇷🇺' },
+  SEK: { name: 'Шведская крона', flag: '🇸🇪' },
+  SGD: { name: 'Сингапурский доллар', flag: '🇸🇬' },
+  TRY: { name: 'Турецкая лира', flag: '🇹🇷' },
+  UAH: { name: 'Украинская гривна', flag: '🇺🇦' },
+  ZAR: { name: 'Южноафриканский рэнд', flag: '🇿🇦' },
+  NZD: { name: 'Новозеландский доллар', flag: '🇳🇿' },
+  IDR: { name: 'Индонезийская рупия', flag: '🇮🇩' },
+  PHP: { name: 'Филиппинское песо', flag: '🇵🇭' },
+  THB: { name: 'Таиландский бат', flag: '🇹🇭' },
+  KRW: { name: 'Южнокорейская вона', flag: '🇰🇷' },
+  MAD: { name: 'Марокканский дирхам', flag: '🇲🇦' },
+  MYR: { name: 'Малайзийский ринггит', flag: '🇲🇾' },
+  COP: { name: 'Колумбийское песо', flag: '🇨🇴' },
+  CLP: { name: 'Чилийское песо', flag: '🇨🇱' },
+  PEN: { name: 'Перуанский соль', flag: '🇵🇪' },
+  SAR: { name: 'Саудовский риял', flag: '🇸🇦' },
+  BHD: { name: 'Бахрейнский динар', flag: '🇧🇭' },
+  TWD: { name: 'Новый тайваньский доллар', flag: '🇹🇼' },
+  VND: { name: 'Вьетнамский донг', flag: '🇻🇳' },
+  RSD: { name: 'Сербский динар', flag: '🇷🇸' },
+  HRK: { name: 'Хорватская куна', flag: '🇭🇷' },
+  XOF: { name: 'Западноафриканский франк CFA', flag: '🌍' },
+};
+
+export function getCurrencyName(code?: string | null): string {
+  if (!code) return '';
+  const upper = code.trim().toUpperCase();
+  return CURRENCY_META[upper]?.name || upper;
+}
+
+export function getCurrencyFlag(code?: string | null): string | null {
+  if (!code) return null;
+  const upper = code.trim().toUpperCase();
+  return CURRENCY_META[upper]?.flag || null;
+}
+
 export function getCurrencySymbol(code?: string | null): string {
   if (!code) return '₽';
   const upper = code.toUpperCase();

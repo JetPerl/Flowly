@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,7 +10,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
 import { formatAccountBalance } from '@/features/transactions/domain/transactionFormHelpers';
@@ -23,6 +21,7 @@ import {
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
+import { BottomFeatheredBlur, ModalPrimaryButton } from '@/shared/ui';
 import type { AccountResponse } from '@/types/account';
 
 export const FILTER_MODAL_BG_DARK = MODAL_PALETTE_DARK.background;
@@ -63,20 +62,11 @@ export function OperationsFilterContent({
   const modalPalette = useModalPalette();
   const insets = useSafeAreaInsets();
 
-  const liquidGlassEnabled = useMemo(() => {
-    if (Platform.OS !== 'ios') return false;
-    try {
-      return isLiquidGlassAvailable();
-    } catch {
-      return false;
-    }
-  }, []);
-
   const modalBg = modalPalette.background;
   const blockBg = modalPalette.block;
   const secondaryTextColor = modalPalette.textSecondary;
-  const applyBg = colors.isDark ? '#FFFFFF' : '#181B20';
-  const applyTextColor = colors.isDark ? '#121417' : '#FFFFFF';
+  const bottomBarPaddingBottom = Math.max(insets.bottom + 14, 28);
+  const bottomBlurHeight = 38 + 12 + 54 + bottomBarPaddingBottom;
   const checkboxCheckedBg = colors.isDark ? '#FFFFFF' : colors.textMain;
   const checkboxCheckedStyle = useMemo(
     () => ({
@@ -97,7 +87,7 @@ export function OperationsFilterContent({
           styles.scrollContent,
           { paddingBottom: 112 + Math.max(insets.bottom, 16) },
         ]}
-        showsVerticalScrollIndicator={false}
+        indicatorStyle={colors.isDark ? 'white' : 'black'}
       >
         <Text style={[styles.sectionTitle, { color: colors.textMain }]}>
           Личные
@@ -194,31 +184,15 @@ export function OperationsFilterContent({
         pointerEvents="box-none"
         style={[
           styles.bottomBar,
-          { paddingBottom: Math.max(insets.bottom + 14, 28) },
+          { paddingBottom: bottomBarPaddingBottom },
         ]}
       >
-        <Pressable
+        <BottomFeatheredBlur height={bottomBlurHeight} />
+        <ModalPrimaryButton
+          label="Применить"
           onPress={onApply}
-          accessibilityRole="button"
           accessibilityLabel="Применить фильтры"
-          style={({ pressed }) => [
-            styles.applyOuter,
-            !liquidGlassEnabled && pressed && styles.pressedFallback,
-          ]}
-        >
-          <GlassView
-            key={colors.isDark ? 'apply-glass-dark' : 'apply-glass-light'}
-            glassEffectStyle="regular"
-            tintColor={applyBg}
-            colorScheme={colors.isDark ? 'dark' : 'light'}
-            isInteractive
-            style={[styles.applyButton, { backgroundColor: applyBg }]}
-          >
-            <Text style={[styles.applyText, { color: applyTextColor }]}>
-              Применить
-            </Text>
-          </GlassView>
-        </Pressable>
+        />
       </View>
     </View>
   );
@@ -487,23 +461,5 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: 16,
     paddingTop: 12,
-  },
-  applyOuter: {
-    borderRadius: 27,
-  },
-  applyButton: {
-    height: 54,
-    borderRadius: 27,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  applyText: {
-    fontFamily: SF_PRO_FONT,
-    fontSize: 16,
-    fontWeight: '500',
-    letterSpacing: -0.31,
-  },
-  pressedFallback: {
-    opacity: 0.78,
   },
 });

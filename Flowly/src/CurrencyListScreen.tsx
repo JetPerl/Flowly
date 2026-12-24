@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Platform,
   View,
   Text,
   StyleSheet,
@@ -19,6 +20,7 @@ import {
   usePagePalette,
   useThemeColors,
 } from '@/shared/theme';
+import { getCurrencyFlag } from '@/utils/currency';
 
 export type CurrencyItem = {
   code: string;
@@ -87,12 +89,14 @@ const FAVORITES_KEY = 'flowly:currencyFavorites';
 
 export interface CurrencyListScreenProps {
   selectedCurrency?: string;
+  excludeCurrencies?: readonly string[];
   onSelectCurrency?: (code: string) => void;
   variant?: 'page' | 'modal';
 }
 
 const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
   selectedCurrency,
+  excludeCurrencies,
   onSelectCurrency,
   variant = 'page',
 }) => {
@@ -164,16 +168,28 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     };
   }, []);
 
+  const excludedSet = useMemo(() => {
+    if (!Array.isArray(excludeCurrencies)) return null;
+    return new Set(
+      excludeCurrencies
+        .map(code => (typeof code === 'string' ? code.trim().toUpperCase() : ''))
+        .filter(Boolean),
+    );
+  }, [excludeCurrencies]);
+
   const filtered = useMemo(() => {
+    const base = excludedSet
+      ? BASE_CURRENCIES.filter(item => !excludedSet.has(item.code))
+      : BASE_CURRENCIES;
     const q = query.trim().toLowerCase();
-    if (!q) return BASE_CURRENCIES;
-    return BASE_CURRENCIES.filter(
+    if (!q) return base;
+    return base.filter(
       item =>
         item.code.toLowerCase().includes(q) ||
         item.name.toLowerCase().includes(q) ||
         item.symbol.toLowerCase().includes(q),
     );
-  }, [query]);
+  }, [excludedSet, query]);
 
   const favoriteList = useMemo(
     () => filtered.filter(item => favorites.has(item.code)),
@@ -220,8 +236,10 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
 
   const renderCurrencyRow = (item: CurrencyItem, index: number, list: CurrencyItem[]) => {
     const isFavorite = favorites.has(item.code);
-    const isSelected = selectedCode === item.code;
+    const isSelected = excludedSet ? false : selectedCode === item.code;
     const isLast = index === list.length - 1;
+    const flag = getCurrencyFlag(item.code);
+    const showFlagEmoji = Boolean(flag && flag !== '🌍');
 
     return (
       <TouchableOpacity
@@ -247,10 +265,24 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
             color={isFavorite ? selectedBadgeBg : starInactiveColor}
           />
         </TouchableOpacity>
-        <Text style={[styles.code, { color: secondaryTextColor }]}>{item.code}</Text>
+        <View style={[styles.flagCircle, { backgroundColor: colors.iconSurface }]}>
+          {showFlagEmoji ? (
+            <Text style={styles.flagEmoji}>{flag}</Text>
+          ) : (
+            <Text style={[styles.flagFallbackSymbol, { color: primaryTextColor }]}>
+              {item.symbol}
+            </Text>
+          )}
+        </View>
         <View style={styles.nameWrapper}>
-          <Text style={[styles.name, { color: primaryTextColor }]}>
+          <Text
+            numberOfLines={2}
+            style={[styles.name, { color: primaryTextColor }]}
+          >
             {item.name} ({item.symbol})
+          </Text>
+          <Text style={[styles.codeSubtitle, { color: secondaryTextColor }]}>
+            {item.code}
           </Text>
         </View>
         <View style={styles.checkmarkSlot}>
@@ -286,7 +318,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
         contentContainerStyle={[styles.contentContainer, { backgroundColor: screenBg }]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        indicatorStyle={colors.isDark ? 'white' : 'black'}
       >
         {favoriteList.length > 0 && (
           <>
@@ -353,20 +385,43 @@ const styles = StyleSheet.create({
     marginRight: 12,
     alignItems: 'center',
   },
-  code: {
-    width: 52,
-    ...MODAL_TYPOGRAPHY.rowTitleMedium,
+  flagCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  flagEmoji: {
+    fontSize: Platform.OS === 'ios' ? 56 : 34,
+    lineHeight: Platform.OS === 'ios' ? 60 : 40,
+    textAlign: 'center',
+  },
+  flagFallbackSymbol: {
     fontFamily: APP_FONT_FAMILY,
-    letterSpacing: -0.31,
+    fontSize: 16,
+    fontWeight: '600',
   },
   nameWrapper: {
     flex: 1,
-    marginRight: 6,
+    minWidth: 0,
+    marginRight: 8,
   },
   name: {
-    ...MODAL_TYPOGRAPHY.rowTitle,
     fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '600',
     letterSpacing: -0.31,
+  },
+  codeSubtitle: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    lineHeight: 17,
+    letterSpacing: -0.08,
+    marginTop: 1,
   },
   checkmarkSlot: {
     width: 28,

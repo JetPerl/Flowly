@@ -104,13 +104,22 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
     () => frame.value.avatarCenterY - frame.value.avatarRadius,
   );
 
-  // Smooth black suction gradient from the Dynamic Island lip onto the upper edge of the avatar
+  // Smooth black suction gradient from the anchor lip (Dynamic Island or top screen edge) onto the upper edge of the avatar
+  const neckGradStartY = metrics.hasDynamicIsland
+    ? metrics.islandTop + metrics.islandHeight - 4
+    : 0;
   const neckGradStart = useMemo(
-    () => vec(cx, metrics.islandTop + metrics.islandHeight - 4),
-    [cx, metrics.islandHeight, metrics.islandTop],
+    () => vec(cx, neckGradStartY),
+    [cx, neckGradStartY],
   );
   const neckGradEnd = useDerivedValue(() =>
-    vec(cx, frame.value.avatarCenterY - frame.value.avatarRadius * 0.05),
+    vec(
+      cx,
+      Math.max(
+        neckGradStartY + 1,
+        frame.value.avatarCenterY - frame.value.avatarRadius * 0.05,
+      ),
+    ),
   );
 
   const maskLayerPaint = useMemo(
@@ -165,18 +174,16 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
             mode="alpha"
             mask={
               <Group layer={maskLayerPaint}>
-                {/* Inset pill strictly inside the physical Dynamic Island cutout */}
-                {metrics.hasDynamicIsland ? (
-                  <RoundedRect
-                    x={maskIslandX}
-                    y={metrics.maskIslandTop}
-                    width={metrics.maskIslandWidth}
-                    height={metrics.maskIslandHeight}
-                    r={metrics.maskIslandRadius}
-                    color="#FFFFFF"
-                    opacity={islandMaskOpacity}
-                  />
-                ) : null}
+                {/* Anchor pill inside the physical Dynamic Island cutout, or flush above y=0 on non-DI devices */}
+                <RoundedRect
+                  x={maskIslandX}
+                  y={metrics.maskIslandTop}
+                  width={metrics.maskIslandWidth}
+                  height={metrics.maskIslandHeight}
+                  r={metrics.maskIslandRadius}
+                  color="#FFFFFF"
+                  opacity={islandMaskOpacity}
+                />
                 <Circle
                   cx={cx}
                   cy={avatarCenterY}
@@ -207,27 +214,25 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
               <Blur blur={imageBlur} />
             </SkiaImage>
 
-            {/* Black Dynamic Island suction bridge smoothly blending into the top edge of the colorful avatar */}
-            {metrics.hasDynamicIsland ? (
-              <Rect
-                x={0}
-                y={0}
-                width={screenWidth}
-                height={canvasHeight}
-                opacity={islandMaskOpacity}
-              >
-                <LinearGradient
-                  start={neckGradStart}
-                  end={neckGradEnd}
-                  colors={[
-                    'rgba(0, 0, 0, 1)',
-                    'rgba(0, 0, 0, 0.72)',
-                    'rgba(0, 0, 0, 0)',
-                  ]}
-                  positions={[0, 0.42, 1]}
-                />
-              </Rect>
-            ) : null}
+            {/* Black suction bridge smoothly blending from Dynamic Island or top edge into the colorful avatar */}
+            <Rect
+              x={0}
+              y={0}
+              width={screenWidth}
+              height={canvasHeight}
+              opacity={islandMaskOpacity}
+            >
+              <LinearGradient
+                start={neckGradStart}
+                end={neckGradEnd}
+                colors={[
+                  'rgba(0, 0, 0, 1)',
+                  'rgba(0, 0, 0, 0.72)',
+                  'rgba(0, 0, 0, 0)',
+                ]}
+                positions={[0, 0.42, 1]}
+              />
+            </Rect>
 
             {/* Progressive melt into pure black before fully vanishing inside Dynamic Island */}
             <Rect

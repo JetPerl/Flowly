@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import SegmentedControl from '@react-native-segmented-control/segmented-control';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
 import {
@@ -20,9 +20,19 @@ import {
 } from '@/components/crud/entityConstants';
 import { usePickerSessionStore } from '@/features/pickers';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons } from '@/shared/ui';
+import { createModalHeaderButtons, getModalSaveAccentColor } from '@/shared/ui';
 
 type PickerMode = 'icon' | 'color' | 'both';
+
+const APPEARANCE_SEGMENT_LABELS = ['Иконка', 'Цвет'];
+
+const NativeSegmentedControl = SegmentedControl as React.ComponentType<{
+  values: string[];
+  selectedIndex: number;
+  appearance: 'dark' | 'light';
+  onChange: (event: { nativeEvent: { selectedSegmentIndex: number } }) => void;
+  style?: object;
+}>;
 
 const PREVIEW_ICONS_COUNT = 10;
 const GARLAND_TICK_MS = 80;
@@ -165,6 +175,8 @@ export default function AppearancePickerModal() {
 
   const normalizedSelectedColor = selectedColor.trim().toUpperCase();
 
+  const saveAccentColor = getModalSaveAccentColor(colors.isDark);
+
   const headerButtons = useMemo(
     () =>
       createModalHeaderButtons({
@@ -173,11 +185,11 @@ export default function AppearancePickerModal() {
         ...(mode === 'both'
           ? {
               onSave: handleConfirmBoth,
-              saveAccentColor: colors.income,
+              saveAccentColor,
             }
           : {}),
       }),
-    [colors.income, colors.textMain, handleConfirmBoth, mode, router],
+    [colors.textMain, handleConfirmBoth, mode, router, saveAccentColor],
   );
 
   const modalBg = modalPalette.background;
@@ -207,44 +219,21 @@ export default function AppearancePickerModal() {
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        indicatorStyle={colors.isDark ? 'white' : 'black'}
       >
         {mode === 'both' ? (
-          <View
-            style={[
-              styles.segmentTrack,
-              colors.isDark ? styles.segmentTrackDark : styles.segmentTrackLight,
-            ]}
-          >
-            {(['icon', 'color'] as const).map(tab => {
-              const active = activeTab === tab;
-              return (
-                <Pressable
-                  key={tab}
-                  onPress={() => setActiveTab(tab)}
-                  style={[
-                    styles.segmentPill,
-                    active && [
-                      styles.segmentPillActive,
-                      { backgroundColor: modalPalette.block },
-                    ],
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      {
-                        color: active
-                          ? modalPalette.textPrimary
-                          : modalPalette.textSecondary,
-                      },
-                    ]}
-                  >
-                    {tab === 'icon' ? 'Иконка' : 'Цвет'}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <View style={styles.segmentWrap}>
+            <NativeSegmentedControl
+              values={APPEARANCE_SEGMENT_LABELS}
+              selectedIndex={activeTab === 'color' ? 1 : 0}
+              appearance={colors.isDark ? 'dark' : 'light'}
+              onChange={event =>
+                setActiveTab(
+                  event.nativeEvent.selectedSegmentIndex === 1 ? 'color' : 'icon',
+                )
+              }
+              style={styles.segmentedControl}
+            />
           </View>
         ) : null}
 
@@ -368,34 +357,12 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 36,
   },
-  segmentTrack: {
-    flexDirection: 'row',
-    borderRadius: 12,
-    padding: 3,
-    marginBottom: 18,
+  segmentWrap: {
+    marginBottom: 16,
   },
-  segmentTrackDark: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  segmentTrackLight: {
-    backgroundColor: 'rgba(15,23,42,0.06)',
-  },
-  segmentPill: {
-    flex: 1,
+  segmentedControl: {
+    width: '100%',
     height: 36,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentPillActive: {
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
-  },
-  segmentText: {
-    ...MODAL_TYPOGRAPHY.secondaryMedium,
   },
   colorGrid: {
     flexDirection: 'row',

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, type ComponentRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
@@ -23,10 +24,11 @@ import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { ProfileIcon } from './components/ProfileIcon';
+import { pickAndCompressAvatar } from './services/media/imageService';
+import { getUserFacingErrorMessage } from './services/http';
 import {
   DynamicIslandAvatarOverlay,
   computeDynamicIslandAvatarFrame,
@@ -40,9 +42,11 @@ import {
   useThemeColors,
   useThemePreference,
 } from '@/shared/theme';
+import { getIsOnline, useOutboxStore } from './core/offline';
 import { useAvatar } from './avatar/AvatarContext';
 import { useMainCurrency } from './currency/CurrencyContext';
 import { useAuth } from './auth/AuthContext';
+import { useTabScrollToTop } from '@/shared/hooks/useTabScrollToTop';
 
 const NAV_ROW_HEIGHT = 44;
 const NAME_ROW_HEIGHT = 28;
@@ -59,9 +63,10 @@ const ProfileScreen = () => {
   const { preference: themePreference } = useThemePreference();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const { avatarSource, setAvatar, resetAvatar } = useAvatar();
+  const { avatarUri, avatarSource, setAvatar, resetAvatar } = useAvatar();
   const { mainCurrency } = useMainCurrency();
-  const { user, logout } = useAuth();
+  const { user, logout, logoutAll } = useAuth();
+  const [logoutAllLoading, setLogoutAllLoading] = useState(false);
   const liquidGlassEnabled = useMemo(
     () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
     [],
@@ -89,6 +94,8 @@ const ProfileScreen = () => {
       snapTimerRef.current = null;
     }
   }, []);
+
+  useTabScrollToTop(scrollRef, clearPendingSnap);
 
   useEffect(() => {
     return () => {
@@ -207,43 +214,61 @@ const ProfileScreen = () => {
   }));
 
   const handleRemoveAvatar = useCallback(async () => {
-    await resetAvatar();
+    try {
+      await resetAvatar();
+    } catch (err: unknown) {
+      Alert.alert(
+        'Аватар',
+        getUserFacingErrorMessage(err, 'Не удалось удалить аватар. Попробуйте снова.'),
+      );
+    }
   }, [resetAvatar]);
 
-  const handlePickAvatar = useCallback(async () => {
-    try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (permission.status !== 'granted') {
-        Alert.alert('Фото', 'Нужен доступ к фото, чтобы выбрать аватар.');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.85,
-      });
-
-      if (!result.canceled) {
-        const uri = result.assets?.[0]?.uri;
-        if (uri) {
-          await setAvatar(uri);
+  const handlePickAvatar = useCallback(
+    async (source: 'library' | 'camera') => {
+      try {
+        const picked = await pickAndCompressAvatar(source);
+        if (picked.status === 'denied') {
+          Alert.alert(
+            'Нет доступа',
+            source === 'camera'
+              ? 'Разрешите доступ к камере, чтобы сделать снимок.'
+              : 'Разрешите доступ к фото, чтобы выбрать аватар.',
+          );
+          return;
         }
+        if (picked.status === 'ready') {
+          await setAvatar(picked.uri);
+        }
+      } catch (err: unknown) {
+        Alert.alert(
+          'Аватар',
+          getUserFacingErrorMessage(err, 'Не удалось загрузить изображение. Попробуйте снова.'),
+        );
       }
-    } catch (err: any) {
-      Alert.alert('Фото', 'Не удалось выбрать изображение. Попробуйте снова.');
-      console.warn('avatar pick error', err);
-    }
-  }, [setAvatar]);
+    },
+    [setAvatar],
+  );
 
   const openAvatarAlert = useCallback(() => {
-    Alert.alert('Аватар', 'Выберите действие', [
-      { text: 'Выбрать фото', onPress: handlePickAvatar },
-      { text: 'Удалить фото', onPress: handleRemoveAvatar, style: 'destructive' },
-      { text: 'Отмена', style: 'cancel' },
-    ]);
-  }, [handlePickAvatar, handleRemoveAvatar]);
+    const buttons: Array<{
+      text: string;
+      onPress?: () => void;
+      style?: 'default' | 'cancel' | 'destructive';
+    }> = [
+      { text: 'Сделать снимок', onPress: () => void handlePickAvatar('camera') },
+      { text: 'Выбрать фотографию', onPress: () => void handlePickAvatar('library') },
+    ];
+    if (avatarUri) {
+      buttons.push({
+        text: 'Удалить фото',
+        onPress: () => void handleRemoveAvatar(),
+        style: 'destructive',
+      });
+    }
+    buttons.push({ text: 'Отмена', style: 'cancel' });
+    Alert.alert('Аватар', 'Выберите действие', buttons);
+  }, [avatarUri, handlePickAvatar, handleRemoveAvatar]);
 
   const performLogout = useCallback(async () => {
     await logout();
@@ -251,7 +276,12 @@ const ProfileScreen = () => {
   }, [logout, router]);
 
   const handleLogout = useCallback(() => {
-    Alert.alert('Выход из аккаунта', 'Вы действительно хотите выйти?', [
+    const pendingCount = useOutboxStore.getState().items.length;
+    const message =
+      pendingCount > 0
+        ? `Есть несинхронизированные изменения (${pendingCount}). При выходе они будут удалены с устройства. Продолжить?`
+        : 'Вы действительно хотите выйти?';
+    Alert.alert('Выход из аккаунта', message, [
       { text: 'Отмена', style: 'cancel' },
       {
         text: 'Выйти',
@@ -262,6 +292,41 @@ const ProfileScreen = () => {
       },
     ]);
   }, [performLogout]);
+
+  const handleLogoutAllPress = useCallback(() => {
+    if (!getIsOnline()) {
+      Alert.alert(
+        'Нет подключения к интернету',
+        'Завершение сессий на всех устройствах доступно только при подключении к интернету.',
+      );
+      return;
+    }
+    const pendingCount = useOutboxStore.getState().items.length;
+    const message =
+      pendingCount > 0
+        ? `Есть несинхронизированные изменения (${pendingCount}). При выходе они будут удалены с устройства. Все активные сессии Flowly будут завершены. Продолжить?`
+        : 'Все активные сессии Flowly, включая текущее устройство, будут немедленно завершены. Потребуется войти заново.';
+    Alert.alert('Выйти на всех устройствах', message, [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Выйти везде',
+        style: 'destructive',
+        onPress: () => {
+          setLogoutAllLoading(true);
+          logoutAll()
+            .then(() => {
+              router.replace('/(auth)/welcome');
+            })
+            .catch(() => {
+              router.replace('/(auth)/welcome');
+            })
+            .finally(() => {
+              setLogoutAllLoading(false);
+            });
+        },
+      },
+    ]);
+  }, [logoutAll, router]);
 
   const sectionCardStyle = {
     backgroundColor: pagePalette.block,
@@ -288,9 +353,11 @@ const ProfileScreen = () => {
     [colors.isDark],
   );
 
-  const iconTint = pagePalette.textSecondary;
+  const iconTint = colors.isDark ? '#FFFFFF' : '#000000';
+  const logoutColor = colors.danger;
   const displayEmail = user?.email || 'Аккаунт не загружен';
-  const displayName = user?.email ? user.email.split('@')[0] : 'Профиль';
+  const displayName =
+    user?.fullName?.trim() || (user?.email ? user.email.split('@')[0] : 'Профиль');
 
   return (
     <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
@@ -305,7 +372,8 @@ const ProfileScreen = () => {
           styles.scrollContent,
           {
             paddingTop: islandMetrics.avatarRestTop,
-            paddingBottom: Math.max(insets.bottom + 110, 132),
+            paddingBottom:
+              Platform.OS === 'ios' ? Math.max(insets.bottom + 110, 132) : 28,
             minHeight: windowHeight + collapseDistance,
           },
         ]}
@@ -337,12 +405,9 @@ const ProfileScreen = () => {
             style={styles.row}
             onPress={() => router.push('/profile/currency-list')}
           >
-            <MaterialIcons
-              name="currency-exchange"
-              size={22}
-              color={iconTint}
-              style={styles.vectorIcon}
-            />
+            <View style={styles.iconSlot}>
+              <ProfileIcon name="currency-exchange" size={22} color={iconTint} />
+            </View>
             <Text style={[styles.rowText, { color: colors.textMain }]}>
               Основная валюта
             </Text>
@@ -355,7 +420,9 @@ const ProfileScreen = () => {
             style={styles.row}
             onPress={() => router.push('/profile/edit-profile')}
           >
-            <Text style={[styles.switchIcon, { color: iconTint }]}>👤</Text>
+            <View style={styles.iconSlot}>
+              <ProfileIcon name="user" size={22} color={iconTint} />
+            </View>
             <Text style={[styles.rowText, { color: colors.textMain }]}>
               Личная информация
             </Text>
@@ -365,12 +432,9 @@ const ProfileScreen = () => {
             style={styles.row}
             onPress={() => router.push('/profile/security')}
           >
-            <MaterialCommunityIcons
-              name="shield-check"
-              size={22}
-              color={iconTint}
-              style={styles.vectorIcon}
-            />
+            <View style={styles.iconSlot}>
+              <ProfileIcon name="shield" size={22} color={iconTint} />
+            </View>
             <Text style={[styles.rowText, { color: colors.textMain }]}>
               Вход и безопасность
             </Text>
@@ -380,12 +444,9 @@ const ProfileScreen = () => {
             style={styles.row}
             onPress={() => router.push('/profile/statement-import')}
           >
-            <MaterialCommunityIcons
-              name="file-import-outline"
-              size={22}
-              color={iconTint}
-              style={styles.vectorIcon}
-            />
+            <View style={styles.iconSlot}>
+              <ProfileIcon name="cloud-download" size={22} color={iconTint} />
+            </View>
             <Text style={[styles.rowText, { color: colors.textMain }]}>
               Импорт выписки
             </Text>
@@ -398,12 +459,9 @@ const ProfileScreen = () => {
             onPress={() => router.push('/profile/theme')}
             activeOpacity={0.75}
           >
-            <MaterialCommunityIcons
-              name="theme-light-dark"
-              size={22}
-              color={iconTint}
-              style={styles.vectorIcon}
-            />
+            <View style={styles.iconSlot}>
+              <ProfileIcon name="color-palette" size={22} color={iconTint} />
+            </View>
             <Text style={[styles.rowText, { color: pagePalette.textPrimary }]}>
               Тема
             </Text>
@@ -419,15 +477,36 @@ const ProfileScreen = () => {
             onPress={handleLogout}
             activeOpacity={0.75}
           >
-            <MaterialIcons
-              name="logout"
-              size={22}
-              color={colors.expense || '#EF4444'}
-              style={styles.vectorIcon}
-            />
-            <Text style={[styles.rowText, { color: colors.expense || '#EF4444' }]}>
+            <View style={styles.iconSlot}>
+              <ProfileIcon
+                name="exit-alt"
+                size={22}
+                color={logoutColor}
+              />
+            </View>
+            <Text style={[styles.rowText, { color: logoutColor }]}>
               Выйти
             </Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          <TouchableOpacity
+            style={styles.row}
+            onPress={handleLogoutAllPress}
+            disabled={logoutAllLoading}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons
+              name="phonelink-off"
+              size={22}
+              color={logoutColor}
+              style={styles.vectorIcon}
+            />
+            <Text style={[styles.rowText, { color: logoutColor }]}>
+              Выйти на всех устройствах
+            </Text>
+            {logoutAllLoading ? (
+              <ActivityIndicator size="small" color={pagePalette.textSecondary} />
+            ) : null}
           </TouchableOpacity>
         </View>
       </Animated.ScrollView>
@@ -531,7 +610,7 @@ const ProfileScreen = () => {
         </Pressable>
       </View>
 
-      {/* Skia circular avatar with Telegram-style Dynamic Island metaball absorption */}
+      {/* Skia circular avatar with liquid metaball absorption into Dynamic Island or top screen edge */}
       <DynamicIslandAvatarOverlay
         scrollY={scrollY}
         avatarSource={avatarSource}
@@ -647,10 +726,10 @@ const styles = StyleSheet.create({
     width: 34,
     textAlign: 'center',
   },
-  switchIcon: {
-    fontSize: 22,
+  iconSlot: {
     width: 34,
-    textAlign: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowText: {
     fontFamily: SF_PRO_FONT,

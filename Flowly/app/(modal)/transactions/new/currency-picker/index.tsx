@@ -16,6 +16,8 @@ export default function CurrencyPickerModal() {
     typeof params.selected === 'string' && params.selected.trim()
       ? params.selected.trim().toUpperCase()
       : 'BYN';
+  const returnTo =
+    typeof params.returnTo === 'string' ? params.returnTo : undefined;
 
   const resolveCurrencyPicker = usePickerSessionStore(s => s.resolveCurrencyPicker);
   const cancelCurrencyPicker = usePickerSessionStore(s => s.cancelCurrencyPicker);
@@ -27,23 +29,31 @@ export default function CurrencyPickerModal() {
     };
   }, [cancelCurrencyPicker, sessionId]);
 
+  const handleClose = useCallback(() => {
+    if (returnTo === '/converter') {
+      router.dismissTo('/converter');
+      return;
+    }
+    router.back();
+  }, [returnTo, router]);
+
   const handleSelectCurrency = useCallback(
     (code: string) => {
       if (sessionId) {
         resolveCurrencyPicker(sessionId, code.toUpperCase());
       }
-      router.back();
+      handleClose();
     },
-    [resolveCurrencyPicker, router, sessionId],
+    [handleClose, resolveCurrencyPicker, sessionId],
   );
 
   const headerButtons = useMemo(
     () =>
       createModalHeaderButtons({
         tintColor: modalPalette.textPrimary,
-        onClose: () => router.back(),
+        onClose: handleClose,
       }),
-    [modalPalette.textPrimary, router],
+    [handleClose, modalPalette.textPrimary],
   );
 
   return (

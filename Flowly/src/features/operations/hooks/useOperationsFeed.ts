@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { runOutboxSync, useNetworkStore } from '@/core/offline';
+import { queryKeys } from '@/core/query/queryKeys';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { useAccountsQuery } from '@/entities/account/queries';
 import { groupOperationsIntoSections } from '@/entities/operation/grouping';
 import { useOperationsInfiniteQuery } from '@/entities/operation/queries';
 import { useRatesQuery } from '@/entities/rates/queries';
 import type { AccountResponse } from '@/types/account';
+import type { OperationPageResponse } from '@/types/operation';
 import {
   DEFAULT_MAIN_CURRENCY,
   computeSectionTotalLabel,
@@ -25,14 +29,21 @@ import {
 const DEFAULT_ACCENT = '#2BAF8C';
 const MAX_AUTO_LOAD_PAGES = 50;
 
-export function useOperationsFeed(pageSize = 100) {
+export function useOperationsFeed(
+  pageSize = 100,
+  initialAccountIds: number[] | null = null,
+) {
+  const queryClient = useQueryClient();
+  const isOnline = useNetworkStore(s => s.isOnline);
   const { mainCurrency } = useMainCurrency();
   const mainCurrencyCode = (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase();
   const mainCurrencySymbol = getCurrencySymbol(mainCurrencyCode);
 
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedAccountIds, setSelectedAccountIds] = useState<number[] | null>(null);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<number[] | null>(() =>
+    initialAccountIds && initialAccountIds.length > 0 ? initialAccountIds : null,
+  );
 
   const accountsQuery = useAccountsQuery();
   const ratesQuery = useRatesQuery();
@@ -54,6 +65,7 @@ export function useOperationsFeed(pageSize = 100) {
   // and account filters cover the user's full operation history immediately.
   useEffect(() => {
     if (
+      isOnline &&
       !loading &&
       hasNextPage &&
       !loadingMore &&
@@ -63,7 +75,7 @@ export function useOperationsFeed(pageSize = 100) {
     ) {
       fetchNextPage();
     }
-  }, [fetchNextPage, hasNextPage, loadMoreError, loadedPagesCount, loading, loadingMore]);
+  }, [fetchNextPage, hasNextPage, isOnline, loadMoreError, loadedPagesCount, loading, loadingMore]);
 
   const accountsList = useMemo<AccountResponse[]>(
     () => (Array.isArray(accountsQuery.data) ? accountsQuery.data : []),
@@ -98,8 +110,18 @@ export function useOperationsFeed(pageSize = 100) {
         }
       });
     });
+    if (dedup.size === 0 || !isOnline) {
+      const dashboardCache = queryClient.getQueryData<OperationPageResponse>(
+        queryKeys.operations.list({ limit: 200 }),
+      );
+      (Array.isArray(dashboardCache?.items) ? dashboardCache.items : []).forEach(op => {
+        if (op?.id !== undefined && op?.id !== null) {
+          dedup.set(String(op.id), op);
+        }
+      });
+    }
     return Array.from(dedup.values());
-  }, [operationsQuery.data]);
+  }, [isOnline, operationsQuery.data, queryClient]);
 
   const selectedAccountSet = useMemo(
     () => (selectedAccountIds ? new Set(selectedAccountIds) : null),
@@ -186,15 +208,16 @@ export function useOperationsFeed(pageSize = 100) {
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
     setRefreshing(true);
+    await runOutboxSync(queryClient);
     await Promise.allSettled([refetchAccounts(), refetchRates(), refetchOperations()]);
     setRefreshing(false);
-  }, [refetchAccounts, refetchOperations, refetchRates, refreshing]);
+  }, [queryClient, refetchAccounts, refetchOperations, refetchRates, refreshing]);
 
   const handleLoadMore = useCallback(() => {
-    if (hasNextPage && !loadingMore && !loading) {
+    if (isOnline && hasNextPage && !loadingMore && !loading) {
       fetchNextPage();
     }
-  }, [fetchNextPage, hasNextPage, loading, loadingMore]);
+  }, [fetchNextPage, hasNextPage, isOnline, loading, loadingMore]);
 
   return {
     accountsList,
@@ -204,10 +227,10 @@ export function useOperationsFeed(pageSize = 100) {
     monthTabs,
     selectedAccountIds,
     setSelectedAccountIds,
-    loading,
+    loading: loading && rawItems.length === 0,
     loadingMore,
     loadMoreError,
-    hasNextPage: Boolean(hasNextPage),
+    hasNextPage: isOnline && Boolean(hasNextPage),
     refreshing,
     searchQuery,
     setSearchQuery,

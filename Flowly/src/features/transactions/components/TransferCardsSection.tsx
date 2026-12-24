@@ -348,7 +348,9 @@ export function TransferCardsSection({
                 style={[styles.balanceText, { color: secondaryTextColor }]}
                 numberOfLines={1}
               >
-                Баланс: {formatAccountBalance(sourceBalance, sourceAccount?.currency)}
+                {sourceAccount
+                  ? `Баланс: ${formatAccountBalance(sourceBalance, sourceAccount.currency)}`
+                  : 'Счёт не выбран'}
               </Text>
             </TouchableOpacity>
 
@@ -408,7 +410,9 @@ export function TransferCardsSection({
                 style={[styles.balanceText, { color: secondaryTextColor }]}
                 numberOfLines={1}
               >
-                Баланс: {formatAccountBalance(targetBalance, targetAccount?.currency)}
+                {targetAccount
+                  ? `Баланс: ${formatAccountBalance(targetBalance, targetAccount.currency)}`
+                  : 'Счёт не выбран'}
               </Text>
             </TouchableOpacity>
 

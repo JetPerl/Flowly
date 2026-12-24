@@ -13,10 +13,14 @@ export async function getTagById(id: number, signal?: AbortSignal): Promise<TagD
   return httpRequest<TagDto>(`/tags/${id}`, { signal });
 }
 
-export async function createTag(data: TagCreateRequest): Promise<TagDto> {
+export async function createTag(
+  data: TagCreateRequest,
+  idempotencyKey?: string,
+): Promise<TagDto> {
   return httpRequest<TagDto>('/tags', {
     method: 'POST',
     body: JSON.stringify(data),
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
   });
 }
 

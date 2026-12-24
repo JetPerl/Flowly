@@ -1,5 +1,12 @@
-import React, { startTransition, useCallback, useMemo, useRef } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useMemo,
+  useRef,
+  type ComponentRef,
+} from 'react';
 import {
+  Alert,
   Animated,
   Platform,
   RefreshControl,
@@ -12,12 +19,13 @@ import {
 import { useSharedValue } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
+import { useDeleteAccountMutation } from '@/entities/account/queries';
 import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
 import { useDashboardData } from '@/features/dashboard';
+import { useTabScrollToTop } from '@/shared/hooks/useTabScrollToTop';
 import {
   APP_FONT_FAMILY,
   buildFlowlyPalette,
-  FLOWLY_PRESET_ORDER,
   useResolvedColorScheme,
   useThemeColors,
 } from '@/shared/theme';
@@ -33,11 +41,13 @@ import { formatCurrency, getCurrencySymbol } from './utils/currency';
 
 const HERO_HEIGHT = 1000;
 const REFRESH_OFFSET = Platform.OS === 'ios' ? 64 : 0;
+const DEFAULT_MAIN_BACKDROP_COLOR = '#22252A';
 
 const MainScreen = () => {
   const router = useRouter();
   const colorScheme = useResolvedColorScheme();
   const themeColors = useThemeColors();
+  const deleteAccountMutation = useDeleteAccountMutation();
   const {
     mainCurrencyCode,
     mainCurrencySymbol,
@@ -56,22 +66,24 @@ const MainScreen = () => {
     latestOperations,
   } = useDashboardData();
 
+  const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
   const slideProgress = useSharedValue(0);
 
+  useTabScrollToTop(scrollRef);
+
   const slidePalettes = useMemo(
     () =>
-      sliderData.map((slide, idx) => {
-        const fallbackPreset = FLOWLY_PRESET_ORDER[idx % FLOWLY_PRESET_ORDER.length];
-        return buildFlowlyPalette(slide.color || fallbackPreset, colorScheme);
-      }),
+      sliderData.map(slide =>
+        buildFlowlyPalette(slide.color || DEFAULT_MAIN_BACKDROP_COLOR, colorScheme),
+      ),
     [sliderData, colorScheme],
   );
 
   const palette =
     slidePalettes[activeSlideIndex] ??
     slidePalettes[0] ??
-    buildFlowlyPalette('emerald', colorScheme);
+    buildFlowlyPalette(DEFAULT_MAIN_BACKDROP_COLOR, colorScheme);
 
   const openOperationInModal = useCallback(
     (item: HistoryItem) => {
@@ -86,35 +98,164 @@ const MainScreen = () => {
     [accountsById, router],
   );
 
+  const activeSlideAccountId = sliderData[activeSlideIndex]?.accountId ?? null;
+  const activeSlideAccount =
+    activeSlideAccountId !== null ? (accountsById[activeSlideAccountId] ?? null) : null;
+
+  const openAllOperations = useCallback(() => {
+    router.push(
+      activeSlideAccountId !== null
+        ? {
+            pathname: '/all-accounts',
+            params: { accountId: String(activeSlideAccountId) },
+          }
+        : '/all-accounts',
+    );
+  }, [activeSlideAccountId, router]);
+
+  const handleEditActiveAccount = useCallback(() => {
+    if (activeSlideAccountId === null) return;
+    router.push({
+      pathname: '/transactions/new/account-new',
+      params: { id: String(activeSlideAccountId) },
+    });
+  }, [activeSlideAccountId, router]);
+
+  const handleDeleteActiveAccount = useCallback(() => {
+    if (activeSlideAccountId === null) return;
+    Alert.alert(
+      'Удалить счёт?',
+      `Счёт «${activeSlideAccount?.name?.trim() || 'без названия'}» будет удалён без возможности восстановления.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteAccountMutation.mutateAsync(activeSlideAccountId);
+              setActiveSlideIndex(0);
+              setActiveAccountId(null);
+            } catch (e: unknown) {
+              Alert.alert(
+                'Ошибка удаления',
+                e instanceof Error ? e.message : 'Не удалось удалить счёт',
+              );
+            }
+          },
+        },
+      ],
+    );
+  }, [
+    activeSlideAccount?.name,
+    activeSlideAccountId,
+    deleteAccountMutation,
+    setActiveAccountId,
+    setActiveSlideIndex,
+  ]);
+
+  const handleAddAccount = useCallback(() => {
+    router.push('/transactions/new/account-new');
+  }, [router]);
+
   const quickActions = useMemo<QuickActionItem[]>(
     () => [
       {
         key: 'topup',
         label: 'Пополнить',
         icon: { family: 'material', name: 'add', size: 26 },
-        onPress: () => router.push({ pathname: '/transactions/new', params: { type: 'income' } }),
+        onPress: () =>
+          router.push({
+            pathname: '/transactions/new',
+            params:
+              activeSlideAccountId !== null
+                ? { type: 'income', accountId: String(activeSlideAccountId) }
+                : { type: 'income', skipDefaultAccount: '1' },
+          }),
       },
       {
         key: 'transfer',
         label: 'Перевод',
         icon: { family: 'fa6', name: 'shuffle', size: 20 },
         onPress: () =>
-          router.push({ pathname: '/transactions/new', params: { type: 'transfer' } }),
+          router.push({
+            pathname: '/transactions/new',
+            params:
+              activeSlideAccountId !== null
+                ? {
+                    type: 'transfer',
+                    accountId: String(activeSlideAccountId),
+                    skipDefaultTargetAccount: '1',
+                  }
+                : {
+                    type: 'transfer',
+                    skipDefaultAccount: '1',
+                    skipDefaultTargetAccount: '1',
+                  },
+          }),
       },
       {
-        key: 'requisites',
-        label: 'Реквизиты',
-        icon: { family: 'ionicons', name: 'business-outline' },
-        onPress: () => router.push('/all-accounts'),
+        key: 'operations',
+        label: 'Операции',
+        icon: { family: 'ionicons', name: 'receipt-outline' },
+        onPress: openAllOperations,
       },
       {
         key: 'more',
         label: 'Еще',
         icon: { family: 'ionicons', name: 'ellipsis-horizontal' },
-        onPress: () => router.push('/all-accounts'),
+        menuSections: [
+          [
+            {
+              key: 'statement',
+              label: 'Выписка (скоро)',
+              systemImage: 'doc.text',
+              disabled: true,
+              onPress: () => {},
+            },
+            {
+              key: 'converter',
+              label: 'Конвертер',
+              systemImage: 'dollarsign.arrow.circlepath',
+              onPress: () => router.push('/converter'),
+            },
+            ...(activeSlideAccountId !== null
+              ? [
+                  {
+                    key: 'edit-account',
+                    label: 'Изменить счёт',
+                    systemImage: 'paintpalette' as const,
+                    onPress: handleEditActiveAccount,
+                  },
+                  {
+                    key: 'delete-account',
+                    label: 'Удалить счёт',
+                    systemImage: 'trash' as const,
+                    role: 'destructive' as const,
+                    onPress: handleDeleteActiveAccount,
+                  },
+                ]
+              : []),
+          ],
+          [
+            {
+              key: 'add-account',
+              label: 'Добавить счёт',
+              systemImage: 'plus',
+              onPress: handleAddAccount,
+            },
+          ],
+        ],
       },
     ],
-    [router],
+    [
+      activeSlideAccountId,
+      handleAddAccount,
+      handleDeleteActiveAccount,
+      handleEditActiveAccount,
+      openAllOperations,
+      router,
+    ],
   );
 
   return (
@@ -133,6 +274,7 @@ const MainScreen = () => {
         />
 
         <Animated.ScrollView
+          ref={scrollRef}
           style={styles.scroll}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
@@ -199,7 +341,7 @@ const MainScreen = () => {
                         styles.viewAllButton,
                         { borderTopColor: themeColors.divider },
                       ]}
-                      onPress={() => router.push('/all-accounts')}
+                      onPress={openAllOperations}
                     >
                       <Text
                         style={[
@@ -249,14 +391,6 @@ const MainScreen = () => {
             />
           </View>
         </Animated.ScrollView>
-
-        <TouchableOpacity
-          activeOpacity={0.85}
-          style={[styles.fab, { backgroundColor: palette.primary }]}
-          onPress={() => router.push('/transactions/new')}
-        >
-          <Text style={styles.fabPlus}>＋</Text>
-        </TouchableOpacity>
       </View>
     </View>
   );
@@ -319,29 +453,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     letterSpacing: -0.23,
-  },
-  fab: {
-    position: 'absolute',
-    marginBottom: 64,
-    right: 20,
-    bottom: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  fabPlus: {
-    fontFamily: APP_FONT_FAMILY,
-    color: '#FFFFFF',
-    fontSize: 28,
-    lineHeight: 28,
-    fontWeight: '600',
   },
 });
 

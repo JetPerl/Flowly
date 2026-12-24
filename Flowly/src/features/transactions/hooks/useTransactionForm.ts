@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
-import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,10 +14,11 @@ import {
   useOperationQuery,
   usePatchOperationMutation,
 } from '@/entities/operation/queries';
+import { getIsOnline } from '@/core/offline';
 import { getRates } from '@/entities/rates/api';
 import { useRatesQuery } from '@/entities/rates/queries';
 import { API_BASE_URL, getUserFacingErrorMessage } from '@/services/http';
-import { pickCompressAndUploadImage } from '@/services/media/imageService';
+import { pickAndPrepareReceiptPhoto } from '@/services/media/imageService';
 import { useToast } from '@/shared/ui';
 import { DEFAULT_MAIN_CURRENCY, getCurrencySymbol } from '@/utils/currency';
 import { sanitizeNumericInput } from '@/utils/formatters';
@@ -49,9 +50,24 @@ export interface UseTransactionFormOptions {
   hasPendingExpression?: boolean;
 }
 
+type NavigationTransitionEvent = {
+  data?: {
+    closing?: boolean;
+  };
+};
+
+type TransitionAwareNavigator = {
+  addListener?: (
+    eventName: string,
+    listener: (event: NavigationTransitionEvent) => void,
+  ) => () => void;
+  getParent?: () => TransitionAwareNavigator | undefined;
+};
+
 export function useTransactionForm(options?: UseTransactionFormOptions) {
   const hasPendingExpression = Boolean(options?.hasPendingExpression);
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams();
   const { showToast } = useToast();
   const { mainCurrency } = useMainCurrency();
@@ -86,13 +102,20 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
   const [isDuplicated, setIsDuplicated] = useState(() => params?.duplicate === '1');
   const [hydratedBaseline, setHydratedBaseline] = useState<TransactionFormSnapshot | null>(null);
   const [allowCloseWithoutPrompt, setAllowCloseWithoutPrompt] = useState(false);
+  const [isNativeDismissing, setIsNativeDismissing] = useState(false);
 
   const initialDateRef = useRef<Date>(draft.date);
   const prevOperationParam = useRef<string | null>(null);
   const hydratedOperationIdRef = useRef<string | null>(null);
   const discardAlertOpenRef = useRef(false);
+  const initialDefaultAccountIdRef = useRef<number | null>(null);
+  const initialDefaultTargetAccountIdRef = useRef<number | null>(null);
+  const initialDefaultCategoryIdRef = useRef<number | null>(null);
+  const initialAccountAppliedRef = useRef(false);
+  const shouldPreventCloseRef = useRef(false);
 
   const isTransfer = draft.type === 'transfer';
+  const isEditingRoute = Boolean(params?.operation || params?.operationId);
   const mainCurrencyCode = useMemo(
     () => (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase(),
     [mainCurrency],
@@ -109,6 +132,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   // Warm both category trees so opening the Category modal & switching tabs is instant
   useEffect(() => {
+    if (!getIsOnline()) return;
     const types = ['EXPENSE', 'INCOME'] as const;
     types.forEach(type => {
       queryClient.prefetchQuery({
@@ -138,6 +162,27 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     }
     return null;
   }, [params?.type]);
+
+  const initialAccountIdFromParams = useMemo(() => {
+    const raw = params?.accountId;
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (!value) return null;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed <= 0) return null;
+    return parsed;
+  }, [params?.accountId]);
+
+  const skipDefaultAccountFromParams = useMemo(() => {
+    const raw = params?.skipDefaultAccount;
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    return value === '1';
+  }, [params?.skipDefaultAccount]);
+
+  const skipDefaultTargetAccountFromParams = useMemo(() => {
+    const raw = params?.skipDefaultTargetAccount;
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    return value === '1';
+  }, [params?.skipDefaultTargetAccount]);
 
   const selectedSegmentIndex = useMemo(() => {
     const idx = OPERATION_TYPES.indexOf(draft.type);
@@ -284,34 +329,70 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
   useEffect(() => {
     if (!initialTypeFromParams) return;
     if (params?.operation || params?.operationId) return;
+    initialDefaultCategoryIdRef.current = null;
     setType(initialTypeFromParams);
-  }, [initialTypeFromParams, params?.operation, params?.operationId, setType]);
+    setCategory(undefined);
+  }, [initialTypeFromParams, params?.operation, params?.operationId, setCategory, setType]);
 
   // Preselect default account, target account (on transfer), and category from TanStack Query cache
   useEffect(() => {
+    if (isEditingRoute && !hydratedBaseline) return;
+    if (!isEditingRoute && initialAccountAppliedRef.current) return;
+    if (
+      !isEditingRoute &&
+      skipDefaultAccountFromParams &&
+      initialAccountIdFromParams === null
+    ) {
+      initialAccountAppliedRef.current = true;
+      return;
+    }
     if (!Array.isArray(accountsQuery.data) || accountsQuery.data.length === 0) return;
     if (!draft.account) {
-      const first = accountsQuery.data[0];
+      const target =
+        !isEditingRoute && initialAccountIdFromParams !== null
+          ? (accountsQuery.data.find(a => a.id === initialAccountIdFromParams) ??
+            (skipDefaultAccountFromParams ? undefined : accountsQuery.data[0]))
+          : accountsQuery.data[0];
+      if (!isEditingRoute) {
+        initialAccountAppliedRef.current = true;
+      }
+      if (!target) return;
+      if (!isEditingRoute && initialDefaultAccountIdRef.current === null) {
+        initialDefaultAccountIdRef.current = target.id;
+      }
       setAccount({
-        id: first.id,
-        name: first.name || 'Счёт',
-        currency: first.currency,
-        icon: first.icon || undefined,
-        color: first.color || undefined,
+        id: target.id,
+        name: target.name || 'Счёт',
+        currency: target.currency,
+        icon: target.icon || undefined,
+        color: target.color || undefined,
         balance:
-          typeof first.balance === 'number'
-            ? first.balance
-            : Number(first.balance) || null,
+          typeof target.balance === 'number'
+            ? target.balance
+            : Number(target.balance) || null,
       });
     }
-  }, [accountsQuery.data, draft.account, setAccount]);
+  }, [
+    accountsQuery.data,
+    draft.account,
+    hydratedBaseline,
+    initialAccountIdFromParams,
+    isEditingRoute,
+    setAccount,
+    skipDefaultAccountFromParams,
+  ]);
 
   useEffect(() => {
+    if (isEditingRoute && !hydratedBaseline) return;
+    if (!isEditingRoute && skipDefaultTargetAccountFromParams) return;
     if (!isTransfer || draft.targetAccount) return;
     if (!Array.isArray(accountsQuery.data) || accountsQuery.data.length < 2) return;
     const candidate =
       accountsQuery.data.find(a => a.id !== draft.account?.id) ?? accountsQuery.data[1];
     if (!candidate) return;
+    if (!isEditingRoute && initialDefaultTargetAccountIdRef.current === null) {
+      initialDefaultTargetAccountIdRef.current = candidate.id;
+    }
     setTargetAccount({
       id: candidate.id,
       name: candidate.name || 'Счёт',
@@ -323,9 +404,22 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
           ? candidate.balance
           : Number(candidate.balance) || null,
     });
-  }, [accountsQuery.data, draft.account?.id, draft.targetAccount, isTransfer, setTargetAccount]);
+  }, [
+    accountsQuery.data,
+    draft.account?.id,
+    draft.targetAccount,
+    hydratedBaseline,
+    isEditingRoute,
+    isTransfer,
+    setTargetAccount,
+    skipDefaultTargetAccountFromParams,
+  ]);
 
   useEffect(() => {
+    if (isEditingRoute && !hydratedBaseline) return;
+    if (!isEditingRoute && initialTypeFromParams && draft.type !== initialTypeFromParams) {
+      return;
+    }
     if (
       !draft.category &&
       !isTransfer &&
@@ -333,6 +427,9 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
       categoriesQuery.data.length > 0
     ) {
       const first = categoriesQuery.data[0];
+      if (!isEditingRoute && initialDefaultCategoryIdRef.current === null) {
+        initialDefaultCategoryIdRef.current = first.id;
+      }
       setCategory({
         id: first.id,
         name: first.name,
@@ -341,7 +438,16 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
         parentName: null,
       });
     }
-  }, [categoriesQuery.data, draft.category, isTransfer, setCategory]);
+  }, [
+    categoriesQuery.data,
+    draft.category,
+    draft.type,
+    hydratedBaseline,
+    initialTypeFromParams,
+    isEditingRoute,
+    isTransfer,
+    setCategory,
+  ]);
 
   // Hydrate from serialized `operation` route param
   useEffect(() => {
@@ -376,7 +482,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     if (hydrated.category) setCategory(hydrated.category);
     if (hydrated.account) setAccount(hydrated.account);
     if (hydrated.targetAccount) setTargetAccount(hydrated.targetAccount);
-    if (hydrated.date) setDate(hydrated.date);
+    setDate(hydrated.date ?? initialDateRef.current);
     if (hydrated.recipient) setRecipient(hydrated.recipient);
     if (hydrated.place) setPlace(hydrated.place);
     if (hydrated.note) setNote(hydrated.note);
@@ -505,22 +611,41 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     }
   }, [params?.duplicate, setDate]);
 
-  const defaultAccountId = useMemo(
-    () =>
-      Array.isArray(accountsQuery.data) && accountsQuery.data.length > 0
-        ? accountsQuery.data[0].id
-        : null,
-    [accountsQuery.data],
-  );
+  const defaultAccountId = useMemo(() => {
+    if (
+      !isEditingRoute &&
+      skipDefaultAccountFromParams &&
+      initialAccountIdFromParams === null
+    ) {
+      return null;
+    }
+    if (!Array.isArray(accountsQuery.data) || accountsQuery.data.length === 0) {
+      return null;
+    }
+    if (!isEditingRoute && initialAccountIdFromParams !== null) {
+      const matched = accountsQuery.data.find(a => a.id === initialAccountIdFromParams);
+      if (matched) return matched.id;
+      if (skipDefaultAccountFromParams) return null;
+    }
+    return accountsQuery.data[0].id;
+  }, [
+    accountsQuery.data,
+    initialAccountIdFromParams,
+    isEditingRoute,
+    skipDefaultAccountFromParams,
+  ]);
 
   const defaultTargetAccountId = useMemo(() => {
+    if (!isEditingRoute && skipDefaultTargetAccountFromParams) {
+      return null;
+    }
     if (!Array.isArray(accountsQuery.data) || accountsQuery.data.length < 2) {
       return null;
     }
     const candidate =
       accountsQuery.data.find(a => a.id !== defaultAccountId) ?? accountsQuery.data[1];
     return candidate?.id ?? null;
-  }, [accountsQuery.data, defaultAccountId]);
+  }, [accountsQuery.data, defaultAccountId, isEditingRoute, skipDefaultTargetAccountFromParams]);
 
   const defaultCategoryId = useMemo(
     () =>
@@ -529,8 +654,6 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
         : null,
     [categoriesQuery.data],
   );
-
-  const isEditingRoute = Boolean(params?.operation || params?.operationId);
 
   const baselineSnapshot = useMemo<TransactionFormSnapshot | null>(() => {
     if (isEditingRoute) {
@@ -550,12 +673,22 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     }
 
     const defaultType = initialTypeFromParams ?? 'expense';
+    const resolvedAccountId = initialDefaultAccountIdRef.current ?? defaultAccountId;
+    const resolvedTargetAccountId =
+      defaultType === 'transfer'
+        ? (initialDefaultTargetAccountIdRef.current ?? defaultTargetAccountId)
+        : null;
+    const resolvedCategoryId =
+      defaultType === 'transfer'
+        ? null
+        : (initialDefaultCategoryIdRef.current ?? defaultCategoryId);
+
     return buildTransactionFormSnapshot({
       type: defaultType,
       amount: '',
-      accountId: defaultAccountId,
-      targetAccountId: defaultType === 'transfer' ? defaultTargetAccountId : null,
-      categoryId: defaultType === 'transfer' ? null : defaultCategoryId,
+      accountId: resolvedAccountId,
+      targetAccountId: resolvedTargetAccountId,
+      categoryId: resolvedCategoryId,
       date: initialDateRef.current,
       tags: [],
       recipient: '',
@@ -622,13 +755,68 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   const hasUnsavedChanges = useMemo(() => {
     if (!baselineSnapshot) return false;
+    if (!isEditingRoute && initialTypeFromParams && draft.type !== initialTypeFromParams) {
+      return false;
+    }
     return hasTransactionFormChanges(currentSnapshot, baselineSnapshot, {
       hasPendingExpression,
       isDuplicated,
     });
-  }, [baselineSnapshot, currentSnapshot, hasPendingExpression, isDuplicated]);
+  }, [
+    baselineSnapshot,
+    currentSnapshot,
+    draft.type,
+    hasPendingExpression,
+    initialTypeFromParams,
+    isDuplicated,
+    isEditingRoute,
+  ]);
 
-  const shouldPreventClose = hasUnsavedChanges && !allowCloseWithoutPrompt;
+  const shouldPreventClose =
+    hasUnsavedChanges && !allowCloseWithoutPrompt && !isNativeDismissing;
+  shouldPreventCloseRef.current = shouldPreventClose;
+
+  // Never enable `usePreventRemove` after UIKit has already started dismissing the modal sheet,
+  // otherwise the route unmounts natively while remaining stuck in JS navigation state.
+  useEffect(() => {
+    const navs: TransitionAwareNavigator[] = [];
+    const current = navigation as unknown as TransitionAwareNavigator | undefined;
+    if (current) navs.push(current);
+    const parent = current?.getParent?.();
+    if (parent) navs.push(parent);
+    const grandParent = parent?.getParent?.();
+    if (grandParent) navs.push(grandParent);
+
+    const unsubscribers: Array<() => void> = [];
+    for (const nav of navs) {
+      if (typeof nav.addListener !== 'function') continue;
+      unsubscribers.push(
+        nav.addListener('transitionStart', event => {
+          if (event?.data?.closing && !shouldPreventCloseRef.current) {
+            setIsNativeDismissing(true);
+          }
+        }),
+      );
+      unsubscribers.push(
+        nav.addListener('transitionEnd', event => {
+          if (event?.data?.closing === false) {
+            setIsNativeDismissing(false);
+          }
+        }),
+      );
+      unsubscribers.push(
+        nav.addListener('gestureCancel', () => {
+          setIsNativeDismissing(false);
+        }),
+      );
+    }
+
+    return () => {
+      for (const unsubscribe of unsubscribers) {
+        unsubscribe();
+      }
+    };
+  }, [navigation]);
 
   const disableClosePrevention = usePreventRemove(
     shouldPreventClose,
@@ -653,7 +841,6 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
               discardAlertOpenRef.current = false;
               setAllowCloseWithoutPrompt(true);
               repeat();
-              setTimeout(() => resetDraft(), 0);
             },
           },
         ],
@@ -800,16 +987,21 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
       setIsSaving(true);
       const saved = await saveOperationToServer(amountValue);
       if (saved) {
+        if (!getIsOnline()) {
+          showToast({
+            message: 'Сохранено локально · синхронизируется при подключении',
+            tone: 'info',
+          });
+        }
         await saveDraft();
         setAllowCloseWithoutPrompt(true);
         disableClosePrevention();
         router.back();
-        setTimeout(() => resetDraft(), 0);
       }
     } finally {
       setIsSaving(false);
     }
-  }, [disableClosePrevention, draft, isSaving, resetDraft, router, saveDraft, saveOperationToServer]);
+  }, [disableClosePrevention, draft, isSaving, router, saveDraft, saveOperationToServer, showToast]);
 
   const deleteOperations = useCallback(
     async (idToDelete: string | number) => {
@@ -819,14 +1011,13 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
         setAllowCloseWithoutPrompt(true);
         disableClosePrevention();
         router.back();
-        setTimeout(() => resetDraft(), 0);
       } catch (err: unknown) {
         Alert.alert('Ошибка удаления', getUserFacingErrorMessage(err, 'Неизвестная ошибка'));
       } finally {
         setIsDeleting(false);
       }
     },
-    [deleteOperationAsync, disableClosePrevention, resetDraft, router],
+    [deleteOperationAsync, disableClosePrevention, router],
   );
 
   const handleDelete = useCallback(() => {
@@ -863,7 +1054,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   const handleAttachPhoto = useCallback(async (source: 'library' | 'camera') => {
     try {
-      const result = await pickCompressAndUploadImage(localUri => {
+      const result = await pickAndPrepareReceiptPhoto(localUri => {
         setPhotoUri(localUri);
       }, source);
       if (result.status === 'denied') {
@@ -877,12 +1068,18 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
       }
       if (result.status === 'uploaded' && result.remoteUrl) {
         setPhotoUri(result.remoteUrl);
+      } else if (result.status === 'local') {
+        setPhotoUri(result.localUri);
+        showToast({
+          message: 'Фото сохранено локально и загрузится при подключении к сети',
+          tone: 'info',
+        });
       }
     } catch (err: unknown) {
       console.warn('Ошибка загрузки фото на сервер:', err);
       Alert.alert('Не удалось загрузить фото', getUserFacingErrorMessage(err, 'Ошибка сети'));
     }
-  }, []);
+  }, [showToast]);
 
   const handlePickPhoto = useCallback(() => {
     handleAttachPhoto('library');

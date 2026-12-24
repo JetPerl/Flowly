@@ -1,6 +1,7 @@
 package com.flowly.api.controller.impl;
 
 import com.flowly.api.controller.InternalUserController;
+import com.flowly.api.model.request.internal.RevokeTokensRequest;
 import com.flowly.api.service.InternalUserService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,12 @@ public class InternalUserControllerImpl implements InternalUserController {
     @Override
     public ResponseEntity<Void> deleteUserByKeycloakId(UUID keycloakId) {
         internalUserService.deleteUserByKeycloakId(keycloakId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Override
+    public ResponseEntity<Void> revokeUserTokens(UUID keycloakId, RevokeTokensRequest request) {
+        internalUserService.revokeUserTokens(keycloakId, request != null ? request.revokedBefore() : null);
         return ResponseEntity.noContent().build();
     }
 }

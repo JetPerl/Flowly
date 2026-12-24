@@ -11,6 +11,8 @@ import com.flowly.api.model.entity.User;
 import com.flowly.api.model.entity.UserCategory;
 import com.flowly.api.model.enums.CategoryType;
 import com.flowly.api.model.request.category.CategoryCreateRequest;
+import com.flowly.api.model.request.category.CategoryReorderRequest;
+import com.flowly.api.model.request.category.CategorySortOrderItem;
 import com.flowly.api.model.request.category.CategoryUpdateRequest;
 import com.flowly.api.repository.CategoryRepository;
 import com.flowly.api.repository.OperationRepository;
@@ -29,9 +31,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -111,6 +115,70 @@ public class CategoryServiceImpl implements CategoryService {
         Category category = categoryMapper.toEntity(request, parent, user);
         Category saved = categoryRepository.save(category);
         return categoryMapper.toDto(resolveEffectiveCategory(saved, null), List.of());
+    }
+
+    @Override
+    @Transactional
+    public void reorderCategories(CategoryReorderRequest request) {
+        User user = currentUserResolver.getCurrentUser();
+        Integer userId = user.getId();
+
+        Map<Integer, Integer> orderById = new LinkedHashMap<>();
+        for (CategorySortOrderItem item : request.items()) {
+            orderById.put(item.id(), item.sortOrder());
+        }
+
+        Map<Integer, Category> categoriesById = categoryRepository.findAllById(orderById.keySet())
+                .stream()
+                .collect(Collectors.toMap(Category::getId, Function.identity()));
+
+        Map<Integer, UserCategory> overridesByCategoryId = userCategoryRepository.findAllByUserId(userId)
+                .stream()
+                .collect(Collectors.toMap(uc -> uc.getCategory().getId(), Function.identity()));
+
+        List<Category> customToSave = new ArrayList<>();
+        List<UserCategory> overridesToSave = new ArrayList<>();
+
+        for (Map.Entry<Integer, Integer> entry : orderById.entrySet()) {
+            Integer categoryId = entry.getKey();
+            Integer sortOrder = entry.getValue();
+
+            Category category = categoriesById.get(categoryId);
+            if (category == null) {
+                throw new ResourceNotFoundException("Категория с ID " + categoryId + " не найдена");
+            }
+
+            CategoryAccessPolicy.assertAccessible(category, userId);
+
+            if (!Boolean.TRUE.equals(category.getIsSystem())) {
+                if (category.getUser() == null || !category.getUser().getId().equals(userId)) {
+                    throw new ForbiddenAccessException("У вас нет прав для изменения этой категории");
+                }
+                category.setSortOrder(sortOrder);
+                customToSave.add(category);
+            } else {
+                UserCategory override = overridesByCategoryId.get(categoryId);
+                if (override == null) {
+                    override = UserCategory.builder()
+                            .user(user)
+                            .category(category)
+                            .isHidden(false)
+                            .isCustomized(false)
+                            .build();
+                    overridesByCategoryId.put(categoryId, override);
+                }
+                // Changing order alone must not mark a system category as customized
+                override.setSortOrder(sortOrder);
+                overridesToSave.add(override);
+            }
+        }
+
+        if (!customToSave.isEmpty()) {
+            categoryRepository.saveAll(customToSave);
+        }
+        if (!overridesToSave.isEmpty()) {
+            userCategoryRepository.saveAll(overridesToSave);
+        }
     }
 
     @Override
@@ -226,7 +294,9 @@ public class CategoryServiceImpl implements CategoryService {
         }
         applyCustomizedValue(override, request.icon(), override::setCustomIcon);
         applyCustomizedValue(override, request.color(), override::setCustomColor);
-        applyCustomizedValue(override, request.sortOrder(), override::setSortOrder);
+        if (request.sortOrder() != null) {
+            override.setSortOrder(request.sortOrder());
+        }
 
         if (request.isHidden() != null) {
             override.setIsHidden(request.isHidden());

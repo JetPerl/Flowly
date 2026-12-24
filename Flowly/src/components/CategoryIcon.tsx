@@ -35,6 +35,12 @@ const FILL_ONLY_ICONS = new Set<CategoryIconName>([
 // Синонимы иконок из базы данных к именам в приложении
 const ICON_NAME_MAP: Record<string, string> = {
   'credit-card': 'card',
+  'fruts-berries': 'fruits-berries',
+  'air-baloon': 'air-balloon',
+  'zepelin': 'zeppelin',
+  'wine-bottle-2': 'wine-bottle',
+  'up': 'trend-up',
+  'down': 'trend-down',
 };
 
 const normalizeColor = (value?: string | null): string | undefined => {

@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { isTempId, useOutboxStore } from '@/core/offline';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 import OperationIcon from './OperationIcon';
 import {
@@ -96,7 +97,16 @@ export const OperationRow: React.FC<Props> = ({
   const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
   const transferFromLabel = item.transferFromLabel || item.amountLabel;
   const transferToLabel = item.transferToLabel || '';
-  const hasFlags = Boolean(item.photoUrl || item.isPinned);
+  const isPendingSync = useOutboxStore(s => {
+    if (isTempId(item.id)) return true;
+    const numId = Number(item.id);
+    return s.items.some(
+      it =>
+        (it.kind === 'operation:create' && it.tempId === numId) ||
+        (it.kind === 'operation:patch' && it.targetId === numId),
+    );
+  });
+  const hasFlags = Boolean(item.photoUrl || item.isPinned || isPendingSync);
   const metaDateLabel = formatOperationMetaDate(item, dateDisplay);
 
   return (
@@ -121,6 +131,13 @@ export const OperationRow: React.FC<Props> = ({
               </Text>
               {hasFlags ? (
                 <View style={styles.historyFlags}>
+                  {isPendingSync ? (
+                    <Ionicons
+                      name="cloud-upload-outline"
+                      size={14}
+                      color={pagePalette.textSecondary}
+                    />
+                  ) : null}
                   {item.photoUrl ? (
                     <Ionicons
                       name="camera"

@@ -14,6 +14,16 @@ export interface AccountResponse {
   type: AccountType;
   color: string | null;
   icon: string | null;
+  sortOrder?: number | null;
+}
+
+export interface AccountSortOrderItem {
+  id: number;
+  sortOrder: number;
+}
+
+export interface AccountReorderRequest {
+  items: AccountSortOrderItem[];
 }
 
 export interface AccountCreateRequest {

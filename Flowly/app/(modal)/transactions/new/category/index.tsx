@@ -33,18 +33,21 @@ import SegmentedControl from '@react-native-segmented-control/segmented-control'
 import CategoryIcon from '@/components/CategoryIcon';
 import { MAX_CATEGORY_DEPTH } from '@/components/crud/entityConstants';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
+import { getIsOnline } from '@/core/offline';
 import { queryKeys } from '@/core/query/queryKeys';
-import { getCategories, updateCategory } from '@/entities/category/api';
-import { useCategoriesListQuery } from '@/entities/category/queries';
+import { getCategories } from '@/entities/category/api';
+import { useCategoriesListQuery, useReorderCategoriesMutation } from '@/entities/category/queries';
 import { usePickerSessionStore } from '@/features/pickers';
 import {
+  MODAL_PALETTE_DARK,
+  MODAL_PALETTE_LIGHT,
   MODAL_TYPOGRAPHY,
   useModalPalette,
   useThemeColors,
   type ModalPalette,
   type ThemeColors,
 } from '@/shared/theme';
-import { createModalHeaderButtons, useToast } from '@/shared/ui';
+import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
 import type { CategoryDto, EditableCategoryType } from '@/types/category';
 
 const DEFAULT_ACCENT = '#2BAF8C';
@@ -54,6 +57,18 @@ const SORTABLE_CURTAIN_HOLD_MS = 320;
 const TRANSITION_EASING = Easing.out(Easing.cubic);
 const EDIT_ACTIONS_WITH_HANDLE_WIDTH = 70;
 const EDIT_ACTIONS_ADD_ONLY_WIDTH = 34;
+
+function getCategoryCircleBg(
+  categoryColor: string | null | undefined,
+  isDark: boolean,
+  fallbackBg: string,
+): string {
+  const trimmed = categoryColor?.trim();
+  if (trimmed && /^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return `${trimmed}${isDark ? '26' : '1C'}`;
+  }
+  return fallbackBg;
+}
 
 const NativeSegmentedControl = SegmentedControl as React.ComponentType<{
   values: string[];
@@ -95,6 +110,25 @@ function buildBranchCollapsedKey(
   let key = '';
   const visit = (item: CategoryDto) => {
     if (collapsedIds.has(item.id)) {
+      key += `,${item.id},`;
+    }
+    if (Array.isArray(item.children)) {
+      for (const child of item.children) {
+        visit(child);
+      }
+    }
+  };
+  visit(node);
+  return key;
+}
+
+function buildEditBranchCollapsedKey(
+  node: CategoryDto,
+  expandedIds: ReadonlySet<number>,
+): string {
+  let key = '';
+  const visit = (item: CategoryDto) => {
+    if (!expandedIds.has(item.id)) {
       key += `,${item.id},`;
     }
     if (Array.isArray(item.children)) {
@@ -243,12 +277,13 @@ const CollapsibleChildren: React.FC<{
 const SortableCollapsibleChildren: React.FC<{
   expanded: boolean;
   instantHide?: boolean;
+  disableCurtain?: boolean;
   children: React.ReactNode;
-}> = memo(({ expanded, instantHide = false, children }) => {
+}> = memo(({ expanded, instantHide = false, disableCurtain = false, children }) => {
   const [keepCurtainVisible, setKeepCurtainVisible] = useState(false);
 
   useEffect(() => {
-    if (expanded || instantHide) {
+    if (expanded || instantHide || disableCurtain) {
       setKeepCurtainVisible(false);
       return undefined;
     }
@@ -257,7 +292,7 @@ const SortableCollapsibleChildren: React.FC<{
       setKeepCurtainVisible(false);
     }, SORTABLE_CURTAIN_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [expanded, instantHide]);
+  }, [disableCurtain, expanded, instantHide]);
 
   if (expanded) {
     return <View>{children}</View>;
@@ -350,6 +385,8 @@ interface CategoryTreeBranchProps {
   depth: number;
   parentName: string | null;
   isAncestorHidden?: boolean;
+  isLastRoot?: boolean;
+  isLastInList?: boolean;
   branchCollapsedKey: string;
   isSearching: boolean;
   isEditing: boolean;
@@ -370,6 +407,8 @@ const CategoryTreeBranch: React.FC<CategoryTreeBranchProps> = memo(
     depth,
     parentName,
     isAncestorHidden = false,
+    isLastRoot = false,
+    isLastInList = false,
     branchCollapsedKey,
     isSearching,
     isEditing,
@@ -404,118 +443,128 @@ const CategoryTreeBranch: React.FC<CategoryTreeBranchProps> = memo(
     const children = Array.isArray(category.children) ? category.children : [];
     const hasChildren = children.length > 0 && depth + 1 < MAX_CATEGORY_DEPTH;
     const isExpanded =
-      !isDragging && (isSearching || !isIdInCollapsedKey(branchCollapsedKey, category.id));
+      isSearching || !isIdInCollapsedKey(branchCollapsedKey, category.id);
     const isSelected = activeSelectedId === category.id;
     const showSelectedHighlight = isSelected && !isEditing;
+    const showDivider =
+      !showSelectedHighlight && !(isLastInList && (!hasChildren || !isExpanded));
     const isHiddenSelf = Boolean(category.isHidden);
     const isEffectivelyHidden = isHiddenSelf || isAncestorHidden;
     const showHiddenIcon = isHiddenSelf && !isAncestorHidden;
-    const indentLeft = isRoot ? 18 : 60 + (depth - 1) * 28;
-    const modalBg = colors.isDark ? '#1C1C1E' : '#F7F7F7';
-    const selectedRowBg = colors.isDark
-      ? 'rgba(255, 255, 255, 0.09)'
-      : '#F6F7FC';
-    const secondaryTextColor = colors.isDark ? '#A3A3A5' : '#757575';
+    const branchModalPalette = colors.isDark ? MODAL_PALETTE_DARK : MODAL_PALETTE_LIGHT;
+    const cardBg = branchModalPalette.block;
+    const selectedRowBg = branchModalPalette.selectedRow;
+    const secondaryTextColor = branchModalPalette.textSecondary;
+    const badgeRingColor = showSelectedHighlight
+      ? colors.isDark
+        ? branchModalPalette.blockElevated
+        : selectedRowBg
+      : cardBg;
+    const iconCircleBg = getCategoryCircleBg(
+      category.color,
+      colors.isDark,
+      colors.iconSurface,
+    );
+    const rowMarginLeft = isRoot ? 0 : 28 + (depth - 1) * 24;
 
     return (
-      <View style={[styles.branchWrap, { backgroundColor: modalBg }]}>
+      <View style={[styles.branchWrap, { backgroundColor: cardBg }]}>
         <View
           style={[
-            styles.rowContainer,
-            showSelectedHighlight
-              ? [
-                  styles.selectedRowWrap,
-                  {
-                    marginLeft: Math.max(8, indentLeft - 10),
-                    backgroundColor: selectedRowBg,
-                  },
-                ]
-              : { paddingLeft: indentLeft },
+            styles.categoryRow,
+            rowMarginLeft > 0 && { marginLeft: rowMarginLeft },
+            showSelectedHighlight && { backgroundColor: selectedRowBg },
             isEffectivelyHidden && styles.hiddenRow,
           ]}
         >
           <TouchableOpacity
-            style={[
-              styles.sheetItem,
-              showSelectedHighlight
-                ? styles.selectedSheetItem
-                : { borderBottomColor: colors.divider },
-            ]}
+            style={styles.sheetItemLeft}
             activeOpacity={0.7}
             onPress={handleRowPress}
           >
-            <View style={styles.sheetItemLeft}>
-              <View style={styles.iconBadgeHost}>
+            <View style={styles.iconBadgeHost}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  { backgroundColor: iconCircleBg },
+                ]}
+              >
                 <CategoryIcon
                   name={category.icon || 'other-1'}
                   color={category.color || colors.iconPrimary}
                   backgroundColor="transparent"
-                  size={30}
+                  size={28}
                 />
-                {isSelected ? (
-                  <SelectedIconBadge
-                    editProgress={editProgress}
-                    backgroundColor={colors.textMain}
-                    ringColor={modalBg}
-                    iconColor={modalBg}
-                  />
-                ) : null}
               </View>
-              <View style={styles.titleRow}>
-                <Text
-                  style={[
-                    styles.sheetItemText,
-                    {
-                      color: isEffectivelyHidden
-                        ? secondaryTextColor
-                        : colors.textMain,
-                    },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {category.name}
-                </Text>
-                {showHiddenIcon ? (
-                  <Ionicons
-                    name="eye-off-outline"
-                    size={16}
-                    color={secondaryTextColor}
-                    style={styles.hiddenEyeIcon}
-                  />
-                ) : null}
-              </View>
-            </View>
-
-            <View style={styles.rightCluster}>
-              {hasChildren && !isSearching ? (
-                <Pressable
-                  onPress={handleCaretPress}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={isExpanded ? 'Свернуть' : 'Развернуть'}
-                  style={styles.actionBtn}
-                >
-                  <AnimatedCaret
-                    expanded={isExpanded}
-                    instant={isDragging}
-                    color={colors.textMain}
-                  />
-                </Pressable>
-              ) : null}
-
-              {isRoot ? (
-                <RootEditActions
+              {isSelected ? (
+                <SelectedIconBadge
                   editProgress={editProgress}
-                  isEditing={isEditing}
-                  showHandle={!isSearching}
-                  inSortableGrid={inSortableGrid}
-                  categoryName={category.name}
-                  colors={colors}
-                  onAddSubcategory={handleAddChild}
+                  backgroundColor={colors.textMain}
+                  ringColor={badgeRingColor}
+                  iconColor={cardBg}
+                />
+              ) : null}
+            </View>
+            <View style={styles.titleRow}>
+              <Text
+                style={[
+                  styles.sheetItemText,
+                  {
+                    color: isEffectivelyHidden
+                      ? secondaryTextColor
+                      : colors.textMain,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {category.name}
+              </Text>
+              {showHiddenIcon ? (
+                <Ionicons
+                  name="eye-off-outline"
+                  size={16}
+                  color={secondaryTextColor}
+                  style={styles.hiddenEyeIcon}
                 />
               ) : null}
             </View>
           </TouchableOpacity>
+
+          <View style={styles.rightCluster}>
+            {hasChildren && !isSearching ? (
+              <Pressable
+                onPress={handleCaretPress}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={isExpanded ? 'Свернуть' : 'Развернуть'}
+                style={styles.actionBtn}
+              >
+                <AnimatedCaret
+                  expanded={isExpanded}
+                  instant={isDragging}
+                  color={colors.textMain}
+                />
+              </Pressable>
+            ) : null}
+
+            {isRoot ? (
+              <RootEditActions
+                editProgress={editProgress}
+                isEditing={isEditing}
+                showHandle={!isSearching}
+                inSortableGrid={inSortableGrid}
+                categoryName={category.name}
+                colors={colors}
+                onAddSubcategory={handleAddChild}
+              />
+            ) : null}
+          </View>
+          {showDivider ? (
+            <View
+              pointerEvents="none"
+              style={[styles.rowDivider, { backgroundColor: colors.divider }]}
+            />
+          ) : null}
         </View>
 
         {hasChildren ? (
@@ -523,14 +572,16 @@ const CategoryTreeBranch: React.FC<CategoryTreeBranchProps> = memo(
             <SortableCollapsibleChildren
               expanded={isExpanded}
               instantHide={isDragging}
+              disableCurtain={isLastRoot}
             >
-              {children.map(child => (
+              {children.map((child, idx) => (
                 <CategoryTreeBranch
                   key={child.id}
                   category={child}
                   depth={depth + 1}
                   parentName={category.name}
                   isAncestorHidden={isEffectivelyHidden}
+                  isLastInList={isLastInList && idx === children.length - 1}
                   branchCollapsedKey={branchCollapsedKey}
                   isSearching={isSearching}
                   isEditing={isEditing}
@@ -548,13 +599,14 @@ const CategoryTreeBranch: React.FC<CategoryTreeBranchProps> = memo(
             </SortableCollapsibleChildren>
           ) : (
             <CollapsibleChildren expanded={isExpanded} instant={isDragging}>
-              {children.map(child => (
+              {children.map((child, idx) => (
                 <CategoryTreeBranch
                   key={child.id}
                   category={child}
                   depth={depth + 1}
                   parentName={category.name}
                   isAncestorHidden={isEffectivelyHidden}
+                  isLastInList={isLastInList && idx === children.length - 1}
                   branchCollapsedKey={branchCollapsedKey}
                   isSearching={isSearching}
                   isEditing={isEditing}
@@ -584,6 +636,7 @@ interface CategoryTabListProps {
   isSearching: boolean;
   isDragging: boolean;
   collapsedIds: ReadonlySet<number>;
+  editExpandedIds: ReadonlySet<number>;
   editProgress: SharedValue<number>;
   activeSelectedId: number | null;
   accentColor: string;
@@ -614,6 +667,7 @@ const CategoryTabList: React.FC<CategoryTabListProps> = memo(
     isSearching,
     isDragging,
     collapsedIds,
+    editExpandedIds,
     editProgress,
     activeSelectedId,
     accentColor,
@@ -626,7 +680,7 @@ const CategoryTabList: React.FC<CategoryTabListProps> = memo(
     onDragEnd,
     onActiveItemDropped,
   }) => {
-    const useSortable = isEditing && !isSearching;
+    const useSortable = isEditing && !isSearching && isActive;
     const [tabLayoutReady, setTabLayoutReady] = useState(isActive);
 
     useEffect(() => {
@@ -643,19 +697,23 @@ const CategoryTabList: React.FC<CategoryTabListProps> = memo(
     const collapsedKeyByRoot = useMemo(() => {
       const map: Record<number, string> = {};
       for (const root of tree) {
-        map[root.id] = buildBranchCollapsedKey(root, collapsedIds);
+        map[root.id] = isEditing
+          ? buildEditBranchCollapsedKey(root, editExpandedIds)
+          : buildBranchCollapsedKey(root, collapsedIds);
       }
       return map;
-    }, [collapsedIds, tree]);
+    }, [collapsedIds, editExpandedIds, isEditing, tree]);
 
     const keyExtractor = useCallback((item: CategoryDto) => String(item.id), []);
 
     const renderRootBranch = useCallback<SortableGridRenderItem<CategoryDto>>(
-      ({ item }) => (
+      ({ item, index }) => (
         <CategoryTreeBranch
           category={item}
           depth={0}
           parentName={null}
+          isLastRoot={index === tree.length - 1}
+          isLastInList={index === tree.length - 1}
           branchCollapsedKey={collapsedKeyByRoot[item.id] ?? ''}
           isSearching={isSearching}
           isEditing={isEditing}
@@ -682,14 +740,26 @@ const CategoryTabList: React.FC<CategoryTabListProps> = memo(
         onAddSubcategory,
         onSelect,
         onToggleCollapse,
+        tree.length,
         useSortable,
       ],
     );
 
     if (tree.length === 0) return null;
 
+    const tabModalPalette = colors.isDark ? MODAL_PALETTE_DARK : MODAL_PALETTE_LIGHT;
+
     return (
-      <View style={isActive ? undefined : styles.hiddenTab}>
+      <View
+        style={[
+          styles.cardBlock,
+          {
+            backgroundColor: tabModalPalette.block,
+            borderColor: tabModalPalette.blockBorder,
+          },
+          !isActive && styles.hiddenTab,
+        ]}
+      >
         {useSortable ? (
           <Sortable.Grid
             columns={1}
@@ -703,11 +773,8 @@ const CategoryTabList: React.FC<CategoryTabListProps> = memo(
             itemExiting={null}
             itemsLayoutTransitionMode={tabLayoutReady ? 'all' : 'reorder'}
             dimensionsAnimationType={tabLayoutReady ? 'worklet' : 'none'}
-            overflow={isDragging ? 'visible' : 'hidden'}
+            overflow="visible"
             hapticsEnabled
-            autoAdjustOffsetDuringDrag
-            enableActiveItemSnap
-            reorderTriggerOrigin="touch"
             overDrag="vertical"
             dragActivationDelay={0}
             dropAnimationDuration={220}
@@ -720,12 +787,13 @@ const CategoryTabList: React.FC<CategoryTabListProps> = memo(
             onActiveItemDropped={onActiveItemDropped}
           />
         ) : (
-          tree.map(root => (
+          tree.map((root, index) => (
             <CategoryTreeBranch
               key={root.id}
               category={root}
               depth={0}
               parentName={null}
+              isLastInList={index === tree.length - 1}
               branchCollapsedKey={collapsedKeyByRoot[root.id] ?? ''}
               isSearching={isSearching}
               isEditing={isEditing}
@@ -790,10 +858,9 @@ export default function TransactionCategoryScreen() {
   const [search, setSearch] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
-  const [reorderedByType, setReorderedByType] = useState<
-    Partial<Record<EditableCategoryType, CategoryDto[]>>
-  >({});
+  const [editExpandedIds, setEditExpandedIds] = useState<Set<number>>(() => new Set());
   const [isDragging, setIsDragging] = useState(false);
+  const reorderChainRef = useRef<Promise<void>>(Promise.resolve());
   const editProgress = useSharedValue(0);
 
   useEffect(() => {
@@ -801,10 +868,14 @@ export default function TransactionCategoryScreen() {
       duration: TRANSITION_DURATION_MS,
       easing: TRANSITION_EASING,
     });
+    if (isEditing) {
+      setEditExpandedIds(new Set());
+    }
   }, [editProgress, isEditing]);
 
   // Warm hidden-included trees after modal settles so entering Edit Mode & switching tabs is instant
   useEffect(() => {
+    if (!getIsOnline()) return undefined;
     const timer = setTimeout(() => {
       const types: readonly EditableCategoryType[] = ['EXPENSE', 'INCOME'];
       types.forEach(type => {
@@ -844,16 +915,12 @@ export default function TransactionCategoryScreen() {
   const categoriesQuery = isIncome ? incomeQuery : expenseQuery;
 
   const expenseRoots = useMemo<CategoryDto[]>(
-    () =>
-      reorderedByType.EXPENSE ??
-      (Array.isArray(expenseQuery.data) ? expenseQuery.data : []),
-    [expenseQuery.data, reorderedByType.EXPENSE],
+    () => (Array.isArray(expenseQuery.data) ? expenseQuery.data : []),
+    [expenseQuery.data],
   );
   const incomeRoots = useMemo<CategoryDto[]>(
-    () =>
-      reorderedByType.INCOME ??
-      (Array.isArray(incomeQuery.data) ? incomeQuery.data : []),
-    [incomeQuery.data, reorderedByType.INCOME],
+    () => (Array.isArray(incomeQuery.data) ? incomeQuery.data : []),
+    [incomeQuery.data],
   );
 
   const accentColor = colors.income || DEFAULT_ACCENT;
@@ -870,17 +937,32 @@ export default function TransactionCategoryScreen() {
   );
   const visibleTree = isIncome ? visibleIncomeTree : visibleExpenseTree;
 
-  const handleToggleCollapse = useCallback((id: number) => {
-    setCollapsedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
+  const handleToggleCollapse = useCallback(
+    (id: number) => {
+      if (isEditing) {
+        setEditExpandedIds(prev => {
+          const next = new Set(prev);
+          if (next.has(id)) {
+            next.delete(id);
+          } else {
+            next.add(id);
+          }
+          return next;
+        });
+        return;
       }
-      return next;
-    });
-  }, []);
+      setCollapsedIds(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+        return next;
+      });
+    },
+    [isEditing],
+  );
 
   const handleSwitchType = useCallback(
     (next: 'income' | 'expense') => {
@@ -944,63 +1026,46 @@ export default function TransactionCategoryScreen() {
     setIsDragging(false);
   }, []);
 
+  const reorderCategoriesMutation = useReorderCategoriesMutation();
+
   const persistReorder = useCallback(
-    async (
-      targetType: EditableCategoryType,
-      data: CategoryDto[],
-      fromIndex: number,
-      toIndex: number,
-    ) => {
-      if (fromIndex === toIndex) return;
+    (data: CategoryDto[], fromIndex: number, toIndex: number) => {
+      if (fromIndex === toIndex || data.length === 0) return;
 
-      setReorderedByType(prev => ({ ...prev, [targetType]: data }));
+      const items = data.map((cat, index) => ({
+        id: cat.id,
+        sortOrder: index + 1,
+      }));
 
-      const updates = data
-        .map((cat, index) => ({ id: cat.id, nextOrder: index + 1, prevOrder: cat.sortOrder }))
-        .filter(item => item.prevOrder !== item.nextOrder);
-
-      if (updates.length === 0) return;
-
-      try {
-        const updatedList = await Promise.all(
-          updates.map(item => updateCategory(item.id, { sortOrder: item.nextOrder })),
-        );
-        await queryClient.invalidateQueries({ queryKey: queryKeys.categories.all });
-        for (const updated of updatedList) {
-          queryClient.setQueryData(queryKeys.categories.detail(updated.id), updated);
-        }
-        setReorderedByType(prev => {
-          const next = { ...prev };
-          delete next[targetType];
-          return next;
+      // Serialize rapid back-to-back drags so the latest order always wins cleanly
+      reorderChainRef.current = reorderChainRef.current
+        .then(async () => {
+          await reorderCategoriesMutation.mutateAsync(items);
+        })
+        .catch((e: unknown) => {
+          const msg =
+            e instanceof Error ? e.message : 'Не удалось сохранить порядок категорий';
+          showToast({ message: msg, tone: 'error' });
         });
-      } catch (e: unknown) {
-        setReorderedByType(prev => {
-          const next = { ...prev };
-          delete next[targetType];
-          return next;
-        });
-        const msg =
-          e instanceof Error ? e.message : 'Не удалось сохранить порядок категорий';
-        showToast({ message: msg, tone: 'error' });
-      }
     },
-    [queryClient, showToast],
+    [reorderCategoriesMutation, showToast],
   );
 
   const handleReorderExpense = useCallback<SortableGridDragEndCallback<CategoryDto>>(
     ({ data, fromIndex, toIndex }) => {
-      persistReorder('EXPENSE', data, fromIndex, toIndex);
+      persistReorder(data, fromIndex, toIndex);
     },
     [persistReorder],
   );
 
   const handleReorderIncome = useCallback<SortableGridDragEndCallback<CategoryDto>>(
     ({ data, fromIndex, toIndex }) => {
-      persistReorder('INCOME', data, fromIndex, toIndex);
+      persistReorder(data, fromIndex, toIndex);
     },
     [persistReorder],
   );
+
+  const saveAccentColor = getModalSaveAccentColor(colors.isDark);
 
   const headerButtons = useMemo(
     () =>
@@ -1010,9 +1075,9 @@ export default function TransactionCategoryScreen() {
         onAdd: handleOpenCreate,
         onEdit: () => setIsEditing(prev => !prev),
         isEditing,
-        saveAccentColor: accentColor,
+        saveAccentColor,
       }),
-    [accentColor, colors.textMain, handleOpenCreate, isEditing, router],
+    [colors.textMain, handleOpenCreate, isEditing, router, saveAccentColor],
   );
 
   useEffect(() => {
@@ -1108,7 +1173,7 @@ export default function TransactionCategoryScreen() {
         <Animated.ScrollView
           ref={scrollableRef}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+          indicatorStyle={colors.isDark ? 'white' : 'black'}
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.listContent}
         >
@@ -1144,6 +1209,7 @@ export default function TransactionCategoryScreen() {
               isSearching={isSearching}
               isDragging={isDragging}
               collapsedIds={collapsedIds}
+              editExpandedIds={editExpandedIds}
               editProgress={editProgress}
               activeSelectedId={activeSelectedId}
               accentColor={accentColor}
@@ -1166,6 +1232,7 @@ export default function TransactionCategoryScreen() {
               isSearching={isSearching}
               isDragging={isDragging}
               collapsedIds={collapsedIds}
+              editExpandedIds={editExpandedIds}
               editProgress={editProgress}
               activeSelectedId={activeSelectedId}
               accentColor={accentColor}
@@ -1190,8 +1257,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingTop: 6,
+    paddingHorizontal: 16,
+    paddingTop: 10,
     paddingBottom: 28,
+  },
+  cardBlock: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 6,
   },
   center: {
     flex: 1,
@@ -1200,9 +1273,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   controlsHeader: {
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    paddingBottom: 8,
+    paddingTop: 0,
+    paddingBottom: 12,
   },
   segmentedControl: {
     width: '100%',
@@ -1231,27 +1303,23 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
-  rowContainer: {
-    paddingRight: 18,
-  },
-  selectedRowWrap: {
-    marginRight: 8,
-    paddingLeft: 10,
-    paddingRight: 10,
-    borderRadius: 16,
-  },
-  hiddenRow: {
-    opacity: 0.58,
-  },
-  sheetItem: {
+  categoryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 11,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 18,
   },
-  selectedSheetItem: {
-    borderBottomWidth: 0,
+  rowDivider: {
+    position: 'absolute',
+    left: 64,
+    right: 12,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
+  },
+  hiddenRow: {
+    opacity: 0.58,
   },
   sheetItemLeft: {
     flex: 1,
@@ -1266,9 +1334,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   selectedBadgeRing: {
     position: 'absolute',
-    right: -3,
+    right: -2,
     bottom: -2,
     width: 17,
     height: 17,

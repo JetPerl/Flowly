@@ -62,6 +62,9 @@ public class Account {
     @Column(name = "icon", length = 100)
     String icon;
 
+    @Column(name = "sort_order")
+    Integer sortOrder;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     OffsetDateTime createdAt;

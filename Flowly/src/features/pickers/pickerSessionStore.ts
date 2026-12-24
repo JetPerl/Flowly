@@ -34,6 +34,8 @@ type CategoryCallback = (category: PickedCategory) => void;
 type AppearanceCallback = (appearance: PickedAppearance) => void;
 type CurrencyCallback = (currencyCode: string) => void;
 type ParentCategoryCallback = (parent: PickedParentCategory | null) => void;
+type BalanceCallback = (amount: number) => void;
+type CitizenshipCallback = (value: string) => void;
 
 export interface PickerSessionState {
   accountCallbacks: Record<string, AccountCallback>;
@@ -41,6 +43,8 @@ export interface PickerSessionState {
   appearanceCallbacks: Record<string, AppearanceCallback>;
   currencyCallbacks: Record<string, CurrencyCallback>;
   parentCategoryCallbacks: Record<string, ParentCategoryCallback>;
+  balanceCallbacks: Record<string, BalanceCallback>;
+  citizenshipCallbacks: Record<string, CitizenshipCallback>;
 
   registerAccountPicker: (onSelect: AccountCallback) => string;
   resolveAccountPicker: (sessionId: string, account: PickedAccount) => boolean;
@@ -51,7 +55,11 @@ export interface PickerSessionState {
   cancelCategoryPicker: (sessionId: string) => void;
 
   registerAppearancePicker: (onSelect: AppearanceCallback) => string;
-  resolveAppearancePicker: (sessionId: string, appearance: PickedAppearance) => boolean;
+  resolveAppearancePicker: (
+    sessionId: string,
+    appearance: PickedAppearance,
+    keepOpen?: boolean,
+  ) => boolean;
   cancelAppearancePicker: (sessionId: string) => void;
 
   registerCurrencyPicker: (onSelect: CurrencyCallback) => string;
@@ -65,13 +73,21 @@ export interface PickerSessionState {
   ) => boolean;
   cancelParentCategoryPicker: (sessionId: string) => void;
 
+  registerBalancePicker: (onSelect: BalanceCallback) => string;
+  resolveBalancePicker: (sessionId: string, amount: number) => boolean;
+  cancelBalancePicker: (sessionId: string) => void;
+
+  registerCitizenshipPicker: (onSelect: CitizenshipCallback) => string;
+  resolveCitizenshipPicker: (sessionId: string, value: string) => boolean;
+  cancelCitizenshipPicker: (sessionId: string) => void;
+
   clearAll: () => void;
 }
 
 let sessionSeq = 0;
 
 function nextSessionId(
-  prefix: 'acc' | 'cat' | 'apr' | 'cur' | 'pcat',
+  prefix: 'acc' | 'cat' | 'apr' | 'cur' | 'pcat' | 'bal' | 'ctz',
 ): string {
   sessionSeq += 1;
   return `${prefix}-${Date.now()}-${sessionSeq}`;
@@ -89,6 +105,8 @@ export const usePickerSessionStore = create<PickerSessionState>((set, get) => ({
   appearanceCallbacks: {},
   currencyCallbacks: {},
   parentCategoryCallbacks: {},
+  balanceCallbacks: {},
+  citizenshipCallbacks: {},
 
   registerAccountPicker: onSelect => {
     const id = nextSessionId('acc');
@@ -148,12 +166,14 @@ export const usePickerSessionStore = create<PickerSessionState>((set, get) => ({
     return id;
   },
 
-  resolveAppearancePicker: (sessionId, appearance) => {
+  resolveAppearancePicker: (sessionId, appearance, keepOpen) => {
     const cb = get().appearanceCallbacks[sessionId];
     if (!cb) return false;
-    set(state => ({
-      appearanceCallbacks: omitKey(state.appearanceCallbacks, sessionId),
-    }));
+    if (!keepOpen) {
+      set(state => ({
+        appearanceCallbacks: omitKey(state.appearanceCallbacks, sessionId),
+      }));
+    }
     cb(appearance);
     return true;
   },
@@ -215,6 +235,56 @@ export const usePickerSessionStore = create<PickerSessionState>((set, get) => ({
     }));
   },
 
+  registerBalancePicker: onSelect => {
+    const id = nextSessionId('bal');
+    set(state => ({
+      balanceCallbacks: { ...state.balanceCallbacks, [id]: onSelect },
+    }));
+    return id;
+  },
+
+  resolveBalancePicker: (sessionId, amount) => {
+    const cb = get().balanceCallbacks[sessionId];
+    if (!cb) return false;
+    set(state => ({
+      balanceCallbacks: omitKey(state.balanceCallbacks, sessionId),
+    }));
+    cb(amount);
+    return true;
+  },
+
+  cancelBalancePicker: sessionId => {
+    if (!get().balanceCallbacks[sessionId]) return;
+    set(state => ({
+      balanceCallbacks: omitKey(state.balanceCallbacks, sessionId),
+    }));
+  },
+
+  registerCitizenshipPicker: onSelect => {
+    const id = nextSessionId('ctz');
+    set(state => ({
+      citizenshipCallbacks: { ...state.citizenshipCallbacks, [id]: onSelect },
+    }));
+    return id;
+  },
+
+  resolveCitizenshipPicker: (sessionId, value) => {
+    const cb = get().citizenshipCallbacks[sessionId];
+    if (!cb) return false;
+    set(state => ({
+      citizenshipCallbacks: omitKey(state.citizenshipCallbacks, sessionId),
+    }));
+    cb(value);
+    return true;
+  },
+
+  cancelCitizenshipPicker: sessionId => {
+    if (!get().citizenshipCallbacks[sessionId]) return;
+    set(state => ({
+      citizenshipCallbacks: omitKey(state.citizenshipCallbacks, sessionId),
+    }));
+  },
+
   clearAll: () =>
     set({
       accountCallbacks: {},
@@ -222,5 +292,7 @@ export const usePickerSessionStore = create<PickerSessionState>((set, get) => ({
       appearanceCallbacks: {},
       currencyCallbacks: {},
       parentCategoryCallbacks: {},
+      balanceCallbacks: {},
+      citizenshipCallbacks: {},
     }),
 }));

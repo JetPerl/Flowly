@@ -4,6 +4,7 @@ import com.flowly.api.controller.CategoryController;
 import com.flowly.api.model.dto.CategoryDto;
 import com.flowly.api.model.enums.CategoryType;
 import com.flowly.api.model.request.category.CategoryCreateRequest;
+import com.flowly.api.model.request.category.CategoryReorderRequest;
 import com.flowly.api.model.request.category.CategoryUpdateRequest;
 import com.flowly.api.service.CategoryService;
 import lombok.AccessLevel;
@@ -37,6 +38,12 @@ public class CategoryControllerImpl implements CategoryController {
     @Override
     public ResponseEntity<CategoryDto> createCategory(CategoryCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(categoryService.createCategory(request));
+    }
+
+    @Override
+    public ResponseEntity<Void> reorderCategories(CategoryReorderRequest request) {
+        categoryService.reorderCategories(request);
+        return ResponseEntity.noContent().build();
     }
 
     @Override

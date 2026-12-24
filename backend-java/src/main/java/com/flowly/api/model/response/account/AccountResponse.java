@@ -11,6 +11,7 @@ public record AccountResponse(
         BigDecimal balance,
         AccountType type,
         String color,
-        String icon
+        String icon,
+        Integer sortOrder
 ) {
 }

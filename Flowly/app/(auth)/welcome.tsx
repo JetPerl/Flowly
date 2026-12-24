@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { APP_FONT_FAMILY, usePagePalette } from '@/shared/theme';
+import { FlowlyLogo } from '@/shared/ui';
 
 const startVideoSource = require('../../assets/start.mp4');
 
@@ -59,6 +60,7 @@ export default function WelcomeScreen() {
 
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerBlock}>
+          <FlowlyLogo variant="mark-transparent" tone="white" size={76} />
           <Text style={styles.brandTitle}>Flowly</Text>
         </View>
 
@@ -106,6 +108,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 14,
   },
   brandTitle: {
     fontFamily: APP_FONT_FAMILY,

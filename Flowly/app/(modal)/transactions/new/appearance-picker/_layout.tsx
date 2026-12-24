@@ -1,10 +1,20 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { Platform } from 'react-native';
 import { router, Stack } from 'expo-router';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { MODAL_TYPOGRAPHY, useModalPalette } from '@/shared/theme';
 import { createModalHeaderButtons } from '@/shared/ui';
 
 export default function AppearancePickerLayout() {
   const modalPalette = useModalPalette();
+  const liquidGlassEnabled = useMemo(() => {
+    if (Platform.OS !== 'ios') return false;
+    try {
+      return isLiquidGlassAvailable();
+    } catch {
+      return false;
+    }
+  }, []);
 
   return (
     <Stack
@@ -31,8 +41,16 @@ export default function AppearancePickerLayout() {
       <Stack.Screen
         name="pack"
         options={{
-          presentation: 'modal',
+          presentation: 'formSheet',
           headerShown: false,
+          sheetAllowedDetents: 'fitToContents',
+          sheetGrabberVisible: true,
+          ...(liquidGlassEnabled ? {} : { sheetCornerRadius: 28 }),
+          contentStyle: {
+            backgroundColor: liquidGlassEnabled
+              ? 'transparent'
+              : modalPalette.background,
+          },
         }}
       />
     </Stack>

@@ -23,6 +23,8 @@ export default function ModalLayout() {
       <Stack.Screen name="transactions/new" />
       <Stack.Screen name="security-code" />
       <Stack.Screen name="operations-filter" />
+      <Stack.Screen name="citizenship" />
+      <Stack.Screen name="currency-picker" />
     </Stack>
   );
 }

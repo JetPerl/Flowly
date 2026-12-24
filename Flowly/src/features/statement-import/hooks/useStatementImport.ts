@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
+import { getIsOnline } from '@/core/offline';
 import { useAccountsQuery } from '@/entities/account/queries';
 import { useCategoriesQuery } from '@/entities/category/queries';
 import {
@@ -238,6 +239,13 @@ export function useStatementImport() {
   }, []);
 
   const handleParseStatement = useCallback(async () => {
+    if (!getIsOnline()) {
+      Alert.alert(
+        'Нет подключения к интернету',
+        'Разбор банковских выписок доступен только при подключении к интернету.',
+      );
+      return;
+    }
     if (!selectedAccountId) {
       Alert.alert('Выберите счёт', 'Укажите счёт, к которому относится банковская выписка.');
       return;
@@ -292,6 +300,13 @@ export function useStatementImport() {
   }, []);
 
   const handleConfirmImport = useCallback(async () => {
+    if (!getIsOnline()) {
+      Alert.alert(
+        'Нет подключения к интернету',
+        'Импорт операций из выписки доступен только при подключении к интернету.',
+      );
+      return;
+    }
     if (!preview) return;
     const selectedItems = items.filter(item => item.selected);
     if (selectedItems.length === 0) {

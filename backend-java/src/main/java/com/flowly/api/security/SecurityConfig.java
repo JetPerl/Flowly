@@ -2,6 +2,7 @@ package com.flowly.api.security;
 
 import com.flowly.api.config.openapi.paths.ApiPaths;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,7 +28,9 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -75,6 +78,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            ObjectProvider<TokenRevocationFilter> tokenRevocationFilterProvider,
+            ObjectProvider<IdempotencyFilter> idempotencyFilterProvider,
             @Value("${springdoc.swagger-ui.enabled:false}") boolean swaggerUiEnabled,
             @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled
     ) throws Exception {
@@ -98,6 +103,7 @@ public class SecurityConfig {
                             .requestMatchers(ApiPaths.RATES + "/**").permitAll()
                             .requestMatchers("/uploads/**").permitAll()
                             .requestMatchers(HttpMethod.DELETE, ApiPaths.INTERNAL_USERS + "/*").hasRole(ROLE_INTERNAL_SERVICE)
+                            .requestMatchers(HttpMethod.POST, ApiPaths.INTERNAL_USERS + "/*/revoke-tokens").hasRole(ROLE_INTERNAL_SERVICE)
                             .requestMatchers(ApiPaths.INTERNAL_API_V1 + "/**").denyAll()
                             .anyRequest().access((authentication, context) -> isHumanUser(authentication));
                 })
@@ -105,6 +111,12 @@ public class SecurityConfig {
                         .authenticationEntryPoint(customAuthenticationEntryPoint)
                         .accessDeniedHandler(customAccessDeniedHandler)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(SecurityConfig::convertJwtToken)));
+
+        tokenRevocationFilterProvider.ifAvailable(filter ->
+                http.addFilterAfter(filter, BearerTokenAuthenticationFilter.class));
+
+        idempotencyFilterProvider.ifAvailable(filter ->
+                http.addFilterAfter(filter, AuthorizationFilter.class));
 
         return http.build();
     }

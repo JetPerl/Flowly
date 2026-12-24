@@ -33,3 +33,12 @@ export interface CategoryUpdateRequest {
   sortOrder?: number | null;
   isHidden?: boolean | null;
 }
+
+export interface CategorySortOrderItem {
+  id: number;
+  sortOrder: number;
+}
+
+export interface CategoryReorderRequest {
+  items: CategorySortOrderItem[];
+}

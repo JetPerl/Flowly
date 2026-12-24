@@ -19,9 +19,10 @@ import {
   type ReverseGeocodeResult,
   type UserLocationEvent,
 } from '@/location/locationService';
+import { getIsOnline } from '@/core/offline';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons } from '@/shared/ui';
+import { createModalHeaderButtons, getModalSaveAccentColor } from '@/shared/ui';
 
 type LocationSearchResult = {
   title: string;
@@ -180,7 +181,10 @@ export default function TransactionLocationScreen() {
     });
   };
 
+  const canSave = Boolean(selectedLocation || locationSearch.trim());
+
   const handleSave = useCallback(() => {
+    const manualQuery = locationSearch.trim();
     if (selectedAddress && selectedLocation) {
       setPlace(
         formatAddressLabel(selectedAddress.title, selectedAddress.subtitle),
@@ -188,15 +192,17 @@ export default function TransactionLocationScreen() {
         selectedLocation.lng,
       );
     } else if (selectedLocation) {
-      setPlace('Выбранная точка', selectedLocation.lat, selectedLocation.lng);
+      setPlace(manualQuery || 'Выбранная точка', selectedLocation.lat, selectedLocation.lng);
+    } else if (manualQuery) {
+      setPlace(manualQuery, null, null);
     }
     router.back();
-  }, [router, selectedAddress, selectedLocation, setPlace]);
+  }, [locationSearch, router, selectedAddress, selectedLocation, setPlace]);
 
   const handleSearch = useCallback(
     async (query: string) => {
       const normalized = query.trim();
-      if (!normalized) {
+      if (!normalized || !getIsOnline()) {
         setLocationResults([]);
         return;
       }
@@ -222,8 +228,8 @@ export default function TransactionLocationScreen() {
             tintColor: modalPalette.textPrimary,
             onClose: () => router.back(),
             onSave: handleSave,
-            saveDisabled: !selectedLocation,
-            saveAccentColor: accentColor,
+            saveDisabled: !canSave,
+            saveAccentColor: getModalSaveAccentColor(colors.isDark),
           }),
         }}
       />
@@ -319,7 +325,7 @@ export default function TransactionLocationScreen() {
         >
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+            indicatorStyle={colors.isDark ? 'white' : 'black'}
           >
             {locationResults.map((item, idx) => (
               <TouchableOpacity
@@ -363,11 +369,11 @@ export default function TransactionLocationScreen() {
 
         <TouchableOpacity
           onPress={handleSave}
-          disabled={!selectedLocation}
+          disabled={!canSave}
           activeOpacity={0.8}
           style={[
             styles.saveButton,
-            { backgroundColor: accentColor, opacity: selectedLocation ? 1 : 0.45 },
+            { backgroundColor: accentColor, opacity: canSave ? 1 : 0.45 },
           ]}
         >
           <Text style={styles.saveButtonText}>Подтвердить место</Text>

@@ -66,9 +66,9 @@ export function computeDynamicIslandMetrics(
   const islandRadius = islandHeight / 2;
   const islandCenterY = islandTop + islandRadius;
 
-  const maskIslandWidth = 84;
+  const maskIslandWidth = hasDynamicIsland ? 84 : 104;
   const maskIslandHeight = 24;
-  const maskIslandTop = hasDynamicIsland ? islandTop + 6 : 0;
+  const maskIslandTop = hasDynamicIsland ? islandTop + 6 : -24;
   const maskIslandRadius = maskIslandHeight / 2;
 
   const avatarRestTop = Math.max(insetsTop, 20) + 48;
@@ -148,46 +148,39 @@ export function computeDynamicIslandAvatarFrame(
 
   const progress = clamp01(scrollY / collapseDistance);
 
-  // Target Y: center of the Dynamic Island on DI devices, or top edge on non-DI devices
-  const targetCenterY = hasDynamicIsland ? islandCenterY : Math.max(12, avatarRestCenterY - 110);
-  // Keep the avatar substantially fuller (~48pt diameter on DI) all the way as it melts into
-  // the Dynamic Island so it never shrinks down to a tiny dot before vanishing.
-  const targetRadius = hasDynamicIsland ? 24 : 28;
+  // Target Y: center of the Dynamic Island on DI devices, or tucked above the top screen edge (y = 0) otherwise
+  const targetCenterY = hasDynamicIsland ? islandCenterY : -22;
+  // Keep target diameter (20pt) strictly smaller than the 37pt Dynamic Island height / top anchor
+  // so the avatar physically tucks completely past the anchor edge before fading out.
+  const targetRadius = 10;
 
-  // Avatar rises ~1:1 with the scroll through the open gap, then accelerates & gently compresses
-  const travelCurve = Math.pow(progress, 1.08);
+  // Avatar rises swiftly into the anchor and gently compresses so that by
+  // progress = 0.95 the entire circle sits inside the anchor (no protruding bottom edge).
+  const travelCurve = Math.pow(progress, 0.92);
   const avatarCenterY = lerp(avatarRestCenterY, targetCenterY, travelCurve);
-  const avatarRadius = lerp(avatarRestRadius, targetRadius, Math.pow(progress, 1.55));
+  const avatarRadius = lerp(avatarRestRadius, targetRadius, Math.pow(progress, 1.15));
 
-  // Engage the metaball bridge only once the avatar's top edge approaches the Dynamic Island lip,
-  // keeping the circle crisp and free of premature suction while gliding across the open top space.
-  let metaballBlur = 0;
-  let islandMaskOpacity = 0;
-  if (hasDynamicIsland) {
-    const islandBottom = islandTop + islandHeight;
-    const avatarTop = avatarCenterY - avatarRadius;
-    const gapToIsland = avatarTop - islandBottom;
+  // Engage the metaball bridge only once the avatar's top edge approaches the anchor lip
+  // (Dynamic Island bottom on DI devices, or y = 0 top edge on Android / notched iOS).
+  const anchorBottom = hasDynamicIsland ? islandTop + islandHeight : 0;
+  const avatarTop = avatarCenterY - avatarRadius;
+  const gapToAnchor = avatarTop - anchorBottom;
 
-    // 0 when far (> 30pt below island), smoothly ramps to 1 as gap closes down to ~6pt
-    const proximity = 1 - smoothstep(6, 30, gapToIsland);
-    const maskProximity = 1 - smoothstep(14, 36, gapToIsland);
-    const disengage = 1 - smoothstep(0.85, 0.97, progress);
+  // 0 when far (> 30pt below anchor), smoothly ramps to 1 as gap closes down to ~6pt
+  const proximity = 1 - smoothstep(6, 30, gapToAnchor);
+  const maskProximity = 1 - smoothstep(14, 36, gapToAnchor);
+  const disengage = 1 - smoothstep(0.95, 1, progress);
 
-    metaballBlur = 13.5 * proximity * disengage;
-    islandMaskOpacity = maskProximity * (1 - smoothstep(0.92, 1, progress));
-  }
+  const metaballBlur = 13.5 * proximity * disengage;
+  const islandMaskOpacity = maskProximity * (1 - smoothstep(0.96, 1, progress));
 
   // Keep the avatar photo crisp & colorful while rising through the open space;
   // soften as the suction bridge grabs it and melt into pure black during the final tuck.
   const imageBlur = smoothstep(0.32, 0.82, progress) * 11;
-  const darkenOpacity = hasDynamicIsland
-    ? smoothstep(0.58, 0.94, progress)
-    : smoothstep(0.52, 0.94, progress) * 0.6;
+  const darkenOpacity = smoothstep(0.58, 0.9, progress);
 
-  // Hide the overlay completely once fully absorbed so zero stray pixels remain
-  const layerOpacity = hasDynamicIsland
-    ? 1 - smoothstep(0.92, 0.99, progress)
-    : 1 - smoothstep(0.58, 0.94, progress);
+  // Hide the overlay only after the avatar is completely tucked past the anchor edge
+  const layerOpacity = 1 - smoothstep(0.96, 1, progress);
 
   return {
     progress,

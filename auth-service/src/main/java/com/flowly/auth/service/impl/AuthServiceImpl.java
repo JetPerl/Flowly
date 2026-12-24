@@ -1,6 +1,7 @@
 package com.flowly.auth.service.impl;
 
 import com.flowly.auth.audit.SecurityAuditLogger;
+import com.flowly.auth.client.InternalCleanupClient;
 import com.flowly.auth.client.KeycloakAuthClient;
 import com.flowly.auth.client.KeycloakAuthClient.KeycloakTokenResponse;
 import com.flowly.auth.exception.BusinessValidationException;
@@ -24,6 +25,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
 /**
@@ -37,6 +40,7 @@ public class AuthServiceImpl implements AuthService {
     private final KeycloakAuthClient keycloakAuthClient;
     private final JwtDecoder jwtDecoder;
     private final UserDeletionOrchestrator userDeletionOrchestrator;
+    private final InternalCleanupClient internalCleanupClient;
     private final SecurityAuditLogger auditLogger;
 
     @Override
@@ -124,7 +128,9 @@ public class AuthServiceImpl implements AuthService {
         Jwt jwt = getCurrentJwt();
         String keycloakId = extractSubject(jwt);
 
+        Instant revokedBefore = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1);
         keycloakAuthClient.revokeAllSessions(keycloakId);
+        internalCleanupClient.revokeCoreUserTokens(keycloakId, revokedBefore);
         auditLogger.logoutAllSuccess(keycloakId);
     }
 
@@ -144,6 +150,8 @@ public class AuthServiceImpl implements AuthService {
         keycloakAuthClient.revokeAllSessions(keycloakId);
 
         KeycloakTokenResponse freshTokens = keycloakAuthClient.passwordGrant(email, request.newPassword());
+        Instant revokedBefore = resolveIssuedAtOrNow(freshTokens.accessToken());
+        internalCleanupClient.revokeCoreUserTokens(keycloakId, revokedBefore);
         auditLogger.passwordChanged(keycloakId);
 
         return new AuthResponse(
@@ -240,6 +248,18 @@ public class AuthServiceImpl implements AuthService {
             return preferredUsername.trim().toLowerCase(Locale.ROOT);
         }
         return fallback;
+    }
+
+    private Instant resolveIssuedAtOrNow(String accessToken) {
+        try {
+            Jwt decoded = jwtDecoder.decode(accessToken);
+            if (decoded != null && decoded.getIssuedAt() != null) {
+                return decoded.getIssuedAt();
+            }
+        } catch (JwtException ex) {
+            log.warn("Не удалось извлечь iat из нового токена при смене пароля: {}", ex.getMessage());
+        }
+        return Instant.now().truncatedTo(ChronoUnit.SECONDS);
     }
 
     private String normalizeEmail(String email) {

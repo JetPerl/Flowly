@@ -43,7 +43,11 @@ export interface ModalHeaderButtonsOptions {
   saveLabel?: string;
 }
 
-const DEFAULT_SAVE_ACCENT = '#2BAF8C';
+const DEFAULT_SAVE_ACCENT = '#2563EB';
+
+export function getModalSaveAccentColor(isDark: boolean): string {
+  return isDark ? '#3B82F6' : '#2563EB';
+}
 
 /**
  * Returns aligned modal header buttons:

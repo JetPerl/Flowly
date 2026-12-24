@@ -14,9 +14,11 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -127,6 +129,37 @@ class InternalCleanupClientTest {
 
         kcServer.verify();
         analyticsServer.verify();
+    }
+
+    @Test
+    @DisplayName("revokeCoreUserTokens отправляет POST с revokedBefore, повторяет при 401 и не падает при 5xx")
+    void revokeCoreUserTokens_retriesOn401AndSwallows5xx() {
+        Instant revokedBefore = Instant.parse("2026-12-23T19:10:00Z");
+
+        kcServer.expect(requestTo(KC_BASE + "/realms/flowly/protocol/openid-connect/token"))
+                .andRespond(withSuccess("{\"access_token\":\"old-m2m\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+        kcServer.expect(requestTo(KC_BASE + "/realms/flowly/protocol/openid-connect/token"))
+                .andRespond(withSuccess("{\"access_token\":\"new-m2m\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        coreServer.expect(requestTo(CORE_BASE + "/internal/v1/users/kc-1/revoke-tokens"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer old-m2m"))
+                .andExpect(content().json("{\"revokedBefore\":\"2026-12-23T19:10:00Z\"}"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        coreServer.expect(requestTo(CORE_BASE + "/internal/v1/users/kc-1/revoke-tokens"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer new-m2m"))
+                .andExpect(content().json("{\"revokedBefore\":\"2026-12-23T19:10:00Z\"}"))
+                .andRespond(withNoContent());
+        coreServer.expect(requestTo(CORE_BASE + "/internal/v1/users/kc-2/revoke-tokens"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withServerError());
+
+        client.revokeCoreUserTokens("kc-1", revokedBefore);
+        client.revokeCoreUserTokens("kc-2", revokedBefore);
+
+        kcServer.verify();
+        coreServer.verify();
     }
 }
 

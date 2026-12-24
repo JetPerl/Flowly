@@ -11,6 +11,9 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.time.Instant;
+import java.util.Map;
+
 /**
  * M2M клиент для каскадной очистки данных удаляемого пользователя в смежных сервисах
  * (backend-java и опционально кэш analytics-service).
@@ -38,6 +41,22 @@ public class InternalCleanupClient {
 
     public void deleteCoreUserData(String keycloakId) {
         executeCoreDelete(keycloakId, true);
+    }
+
+    /**
+     * Best-effort отправка отметки времени отзыва токенов в core backend для мгновенного отклонения
+     * ранее выпущенных access-токенов на всех устройствах пользователя.
+     */
+    public void revokeCoreUserTokens(String keycloakId, Instant revokedBefore) {
+        if (keycloakId == null || keycloakId.isBlank() || revokedBefore == null) {
+            return;
+        }
+        try {
+            executeCoreRevoke(keycloakId, revokedBefore, true);
+        } catch (Exception ex) {
+            log.warn("Best-effort отзыв access-токенов в core backend для keycloakId={} не удался: {}",
+                    keycloakId, ex.getMessage());
+        }
     }
 
     public void evictAnalyticsUserCacheBestEffort(String keycloakId) {
@@ -90,6 +109,26 @@ public class InternalCleanupClient {
                     "Не удалось удалить финансовые данные пользователя. Учётная запись заблокирована — повторите запрос позже",
                     ex
             );
+        }
+    }
+
+    private void executeCoreRevoke(String keycloakId, Instant revokedBefore, boolean allowAuthRetry) {
+        String token = tokenProvider.getAccessToken();
+        try {
+            coreServiceRestClient.post()
+                    .uri("/internal/v1/users/{keycloakId}/revoke-tokens", keycloakId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .body(Map.of("revokedBefore", revokedBefore.toString()))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            if (allowAuthRetry && ex.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()) {
+                log.info("Core backend вернул 401; обновляем M2M токен и повторяем отзыв токенов keycloakId={}", keycloakId);
+                tokenProvider.invalidate();
+                executeCoreRevoke(keycloakId, revokedBefore, false);
+                return;
+            }
+            throw ex;
         }
     }
 }
