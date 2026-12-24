@@ -16,8 +16,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
+import { resolveTagIconGlyph } from '@/components/crud/entityConstants';
 import type { TransactionDraft } from '@/context/_TransactionDraftContext';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
 
@@ -133,45 +134,27 @@ export function TransactionDetailsSection({
     const hiddenCount = draft.tags.length - visibleTags.length;
 
     return (
-      <View style={styles.tagsChips}>
-        {visibleTags.map(tag => (
-          <View
-            key={tag.id}
-            style={[
-              styles.tagBadge,
-              {
-                borderColor:
-                  tag.color ||
-                  (colors.isDark ? 'rgba(52,211,153,0.35)' : 'rgba(43,175,140,0.2)'),
-                backgroundColor: colors.primarySoft,
-              },
-            ]}
-          >
-            <FontAwesome6
-              name="tag"
-              size={14}
-              color={tag.color || secondaryTextColor}
-              style={styles.tagBadgeIcon}
-            />
-            <Text style={[styles.tagBadgeText, { color: colors.textMain }]} numberOfLines={1}>
-              {tag.name}
-            </Text>
-          </View>
-        ))}
+      <View style={styles.tagsInlineList}>
+        {visibleTags.map((tag, index) => {
+          const hasComma = index < visibleTags.length - 1 || hiddenCount > 0;
+          return (
+            <View key={tag.id} style={styles.operationFieldValueWithIcon}>
+              <Ionicons
+                name={resolveTagIconGlyph(tag.icon)}
+                size={20}
+                color={tag.color || colors.iconPrimary}
+                style={styles.operationFieldTagIcon}
+              />
+              <Text style={[styles.operationFieldValue, { color: colors.textMain }]} numberOfLines={1}>
+                {hasComma ? `${tag.name},` : tag.name}
+              </Text>
+            </View>
+          );
+        })}
         {hiddenCount > 0 ? (
-          <View
-            style={[
-              styles.tagBadge,
-              {
-                borderColor: colors.border,
-                backgroundColor: colors.elevatedSurface,
-              },
-            ]}
-          >
-            <Text style={[styles.tagBadgeText, { color: colors.textMain }]}>
-              +{hiddenCount}
-            </Text>
-          </View>
+          <Text style={[styles.operationFieldValue, { color: secondaryTextColor }]}>
+            +{hiddenCount}
+          </Text>
         ) : null}
       </View>
     );
@@ -420,25 +403,16 @@ const styles = StyleSheet.create({
     minWidth: 120,
     paddingVertical: 4,
   },
-  tagsChips: {
+  tagsInlineList: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  tagBadge: {
-    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1,
+    justifyContent: 'flex-end',
+    columnGap: 6,
+    rowGap: 6,
   },
-  tagBadgeIcon: {
-    marginRight: 6,
-  },
-  tagBadgeText: {
-    ...MODAL_TYPOGRAPHY.secondaryMedium,
+  operationFieldTagIcon: {
+    marginRight: 2,
   },
 });
 

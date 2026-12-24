@@ -16,6 +16,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../../src/auth/AuthContext';
 import { validatePasswordRules } from '../../src/types/auth';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import { FlowlyLogo } from '@/shared/ui';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -81,6 +82,13 @@ export default function RegisterScreen() {
       >
         <View style={styles.inner}>
           <View style={styles.header}>
+            <View style={styles.logoWrap}>
+              <FlowlyLogo
+                variant="badge"
+                tone={pagePalette.isDark ? 'white' : 'black'}
+                size={48}
+              />
+            </View>
             <Text style={[styles.title, { color: pagePalette.textPrimary }]}>Создайте аккаунт Flowly</Text>
             <Text style={[styles.subtitle, { color: pagePalette.textSecondary }]}>
               Укажите email и пароль (8–72 символа, латинские буквы и цифры, без пробелов)
@@ -204,6 +212,9 @@ const styles = StyleSheet.create({
   header: {
     gap: 10,
     marginBottom: 26,
+  },
+  logoWrap: {
+    marginBottom: 6,
   },
   title: {
     fontFamily: APP_FONT_FAMILY,

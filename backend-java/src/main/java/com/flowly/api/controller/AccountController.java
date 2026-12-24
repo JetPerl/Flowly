@@ -3,6 +3,7 @@ package com.flowly.api.controller;
 import com.flowly.api.config.openapi.paths.ApiPaths;
 import com.flowly.api.config.openapi.annotations.BaseErrorResponses;
 import com.flowly.api.model.request.account.AccountCreateRequest;
+import com.flowly.api.model.request.account.AccountReorderRequest;
 import com.flowly.api.model.request.account.AccountUpdateRequest;
 import com.flowly.api.model.response.account.AccountResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -54,6 +55,17 @@ public interface AccountController {
     @BaseErrorResponses
     @PostMapping
     ResponseEntity<AccountResponse> createAccount(@Valid @RequestBody AccountCreateRequest request);
+
+    @Operation(summary = "Пакетное изменение порядка счетов", description = "Атомарно обновляет порядок сортировки указанных счетов в одной транзакции")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "Порядок счетов обновлён"),
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
+            @ApiResponse(responseCode = "403", ref = "#/components/responses/Forbidden"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    })
+    @BaseErrorResponses
+    @PatchMapping("/reorder")
+    ResponseEntity<Void> reorderAccounts(@Valid @RequestBody AccountReorderRequest request);
 
     @Operation(summary = "Изменение счета", description = "Частично обновляет данные счета текущего пользователя")
     @ApiResponses(value = {

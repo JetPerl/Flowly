@@ -8,5 +8,9 @@ public interface FileStorageService {
 
     String storeFile(MultipartFile file);
 
+    String storeAvatar(MultipartFile file);
+
     void deleteFilesSafely(Collection<String> photoUrls);
+
+    void deleteAvatarSafely(String avatarUrl);
 }

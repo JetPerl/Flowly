@@ -20,22 +20,21 @@ import Sortable, {
   type SortableGridDragEndCallback,
   type SortableGridRenderItem,
 } from 'react-native-sortables';
-import { useQueryClient } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import { TagIconBadge } from '@/components/crud/CrudFormParts';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
-import { queryKeys } from '@/core/query/queryKeys';
-import { updateTag } from '@/entities/tag/api';
-import { useTagsQuery } from '@/entities/tag/queries';
+import { useTagsQuery, useUpdateTagMutation } from '@/entities/tag/queries';
 import {
+  MODAL_PALETTE_DARK,
+  MODAL_PALETTE_LIGHT,
   MODAL_TYPOGRAPHY,
   useModalPalette,
   useThemeColors,
   type ModalPalette,
   type ThemeColors,
 } from '@/shared/theme';
-import { createModalHeaderButtons, useToast } from '@/shared/ui';
+import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
 import type { TagDto } from '@/types/tag';
 
 const DEFAULT_ACCENT = '#2BAF8C';
@@ -45,6 +44,8 @@ const EDIT_EASING = Easing.out(Easing.cubic);
 interface TagRowProps {
   tag: TagDto;
   isSelected: boolean;
+  isPrevSelected?: boolean;
+  isNextSelected?: boolean;
   isEditing: boolean;
   isSortable: boolean;
   editProgress: SharedValue<number>;
@@ -55,6 +56,8 @@ interface TagRowProps {
 const TagRow = memo(({
   tag,
   isSelected,
+  isPrevSelected = false,
+  isNextSelected = false,
   isEditing,
   isSortable,
   editProgress,
@@ -62,13 +65,16 @@ const TagRow = memo(({
   onPress,
 }: TagRowProps) => {
   const isHidden = Boolean(tag.isHidden);
-  const modalBg = colors.isDark ? '#1C1C1E' : '#F7F7F7';
-  const secondaryTextColor = colors.isDark ? '#A3A3A5' : '#757575';
-  const selectedRowBg = colors.isDark
-    ? 'rgba(255, 255, 255, 0.09)'
-    : '#F6F7FC';
+  const rowModalPalette = colors.isDark ? MODAL_PALETTE_DARK : MODAL_PALETTE_LIGHT;
+  const secondaryTextColor = rowModalPalette.textSecondary;
+  const selectedRowBg = rowModalPalette.selectedRow;
   const badgeBg = colors.textMain;
-  const badgeCheckColor = modalBg;
+  const badgeCheckColor = rowModalPalette.block;
+  const badgeRingColor = isSelected
+    ? colors.isDark
+      ? rowModalPalette.blockElevated
+      : selectedRowBg
+    : rowModalPalette.block;
 
   const editHandleStyle = useAnimatedStyle(() => {
     const p = editProgress.value;
@@ -84,27 +90,22 @@ const TagRow = memo(({
   }, [onPress, tag]);
 
   return (
-    <View
+    <TouchableOpacity
       style={[
-        styles.rowContainer,
-        isSelected && [styles.selectedRowWrap, { backgroundColor: selectedRowBg }],
+        styles.tagRow,
+        isSelected && { backgroundColor: selectedRowBg },
+        isSelected && isPrevSelected && styles.tagRowMergeTop,
+        isSelected && isNextSelected && styles.tagRowMergeBottom,
         isHidden && styles.hiddenRow,
       ]}
+      activeOpacity={0.7}
+      onPress={handlePress}
     >
-      <TouchableOpacity
-        style={[
-          styles.sheetItem,
-          { borderBottomColor: colors.divider },
-          isSelected && styles.selectedSheetItem,
-        ]}
-        activeOpacity={0.7}
-        onPress={handlePress}
-      >
-        <View style={styles.sheetItemLeft}>
+      <View style={styles.sheetItemLeft}>
           <View style={styles.iconBadgeHost}>
-            <TagIconBadge icon={tag.icon} color={tag.color} size={30} />
+            <TagIconBadge icon={tag.icon} color={tag.color} size={40} />
             {isSelected ? (
-              <View style={[styles.selectedBadgeRing, { backgroundColor: modalBg }]}>
+              <View style={[styles.selectedBadgeRing, { backgroundColor: badgeRingColor }]}>
                 <View
                   style={[styles.selectedBadgeInner, { backgroundColor: badgeBg }]}
                 >
@@ -156,8 +157,7 @@ const TagRow = memo(({
             color={colors.textSecondary}
           />
         ) : null}
-      </TouchableOpacity>
-    </View>
+    </TouchableOpacity>
   );
 });
 
@@ -165,7 +165,6 @@ export default function TransactionTagsScreen() {
   const router = useRouter();
   const colors = useThemeColors();
   const modalPalette: ModalPalette = useModalPalette();
-  const queryClient = useQueryClient();
   const { draft, toggleTag } = useTransactionDraft();
   const { showToast } = useToast();
 
@@ -184,6 +183,7 @@ export default function TransactionTagsScreen() {
   }, [editProgress, isEditing]);
 
   const tagsQuery = useTagsQuery(isEditing);
+  const updateTagMutation = useUpdateTagMutation();
 
   const serverTags = useMemo<TagDto[]>(
     () => (Array.isArray(tagsQuery.data) ? tagsQuery.data : []),
@@ -227,7 +227,7 @@ export default function TransactionTagsScreen() {
         handleOpenEdit(tag);
         return;
       }
-      toggleTag({ id: tag.id, name: tag.name, color: tag.color });
+      toggleTag({ id: tag.id, name: tag.name, color: tag.color, icon: tag.icon });
     },
     [handleOpenEdit, isEditing, toggleTag],
   );
@@ -247,13 +247,14 @@ export default function TransactionTagsScreen() {
       if (updates.length === 0) return;
 
       try {
-        const updatedList = await Promise.all(
-          updates.map(item => updateTag(item.id, { sortOrder: item.nextOrder })),
+        await Promise.all(
+          updates.map(item =>
+            updateTagMutation.mutateAsync({
+              id: item.id,
+              payload: { sortOrder: item.nextOrder },
+            }),
+          ),
         );
-        await queryClient.invalidateQueries({ queryKey: queryKeys.tags.all });
-        for (const updated of updatedList) {
-          queryClient.setQueryData(queryKeys.tags.detail(updated.id), updated);
-        }
         setReorderedTags(null);
       } catch (e: unknown) {
         setReorderedTags(null);
@@ -262,8 +263,10 @@ export default function TransactionTagsScreen() {
         showToast({ message: msg, tone: 'error' });
       }
     },
-    [queryClient, showToast],
+    [showToast, updateTagMutation],
   );
+
+  const saveAccentColor = getModalSaveAccentColor(colors.isDark);
 
   const headerButtons = useMemo(
     () =>
@@ -273,9 +276,9 @@ export default function TransactionTagsScreen() {
         onAdd: handleOpenCreate,
         onEdit: () => setIsEditing(prev => !prev),
         isEditing,
-        saveAccentColor: accentColor,
+        saveAccentColor,
       }),
-    [accentColor, colors.textMain, handleOpenCreate, isEditing, router],
+    [colors.textMain, handleOpenCreate, isEditing, router, saveAccentColor],
   );
 
   const searchBarOptions = useMemo(
@@ -332,7 +335,7 @@ export default function TransactionTagsScreen() {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={modalPalette.textSecondary} />
         </View>
-      ) : tagsQuery.isError ? (
+      ) : tagsQuery.isError && tags.length === 0 ? (
         <View style={styles.center}>
           <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
             Не удалось загрузить метки
@@ -350,7 +353,7 @@ export default function TransactionTagsScreen() {
         <Animated.ScrollView
           ref={scrollableRef}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+          indicatorStyle={colors.isDark ? 'white' : 'black'}
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.listContent}
         >
@@ -362,36 +365,59 @@ export default function TransactionTagsScreen() {
                   : 'Метки отсутствуют. Нажмите «+», чтобы создать новую.'}
               </Text>
             </View>
-          ) : useSortable ? (
-            <Sortable.Grid
-              columns={1}
-              data={filteredTags}
-              keyExtractor={keyExtractor}
-              renderItem={renderSortableItem}
-              scrollableRef={scrollableRef}
-              customHandle
-              sortEnabled
-              itemEntering={null}
-              itemExiting={null}
-              dragActivationDelay={0}
-              activeItemScale={1.01}
-              activeItemOpacity={0.96}
-              hapticsEnabled
-              onDragEnd={handleReorder}
-            />
           ) : (
-            filteredTags.map(tag => (
-              <TagRow
-                key={tag.id}
-                tag={tag}
-                isSelected={!isEditing && selectedTagIds.has(tag.id)}
-                isEditing={isEditing}
-                isSortable={false}
-                editProgress={editProgress}
-                colors={colors}
-                onPress={handleRowPress}
-              />
-            ))
+            <View
+              style={[
+                styles.cardBlock,
+                {
+                  backgroundColor: modalPalette.block,
+                  borderColor: modalPalette.blockBorder,
+                },
+              ]}
+            >
+              {useSortable ? (
+                <Sortable.Grid
+                  columns={1}
+                  data={filteredTags}
+                  keyExtractor={keyExtractor}
+                  renderItem={renderSortableItem}
+                  scrollableRef={scrollableRef}
+                  customHandle
+                  sortEnabled
+                  itemEntering={null}
+                  itemExiting={null}
+                  dragActivationDelay={0}
+                  activeItemScale={1.01}
+                  activeItemOpacity={0.96}
+                  hapticsEnabled
+                  onDragEnd={handleReorder}
+                />
+              ) : (
+                filteredTags.map((tag, index) => {
+                  const selected = !isEditing && selectedTagIds.has(tag.id);
+                  const prevSelected =
+                    selected && index > 0 && selectedTagIds.has(filteredTags[index - 1].id);
+                  const nextSelected =
+                    selected &&
+                    index < filteredTags.length - 1 &&
+                    selectedTagIds.has(filteredTags[index + 1].id);
+                  return (
+                    <TagRow
+                      key={tag.id}
+                      tag={tag}
+                      isSelected={selected}
+                      isPrevSelected={prevSelected}
+                      isNextSelected={nextSelected}
+                      isEditing={isEditing}
+                      isSortable={false}
+                      editProgress={editProgress}
+                      colors={colors}
+                      onPress={handleRowPress}
+                    />
+                  );
+                })
+              )}
+            </View>
           )}
         </Animated.ScrollView>
       )}
@@ -410,32 +436,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   listContent: {
-    paddingTop: 6,
+    paddingHorizontal: 16,
+    paddingTop: 10,
     paddingBottom: 28,
   },
-  rowContainer: {
-    paddingLeft: 18,
-    paddingRight: 18,
+  cardBlock: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 6,
   },
-  selectedRowWrap: {
-    marginLeft: 8,
-    marginRight: 8,
-    paddingLeft: 10,
-    paddingRight: 10,
-    borderRadius: 16,
-  },
-  hiddenRow: {
-    opacity: 0.58,
-  },
-  sheetItem: {
+  tagRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 11,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 18,
   },
-  selectedSheetItem: {
-    borderBottomWidth: 0,
+  tagRowMergeTop: {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+  },
+  tagRowMergeBottom: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  hiddenRow: {
+    opacity: 0.58,
   },
   sheetItemLeft: {
     flex: 1,
@@ -452,7 +479,7 @@ const styles = StyleSheet.create({
   },
   selectedBadgeRing: {
     position: 'absolute',
-    right: -3,
+    right: -2,
     bottom: -2,
     width: 17,
     height: 17,

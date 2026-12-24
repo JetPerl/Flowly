@@ -30,6 +30,7 @@ import {
   validateEntityName,
 } from '@/components/crud/entityConstants';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
+import { getIsOnline, isTempId } from '@/core/offline';
 import { queryKeys } from '@/core/query/queryKeys';
 import { getTagById } from '@/entities/tag/api';
 import {
@@ -41,7 +42,7 @@ import {
 } from '@/entities/tag/queries';
 import { usePickerSessionStore } from '@/features/pickers';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons, useToast } from '@/shared/ui';
+import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
 import type { TagDto, TagUpdateRequest } from '@/types/tag';
 
 interface TagFormSnapshot {
@@ -73,7 +74,7 @@ export default function TagFormModal() {
     typeof params.id === 'string' && params.id.trim()
       ? Number(params.id)
       : null;
-  const isEdit = editId !== null && Number.isFinite(editId) && editId > 0;
+  const isEdit = editId !== null && Number.isFinite(editId) && editId !== 0;
 
   const cachedTag = useMemo<TagDto | null>(() => {
     if (!isEdit || !editId) return null;
@@ -112,7 +113,10 @@ export default function TagFormModal() {
   });
 
   useEffect(() => {
-    if (!isEdit || !editId) return;
+    if (!isEdit || !editId || isTempId(editId) || !getIsOnline()) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const load = async () => {
       try {
@@ -192,16 +196,14 @@ export default function TagFormModal() {
       }
     });
     router.push({
-      pathname: '/transactions/new/appearance-picker',
+      pathname: '/transactions/new/color-picker',
       params: {
         sessionId,
-        mode: 'color',
         entity: 'tag',
-        selectedIcon: icon,
         selectedColor: color,
       },
     });
-  }, [color, icon, registerAppearancePicker, router]);
+  }, [color, registerAppearancePicker, router]);
 
   const handleSave = useCallback(async () => {
     const nameError = validateEntityName(name, 'Название метки', 1, 50);
@@ -246,7 +248,12 @@ export default function TagFormModal() {
           setTags(
             draft.tags.map(t =>
               t.id === updated.id
-                ? { id: updated.id, name: updated.name, color: updated.color }
+                ? {
+                    id: updated.id,
+                    name: updated.name,
+                    color: updated.color,
+                    icon: updated.icon,
+                  }
                 : t,
             ),
           );
@@ -313,7 +320,12 @@ export default function TagFormModal() {
                 setTags(
                   draft.tags.map(t =>
                     t.id === reset.id
-                      ? { id: reset.id, name: reset.name, color: reset.color }
+                      ? {
+                          id: reset.id,
+                          name: reset.name,
+                          color: reset.color,
+                          icon: reset.icon,
+                        }
                       : t,
                   ),
                 );
@@ -376,6 +388,8 @@ export default function TagFormModal() {
   const canReset = isSystem && (isCustomized || serverIsHidden);
   const switchTrackOff = colors.isDark ? '#3A3A3C' : '#D1D1D6';
 
+  const saveAccentColor = getModalSaveAccentColor(colors.isDark);
+
   const headerButtons = useMemo(
     () =>
       createModalHeaderButtons({
@@ -386,9 +400,9 @@ export default function TagFormModal() {
         },
         saveDisabled: !canSave,
         saveLoading: saving,
-        saveAccentColor: accentColor,
+        saveAccentColor,
       }),
-    [accentColor, canSave, colors.textMain, handleSave, router, saving],
+    [canSave, colors.textMain, handleSave, router, saveAccentColor, saving],
   );
 
   return (
@@ -447,8 +461,9 @@ export default function TagFormModal() {
               isEdit && Platform.OS !== 'ios' && { paddingBottom: 88 + insets.bottom },
             ]}
             contentInsetAdjustmentBehavior="automatic"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+            indicatorStyle={colors.isDark ? 'white' : 'black'}
           >
             <CrudSectionHeader title="Название" />
             <CrudGroupedCard>

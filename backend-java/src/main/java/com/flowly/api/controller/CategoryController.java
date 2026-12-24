@@ -5,6 +5,7 @@ import com.flowly.api.config.openapi.annotations.BaseErrorResponses;
 import com.flowly.api.model.dto.CategoryDto;
 import com.flowly.api.model.enums.CategoryType;
 import com.flowly.api.model.request.category.CategoryCreateRequest;
+import com.flowly.api.model.request.category.CategoryReorderRequest;
 import com.flowly.api.model.request.category.CategoryUpdateRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -66,6 +67,17 @@ public interface CategoryController {
     @BaseErrorResponses
     @PostMapping
     ResponseEntity<CategoryDto> createCategory(@Valid @RequestBody CategoryCreateRequest request);
+
+    @Operation(summary = "Пакетное изменение порядка категорий", description = "Атомарно обновляет порядок сортировки указанных категорий в одной транзакции")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "Порядок категорий обновлён"),
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
+            @ApiResponse(responseCode = "403", ref = "#/components/responses/Forbidden"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    })
+    @BaseErrorResponses
+    @PatchMapping("/reorder")
+    ResponseEntity<Void> reorderCategories(@Valid @RequestBody CategoryReorderRequest request);
 
     @Operation(summary = "Изменение или скрытие категории", description = "Для пользовательской категории меняет сущность, для стандартной — сохраняет персональные настройки пользователя")
     @ApiResponses(value = {

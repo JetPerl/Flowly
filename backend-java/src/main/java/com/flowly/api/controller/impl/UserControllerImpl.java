@@ -10,6 +10,7 @@ import lombok.experimental.FieldDefaults;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @Validated
@@ -27,5 +28,15 @@ public class UserControllerImpl implements UserController {
     @Override
     public ResponseEntity<UserDto> updateCurrentUser(UserUpdateRequest request) {
         return ResponseEntity.ok(userService.updateCurrentUser(request));
+    }
+
+    @Override
+    public ResponseEntity<UserDto> uploadAvatar(MultipartFile file) {
+        return ResponseEntity.ok(userService.uploadAvatar(file));
+    }
+
+    @Override
+    public ResponseEntity<UserDto> deleteAvatar() {
+        return ResponseEntity.ok(userService.deleteAvatar());
     }
 }

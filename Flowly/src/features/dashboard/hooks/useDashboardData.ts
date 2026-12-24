@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { runOutboxSync } from '@/core/offline';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { useAccountsQuery } from '@/entities/account/queries';
 import { groupOperationsIntoSections } from '@/entities/operation/grouping';
@@ -25,6 +27,7 @@ import {
 const DEFAULT_ACCENT_COLOR = '#2BAF8C';
 
 export function useDashboardData() {
+  const queryClient = useQueryClient();
   const { mainCurrency } = useMainCurrency();
   const mainCurrencyCode = (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase();
   const mainCurrencySymbol = getCurrencySymbol(mainCurrencyCode);
@@ -155,6 +158,7 @@ export function useDashboardData() {
     }, 7000);
 
     try {
+      await runOutboxSync(queryClient);
       await Promise.allSettled([refetchAccounts(), refetchRates(), refetchOperations()]);
     } catch (e) {
       console.warn('Ошибка обновления данных', e);
@@ -162,7 +166,7 @@ export function useDashboardData() {
       clearTimeout(timeoutId);
       setRefreshing(false);
     }
-  }, [refetchAccounts, refetchOperations, refetchRates, refreshing]);
+  }, [queryClient, refetchAccounts, refetchOperations, refetchRates, refreshing]);
 
   return {
     mainCurrencyCode,

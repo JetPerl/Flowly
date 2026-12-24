@@ -62,7 +62,7 @@ export function StatementUploadStep({
         { paddingBottom: Platform.OS === 'ios' ? 24 : bottomInset + 24 },
       ]}
       contentInsetAdjustmentBehavior="automatic"
-      showsVerticalScrollIndicator={false}
+      indicatorStyle={colors.isDark ? 'white' : 'black'}
       keyboardShouldPersistTaps="handled"
     >
       <Text style={[styles.sectionCaption, { color: pagePalette.textSecondary }]}>

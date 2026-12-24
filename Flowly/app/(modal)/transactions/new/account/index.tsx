@@ -1,27 +1,47 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
-  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedRef,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import Sortable, {
+  type SortableGridDragEndCallback,
+  type SortableGridRenderItem,
+} from 'react-native-sortables';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import CategoryIcon from '@/components/CategoryIcon';
 import { ACCOUNT_TYPE_LABELS } from '@/components/crud/entityConstants';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
-import { useAccountsQuery } from '@/entities/account/queries';
+import { useAccountsQuery, useReorderAccountsMutation } from '@/entities/account/queries';
 import { usePickerSessionStore } from '@/features/pickers';
-import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons } from '@/shared/ui';
+import {
+  MODAL_PALETTE_DARK,
+  MODAL_PALETTE_LIGHT,
+  MODAL_TYPOGRAPHY,
+  useModalPalette,
+  useThemeColors,
+  type ThemeColors,
+} from '@/shared/theme';
+import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
 import type { AccountResponse } from '@/types/account';
 import { getCurrencySymbol } from '@/utils/currency';
 
 const DEFAULT_ACCENT = '#2BAF8C';
+const EDIT_TRANSITION_MS = 220;
+const EDIT_EASING = Easing.out(Easing.cubic);
 
 function getAccountCircleBg(
   accountColor: string | null | undefined,
@@ -50,11 +70,162 @@ const formatBalance = (value: number | string | null | undefined, currency?: str
   return { label, value: num };
 };
 
+interface AccountRowProps {
+  account: AccountResponse;
+  isSelected: boolean;
+  isEditing: boolean;
+  isSortable: boolean;
+  editProgress: SharedValue<number>;
+  colors: ThemeColors;
+  onPress: (account: AccountResponse) => void;
+}
+
+const AccountRow = memo(({
+  account,
+  isSelected,
+  isEditing,
+  isSortable,
+  editProgress,
+  colors,
+  onPress,
+}: AccountRowProps) => {
+  const rowModalPalette = colors.isDark ? MODAL_PALETTE_DARK : MODAL_PALETTE_LIGHT;
+  const selectedRowBg = rowModalPalette.selectedRow;
+  const badgeBg = rowModalPalette.textPrimary;
+  const badgeCheckColor = rowModalPalette.block;
+
+  const label = account.name || 'Счёт';
+  const balance = formatBalance(account.balance, account.currency);
+  const balanceColor =
+    typeof balance.value === 'number' && balance.value < 0
+      ? colors.danger
+      : colors.textMain;
+  const subtitleParts = [
+    account.type ? ACCOUNT_TYPE_LABELS[account.type] : null,
+    account.currency ? account.currency.toUpperCase() : null,
+  ].filter(Boolean);
+  const iconCircleBg = getAccountCircleBg(
+    account.color,
+    colors.isDark,
+    colors.iconSurface,
+  );
+
+  const editHandleStyle = useAnimatedStyle(() => {
+    const p = editProgress.value;
+    return {
+      opacity: p,
+      width: 32 * p,
+      overflow: 'hidden',
+    };
+  });
+
+  const handlePress = useCallback(() => {
+    onPress(account);
+  }, [account, onPress]);
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.accountRow,
+        isSelected && { backgroundColor: selectedRowBg },
+      ]}
+      activeOpacity={0.7}
+      onPress={handlePress}
+    >
+      <View style={styles.rowLeft}>
+        <View style={styles.iconBadgeHost}>
+          <View
+            style={[
+              styles.iconCircle,
+              { backgroundColor: iconCircleBg },
+            ]}
+          >
+            <CategoryIcon
+              name={account.icon || 'wallet'}
+              color={account.color || colors.iconPrimary}
+              backgroundColor="transparent"
+              size={28}
+            />
+          </View>
+          {isSelected ? (
+            <View
+              style={[
+                styles.selectedBadgeRing,
+                { backgroundColor: rowModalPalette.block },
+              ]}
+            >
+              <View
+                style={[
+                  styles.selectedBadgeInner,
+                  { backgroundColor: badgeBg },
+                ]}
+              >
+                <FontAwesome6
+                  name="check"
+                  size={8}
+                  color={badgeCheckColor}
+                />
+              </View>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.rowTextWrap}>
+          <Text
+            style={[styles.rowTitle, { color: rowModalPalette.textPrimary }]}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
+          {subtitleParts.length > 0 ? (
+            <Text
+              style={[styles.rowSubtitle, { color: rowModalPalette.textSecondary }]}
+              numberOfLines={1}
+            >
+              {subtitleParts.join(' · ')}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <View style={styles.rowRight}>
+        <Text
+          style={[styles.rowBalance, { color: balanceColor }]}
+          numberOfLines={1}
+        >
+          {balance.label}
+        </Text>
+        {isSortable ? (
+          <Animated.View
+            style={[styles.handleWrap, editHandleStyle]}
+            pointerEvents={isEditing ? 'auto' : 'none'}
+          >
+            <Sortable.Handle>
+              <View style={styles.dragHandle}>
+                <Ionicons
+                  name="reorder-three-outline"
+                  size={22}
+                  color={colors.textSecondary}
+                />
+              </View>
+            </Sortable.Handle>
+          </Animated.View>
+        ) : isEditing ? (
+          <Ionicons
+            name="chevron-forward"
+            size={17}
+            color={rowModalPalette.textSecondary}
+          />
+        ) : null}
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 export default function TransactionAccountScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const colors = useThemeColors();
   const modalPalette = useModalPalette();
+  const { showToast } = useToast();
   const isTarget = params?.target === '1';
   const pickerSessionId =
     typeof params.pickerSessionId === 'string' ? params.pickerSessionId : undefined;
@@ -71,8 +242,20 @@ export default function TransactionAccountScreen() {
   const resolveAccountPicker = usePickerSessionStore(s => s.resolveAccountPicker);
   const cancelAccountPicker = usePickerSessionStore(s => s.cancelAccountPicker);
   const accountsQuery = useAccountsQuery();
+  const reorderAccountsMutation = useReorderAccountsMutation();
   const [isEditing, setIsEditing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  const scrollableRef = useAnimatedRef<Animated.ScrollView>();
+  const editProgress = useSharedValue(0);
+  const reorderChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    editProgress.value = withTiming(isEditing ? 1 : 0, {
+      duration: EDIT_TRANSITION_MS,
+      easing: EDIT_EASING,
+    });
+  }, [editProgress, isEditing]);
 
   useEffect(() => {
     if (!pickerSessionId) return;
@@ -85,14 +268,12 @@ export default function TransactionAccountScreen() {
     () => (Array.isArray(accountsQuery.data) ? accountsQuery.data : []),
     [accountsQuery.data],
   );
-  const loading = accountsQuery.isLoading;
+  const loading = accountsQuery.isLoading && accounts.length === 0;
 
   const accentColor = colors.income || DEFAULT_ACCENT;
-  const selectedRowBg = modalPalette.selectedRow;
-  const badgeBg = modalPalette.textPrimary;
-  const badgeCheckColor = modalPalette.block;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedQuery.length > 0;
 
   const visibleAccounts = useMemo(() => {
     const base =
@@ -168,6 +349,30 @@ export default function TransactionAccountScreen() {
     ],
   );
 
+  const handleReorder = useCallback<SortableGridDragEndCallback<AccountResponse>>(
+    ({ data, fromIndex, toIndex }) => {
+      if (fromIndex === toIndex || data.length === 0) return;
+
+      const items = data.map((acc, index) => ({
+        id: acc.id,
+        sortOrder: index + 1,
+      }));
+
+      reorderChainRef.current = reorderChainRef.current
+        .then(async () => {
+          await reorderAccountsMutation.mutateAsync(items);
+        })
+        .catch((e: unknown) => {
+          const msg =
+            e instanceof Error ? e.message : 'Не удалось сохранить порядок счетов';
+          showToast({ message: msg, tone: 'error' });
+        });
+    },
+    [reorderAccountsMutation, showToast],
+  );
+
+  const saveAccentColor = getModalSaveAccentColor(colors.isDark);
+
   const headerButtons = useMemo(
     () =>
       createModalHeaderButtons({
@@ -176,9 +381,9 @@ export default function TransactionAccountScreen() {
         onAdd: handleOpenCreate,
         onEdit: () => setIsEditing(prev => !prev),
         isEditing,
-        saveAccentColor: accentColor,
+        saveAccentColor,
       }),
-    [accentColor, colors.textMain, handleOpenCreate, isEditing, router],
+    [colors.textMain, handleOpenCreate, isEditing, router, saveAccentColor],
   );
 
   const searchBarOptions = useMemo(
@@ -198,6 +403,25 @@ export default function TransactionAccountScreen() {
     }),
     [modalPalette.textPrimary, modalPalette.textSecondary],
   );
+
+  const keyExtractor = useCallback((item: AccountResponse) => String(item.id), []);
+
+  const renderSortableItem = useCallback<SortableGridRenderItem<AccountResponse>>(
+    ({ item }) => (
+      <AccountRow
+        account={item}
+        isSelected={false}
+        isEditing={isEditing}
+        isSortable
+        editProgress={editProgress}
+        colors={colors}
+        onPress={handleSelectAccount}
+      />
+    ),
+    [colors, editProgress, handleSelectAccount, isEditing],
+  );
+
+  const useSortable = isEditing && !isSearching && visibleAccounts.length > 1;
 
   return (
     <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
@@ -219,7 +443,7 @@ export default function TransactionAccountScreen() {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={modalPalette.textSecondary} />
         </View>
-      ) : accountsQuery.isError ? (
+      ) : accountsQuery.isError && accounts.length === 0 ? (
         <View style={styles.center}>
           <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
             Не удалось загрузить счета
@@ -234,11 +458,12 @@ export default function TransactionAccountScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <ScrollView
+        <Animated.ScrollView
+          ref={scrollableRef}
           contentContainerStyle={styles.scrollContent}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+          indicatorStyle={colors.isDark ? 'white' : 'black'}
         >
           {visibleAccounts.length === 0 ? (
             <View style={styles.emptyWrap}>
@@ -258,115 +483,50 @@ export default function TransactionAccountScreen() {
                 },
               ]}
             >
-              {visibleAccounts.map(acc => {
-                const label = acc.name || 'Счёт';
-                const isSelected = !isEditing
-                  ? pickerSessionId
-                    ? paramSelectedId === acc.id
-                    : isTarget
-                      ? draft.targetAccount?.id === acc.id
-                      : draft.account?.id === acc.id
-                  : false;
-                const balance = formatBalance(acc.balance, acc.currency);
-                const balanceColor =
-                  typeof balance.value === 'number' && balance.value < 0
-                    ? colors.danger
-                    : colors.textMain;
-                const subtitleParts = [
-                  acc.type ? ACCOUNT_TYPE_LABELS[acc.type] : null,
-                  acc.currency ? acc.currency.toUpperCase() : null,
-                ].filter(Boolean);
-                const iconCircleBg = getAccountCircleBg(
-                  acc.color,
-                  colors.isDark,
-                  colors.iconSurface,
-                );
+              {useSortable ? (
+                <Sortable.Grid
+                  columns={1}
+                  data={visibleAccounts}
+                  keyExtractor={keyExtractor}
+                  renderItem={renderSortableItem}
+                  scrollableRef={scrollableRef}
+                  customHandle
+                  sortEnabled
+                  itemEntering={null}
+                  itemExiting={null}
+                  dragActivationDelay={0}
+                  activeItemScale={1.01}
+                  activeItemOpacity={0.96}
+                  hapticsEnabled
+                  onDragEnd={handleReorder}
+                />
+              ) : (
+                visibleAccounts.map(acc => {
+                  const isSelected = !isEditing
+                    ? pickerSessionId
+                      ? paramSelectedId === acc.id
+                      : isTarget
+                        ? draft.targetAccount?.id === acc.id
+                        : draft.account?.id === acc.id
+                    : false;
 
-                return (
-                  <TouchableOpacity
-                    key={acc.id}
-                    style={[
-                      styles.accountRow,
-                      isSelected && { backgroundColor: selectedRowBg },
-                    ]}
-                    activeOpacity={0.7}
-                    onPress={() => handleSelectAccount(acc)}
-                  >
-                    <View style={styles.rowLeft}>
-                      <View style={styles.iconBadgeHost}>
-                        <View
-                          style={[
-                            styles.iconCircle,
-                            { backgroundColor: iconCircleBg },
-                          ]}
-                        >
-                          <CategoryIcon
-                            name={acc.icon || 'wallet'}
-                            color={acc.color || colors.iconPrimary}
-                            backgroundColor="transparent"
-                            size={28}
-                          />
-                        </View>
-                        {isSelected ? (
-                          <View
-                            style={[
-                              styles.selectedBadgeRing,
-                              { backgroundColor: modalPalette.block },
-                            ]}
-                          >
-                            <View
-                              style={[
-                                styles.selectedBadgeInner,
-                                { backgroundColor: badgeBg },
-                              ]}
-                            >
-                              <FontAwesome6
-                                name="check"
-                                size={8}
-                                color={badgeCheckColor}
-                              />
-                            </View>
-                          </View>
-                        ) : null}
-                      </View>
-                      <View style={styles.rowTextWrap}>
-                        <Text
-                          style={[styles.rowTitle, { color: modalPalette.textPrimary }]}
-                          numberOfLines={1}
-                        >
-                          {label}
-                        </Text>
-                        {subtitleParts.length > 0 ? (
-                          <Text
-                            style={[styles.rowSubtitle, { color: modalPalette.textSecondary }]}
-                            numberOfLines={1}
-                          >
-                            {subtitleParts.join(' · ')}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    <View style={styles.rowRight}>
-                      <Text
-                        style={[styles.rowBalance, { color: balanceColor }]}
-                        numberOfLines={1}
-                      >
-                        {balance.label}
-                      </Text>
-                      {isEditing ? (
-                        <Ionicons
-                          name="chevron-forward"
-                          size={17}
-                          color={modalPalette.textSecondary}
-                        />
-                      ) : null}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
+                  return (
+                    <AccountRow
+                      key={acc.id}
+                      account={acc}
+                      isSelected={isSelected}
+                      isEditing={isEditing}
+                      isSortable={false}
+                      editProgress={editProgress}
+                      colors={colors}
+                      onPress={handleSelectAccount}
+                    />
+                  );
+                })
+              )}
             </View>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
       )}
     </View>
   );
@@ -460,6 +620,16 @@ const styles = StyleSheet.create({
   rowBalance: {
     ...MODAL_TYPOGRAPHY.amount,
     textAlign: 'right',
+  },
+  handleWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dragHandle: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyWrap: {
     paddingHorizontal: 24,

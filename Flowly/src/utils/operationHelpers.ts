@@ -195,6 +195,7 @@ export function mapApiOperationToHistoryItem(
         id: t.id,
         name: t.name,
         color: t.color,
+        ...(typeof t.icon === 'string' ? { icon: t.icon } : {}),
       }))
       .filter((t: TagDto) => t.id !== undefined && t.name)
     : [];

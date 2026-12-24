@@ -13,7 +13,27 @@ import {
   parseThemePreference,
   resolveColorScheme,
 } from '@/shared/theme/ThemePreferenceContext';
-import { buildFlowlyPalette, resolveBackdropPreset } from '@/theme/backdropPalette';
+import { ENTITY_COLORS } from '@/components/crud/entityConstants';
+import {
+  buildFlowlyPalette,
+  HEX_BACKDROP_DEFINITIONS,
+  resolveBackdropPreset,
+} from '@/theme/backdropPalette';
+
+function parseRgbaLuminance(color: string): number {
+  const match = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (!match) {
+    throw new Error(`Invalid rgba color: ${color}`);
+  }
+  const toLinear = (channel: number) => {
+    const s = channel / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear(Number(match[1]));
+  const g = toLinear(Number(match[2]));
+  const b = toLinear(Number(match[3]));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
 
 describe('shared/theme unification', () => {
   it('keeps backdropPalette surfaces untouched while aligning text with unified page palette', () => {
@@ -111,6 +131,86 @@ describe('shared/theme unification', () => {
     expect(resolveBackdropPreset('#3B82F6')).toBe('azure');
     expect(resolveBackdropPreset('#F97316')).toBe('peach');
     expect(resolveBackdropPreset(null)).toBe('emerald');
+  });
+
+  it('defines distinct dark and light gradients with accessible light-mode contrast for all ENTITY_COLORS', () => {
+    const lightKeys = new Set<string>();
+    const darkKeys = new Set<string>();
+    const lightTopStops = new Set<string>();
+    const darkTopStops = new Set<string>();
+
+    expect(ENTITY_COLORS.length).toBe(26);
+
+    for (const hex of ENTITY_COLORS) {
+      const normalized = hex.toUpperCase();
+      expect(HEX_BACKDROP_DEFINITIONS[normalized]).toBeDefined();
+
+      const light = buildFlowlyPalette(hex, 'light');
+      const dark = buildFlowlyPalette(hex, 'dark');
+
+      expect(light.paletteKey).toBe(normalized);
+      expect(dark.paletteKey).toBe(normalized);
+
+      expect(light.gradientColors).toHaveLength(5);
+      expect(light.glowPrimaryColors).toHaveLength(3);
+      expect(light.glowSecondaryColors).toHaveLength(3);
+      expect(light.glowAccentColors).toHaveLength(3);
+      expect(light.primary).toBeTruthy();
+
+      expect(dark.gradientColors).toHaveLength(5);
+      expect(dark.glowPrimaryColors).toHaveLength(3);
+      expect(dark.glowSecondaryColors).toHaveLength(3);
+      expect(dark.glowAccentColors).toHaveLength(3);
+      expect(dark.primary).toBeTruthy();
+
+      expect(light.gradientColors[0]).toBe(dark.gradientColors[0]);
+      expect(light.gradientColors[4]).toBe('rgba(245, 247, 250, 0)');
+      expect(light.glowPrimaryColors).toEqual(dark.glowPrimaryColors);
+      expect(light.glowSecondaryColors).toEqual(dark.glowSecondaryColors);
+      expect(light.glowAccentColors).toEqual(dark.glowAccentColors);
+
+      // Lower stops dissolve through the pure hue instead of fading toward near-black
+      expect(parseRgbaLuminance(light.gradientColors[2])).toBeGreaterThan(
+        parseRgbaLuminance(dark.gradientColors[2]),
+      );
+      expect(parseRgbaLuminance(light.gradientColors[3])).toBeGreaterThan(
+        parseRgbaLuminance(dark.gradientColors[3]),
+      );
+
+      expect(parseRgbaLuminance(light.gradientColors[0])).toBeLessThanOrEqual(0.32);
+      expect(parseRgbaLuminance(light.gradientColors[1])).toBeLessThanOrEqual(0.32);
+
+      lightKeys.add(light.paletteKey);
+      darkKeys.add(dark.paletteKey);
+      lightTopStops.add(light.gradientColors[0]);
+      darkTopStops.add(dark.gradientColors[0]);
+    }
+
+    for (const preset of ['emerald', 'azure', 'peach', 'amethyst'] as const) {
+      const light = buildFlowlyPalette(preset, 'light');
+      const dark = buildFlowlyPalette(preset, 'dark');
+      expect(light.gradientColors[0]).toBe(dark.gradientColors[0]);
+      expect(light.gradientColors[4]).toBe('rgba(245, 247, 250, 0)');
+      expect(light.glowPrimaryColors).toEqual(dark.glowPrimaryColors);
+      expect(light.glowSecondaryColors).toEqual(dark.glowSecondaryColors);
+      expect(light.glowAccentColors).toEqual(dark.glowAccentColors);
+      expect(parseRgbaLuminance(light.gradientColors[2])).toBeGreaterThan(
+        parseRgbaLuminance(dark.gradientColors[2]),
+      );
+      expect(parseRgbaLuminance(light.gradientColors[3])).toBeGreaterThan(
+        parseRgbaLuminance(dark.gradientColors[3]),
+      );
+    }
+
+    expect(lightKeys.size).toBe(ENTITY_COLORS.length);
+    expect(darkKeys.size).toBe(ENTITY_COLORS.length);
+    expect(lightTopStops.size).toBe(ENTITY_COLORS.length);
+    expect(darkTopStops.size).toBe(ENTITY_COLORS.length);
+
+    // Custom HEX outside ENTITY_COLORS falls back dynamically with its own paletteKey
+    const custom = buildFlowlyPalette('#4A7C59', 'light');
+    expect(custom.paletteKey).toBe('#4A7C59');
+    expect(custom.gradientColors).toHaveLength(5);
   });
 });
 

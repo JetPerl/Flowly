@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Integer> {
@@ -15,6 +16,9 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     boolean existsByEmail(String email);
 
     Optional<User> findByKeycloakId(String keycloakId);
+
+    @Query("SELECT u.tokensRevokedBefore FROM User u WHERE u.keycloakId = :keycloakId")
+    Optional<OffsetDateTime> findTokensRevokedBeforeByKeycloakId(@Param("keycloakId") String keycloakId);
 
     @Modifying
     @Query(value = """

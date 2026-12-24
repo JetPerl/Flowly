@@ -16,6 +16,7 @@ import Reanimated, {
     useAnimatedScrollHandler,
     useAnimatedStyle,
     useSharedValue,
+    withSpring,
     type SharedValue,
 } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -66,6 +67,8 @@ const MAX_SIDE_DOTS = 2;
 const FALLBACK_DOT_SIZE = 6;
 const FALLBACK_DOT_GAP = 6;
 const FALLBACK_DOT_STEP = FALLBACK_DOT_SIZE + FALLBACK_DOT_GAP;
+const PILL_PRESS_IN_SPRING = { damping: 15, stiffness: 340, mass: 0.52 };
+const PILL_PRESS_OUT_SPRING = { damping: 16, stiffness: 260, mass: 0.58 };
 
 type SplitBalance = {
     whole: string;
@@ -222,13 +225,32 @@ const IosNativePageControlPill: React.FC<{
         [onSelectPage],
     );
 
+    const press = useSharedValue(0);
+
+    const handlePressIn = useCallback(() => {
+        press.value = withSpring(1, PILL_PRESS_IN_SPRING);
+    }, [press]);
+
+    const handlePressOut = useCallback(() => {
+        press.value = withSpring(0, PILL_PRESS_OUT_SPRING);
+    }, [press]);
+
+    const pillAnimatedStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.1]) }],
+        opacity: interpolate(press.value, [0, 1], [1, 0.72]),
+    }));
+
     return (
         <View style={styles.pillWrapper} pointerEvents="box-none">
-            <View
+            <Reanimated.View
+                onTouchStart={handlePressIn}
+                onTouchEnd={handlePressOut}
+                onTouchCancel={handlePressOut}
                 style={[
                     styles.iosPill,
                     palette.isDark ? styles.pillDark : styles.pillLight,
                     { width: pillWidth },
+                    pillAnimatedStyle,
                 ]}
             >
                 <IosPageControl
@@ -240,7 +262,7 @@ const IosNativePageControlPill: React.FC<{
                     onPageChange={handleNativePageChange}
                     style={styles.iosPageControl}
                 />
-            </View>
+            </Reanimated.View>
         </View>
     );
 };
@@ -329,12 +351,31 @@ const FallbackPageControlPill: React.FC<{
         };
     }, [total]);
 
+    const press = useSharedValue(0);
+
+    const handlePressIn = useCallback(() => {
+        press.value = withSpring(1, PILL_PRESS_IN_SPRING);
+    }, [press]);
+
+    const handlePressOut = useCallback(() => {
+        press.value = withSpring(0, PILL_PRESS_OUT_SPRING);
+    }, [press]);
+
+    const pillAnimatedStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.1]) }],
+        opacity: interpolate(press.value, [0, 1], [1, 0.72]),
+    }));
+
     return (
         <View style={styles.pillWrapper} pointerEvents="box-none">
-            <View
+            <Reanimated.View
+                onTouchStart={handlePressIn}
+                onTouchEnd={handlePressOut}
+                onTouchCancel={handlePressOut}
                 style={[
                     styles.fallbackPill,
                     palette.isDark ? styles.pillDark : styles.pillLight,
+                    pillAnimatedStyle,
                 ]}
             >
                 <View style={[styles.fallbackDotsViewport, { width: viewportWidth }]}>
@@ -357,7 +398,7 @@ const FallbackPageControlPill: React.FC<{
                         ))}
                     </Reanimated.View>
                 </View>
-            </View>
+            </Reanimated.View>
         </View>
     );
 };
@@ -518,6 +559,7 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
                 data={slides}
                 extraData={palette}
                 horizontal
+                scrollsToTop={false}
                 scrollEventThrottle={16}
                 showsHorizontalScrollIndicator={false}
                 keyExtractor={(item) => item.key}

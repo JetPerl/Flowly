@@ -41,10 +41,12 @@ export async function getOperationById(
 
 export async function createOperation(
   data: OperationCreateRequest,
+  idempotencyKey?: string,
 ): Promise<OperationResponse> {
   return httpRequest<OperationResponse>('/operations', {
     method: 'POST',
     body: JSON.stringify(data),
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
   });
 }
 

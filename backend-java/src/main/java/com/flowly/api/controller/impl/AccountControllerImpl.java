@@ -2,6 +2,7 @@ package com.flowly.api.controller.impl;
 
 import com.flowly.api.controller.AccountController;
 import com.flowly.api.model.request.account.AccountCreateRequest;
+import com.flowly.api.model.request.account.AccountReorderRequest;
 import com.flowly.api.model.request.account.AccountUpdateRequest;
 import com.flowly.api.model.response.account.AccountResponse;
 import com.flowly.api.service.AccountService;
@@ -36,6 +37,12 @@ public class AccountControllerImpl implements AccountController {
     @Override
     public ResponseEntity<AccountResponse> createAccount(AccountCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(accountService.createAccount(request));
+    }
+
+    @Override
+    public ResponseEntity<Void> reorderAccounts(AccountReorderRequest request) {
+        accountService.reorderAccounts(request);
+        return ResponseEntity.noContent().build();
     }
 
     @Override

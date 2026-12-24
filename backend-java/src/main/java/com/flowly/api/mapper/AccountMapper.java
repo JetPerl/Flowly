@@ -19,6 +19,7 @@ import java.util.List;
 public interface AccountMapper {
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "sortOrder", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "user", source = "user")
     @Mapping(target = "name", source = "request.name", qualifiedByName = "trim")
@@ -32,6 +33,7 @@ public interface AccountMapper {
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "user", ignore = true)
+    @Mapping(target = "sortOrder", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "name", source = "name", qualifiedByName = "trim")
     @Mapping(target = "balance", source = "balance")

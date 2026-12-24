@@ -403,6 +403,7 @@ export function parseHydratedOperationParam(opParam: string): HydratedOperationP
           id: Number(t.id),
           name: String(t.name ?? ''),
           color: typeof t.color === 'string' ? t.color : null,
+          ...(typeof t.icon === 'string' ? { icon: t.icon } : {}),
         }))
         .filter((t: DraftTag) => Number.isFinite(t.id) && t.name.length > 0);
     }

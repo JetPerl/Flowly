@@ -280,9 +280,14 @@ export function SaveOperationButton({
   const colors = useThemeColors();
   const liquidGlassEnabled = useLiquidGlassEnabled();
   const busy = isSaving || isDeleting;
-  const saveButtonBg = colors.isDark ? '#FFFFFF' : colors.textMain;
-  const saveButtonTextColor = colors.isDark ? '#121417' : '#FFFFFF';
-  const glassColorScheme = colors.isDark ? 'dark' : 'light';
+  const buttonBg = colors.isDark ? '#FFFFFF' : '#000000';
+  const buttonTextColor = colors.isDark ? '#121417' : '#FFFFFF';
+  const glassColorScheme = colors.isDark ? 'light' : 'dark';
+  const label = isSaving
+    ? 'Сохраняем...'
+    : isDeleting
+      ? 'Удаляем...'
+      : 'Сохранить операцию';
 
   return (
     <Pressable
@@ -296,25 +301,49 @@ export function SaveOperationButton({
         !liquidGlassEnabled && pressed && styles.pressedFallback,
       ]}
     >
-      <GlassView
-        glassEffectStyle="regular"
-        tintColor={saveButtonBg}
-        colorScheme={glassColorScheme}
-        isInteractive={!busy}
-        style={[
-          styles.operationPrimaryButton,
-          { backgroundColor: saveButtonBg },
-        ]}
-      >
-        <Text
+      {liquidGlassEnabled ? (
+        <GlassView
+          key={colors.isDark ? 'save-glass-dark' : 'save-glass-light'}
+          glassEffectStyle="regular"
+          tintColor={buttonBg}
+          colorScheme={glassColorScheme}
+          isInteractive={!busy}
+          style={styles.operationPrimaryGlass}
+        >
+          <View
+            style={[
+              styles.operationPrimarySolidFill,
+              { backgroundColor: buttonBg },
+            ]}
+          >
+            <Text
+              style={[
+                styles.operationPrimaryButtonText,
+                { color: buttonTextColor },
+              ]}
+            >
+              {label}
+            </Text>
+          </View>
+        </GlassView>
+      ) : (
+        <View
           style={[
-            styles.operationPrimaryButtonText,
-            { color: saveButtonTextColor },
+            styles.operationPrimaryGlass,
+            styles.operationPrimarySolidFill,
+            { backgroundColor: buttonBg },
           ]}
         >
-          {isSaving ? 'Сохраняем...' : isDeleting ? 'Удаляем...' : 'Сохранить операцию'}
-        </Text>
-      </GlassView>
+          <Text
+            style={[
+              styles.operationPrimaryButtonText,
+              { color: buttonTextColor },
+            ]}
+          >
+            {label}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -555,8 +584,13 @@ const styles = StyleSheet.create({
   primaryButtonOuter: {
     borderRadius: 27,
   },
-  operationPrimaryButton: {
+  operationPrimaryGlass: {
     height: 54,
+    borderRadius: 27,
+  },
+  operationPrimarySolidFill: {
+    width: '100%',
+    height: '100%',
     borderRadius: 27,
     flexDirection: 'row',
     alignItems: 'center',

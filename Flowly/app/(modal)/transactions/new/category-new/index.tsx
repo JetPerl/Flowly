@@ -32,6 +32,7 @@ import {
   validateEntityName,
 } from '@/components/crud/entityConstants';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
+import { getIsOnline, isTempId } from '@/core/offline';
 import { queryKeys } from '@/core/query/queryKeys';
 import { getCategoryById } from '@/entities/category/api';
 import {
@@ -44,7 +45,7 @@ import {
 } from '@/entities/category/queries';
 import { usePickerSessionStore, type PickedParentCategory } from '@/features/pickers';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons, useToast } from '@/shared/ui';
+import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
 import type {
   CategoryDto,
   CategoryUpdateRequest,
@@ -96,7 +97,7 @@ export default function CategoryFormModal() {
     typeof params.id === 'string' && params.id.trim()
       ? Number(params.id)
       : null;
-  const isEdit = editId !== null && Number.isFinite(editId) && editId > 0;
+  const isEdit = editId !== null && Number.isFinite(editId) && editId !== 0;
   const initialType: EditableCategoryType =
     params.type === 'INCOME' ? 'INCOME' : 'EXPENSE';
 
@@ -133,7 +134,7 @@ export default function CategoryFormModal() {
   const resolvedInitialParentId =
     initialParentParamId !== null &&
     Number.isFinite(initialParentParamId) &&
-    initialParentParamId > 0
+    initialParentParamId !== 0
       ? initialParentParamId
       : null;
   const initialParentObj: PickedParentCategory | null =
@@ -202,7 +203,10 @@ export default function CategoryFormModal() {
   // Always reconcile against backend on edit so isHidden / isCustomized / isSystem
   // can never be stale from an inactive list cache entry.
   useEffect(() => {
-    if (!isEdit || !editId) return;
+    if (!isEdit || !editId || isTempId(editId) || !getIsOnline()) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const load = async () => {
       try {
@@ -363,16 +367,14 @@ export default function CategoryFormModal() {
       }
     });
     router.push({
-      pathname: '/transactions/new/appearance-picker',
+      pathname: '/transactions/new/color-picker',
       params: {
         sessionId,
-        mode: 'color',
         entity: 'category',
-        selectedIcon: icon,
         selectedColor: color,
       },
     });
-  }, [color, icon, registerAppearancePicker, router]);
+  }, [color, registerAppearancePicker, router]);
 
   const handleSave = useCallback(async () => {
     const nameError = validateEntityName(name, 'Название категории', 2, 50);
@@ -582,6 +584,8 @@ export default function CategoryFormModal() {
       : 'Расходная категория'
     : 'Новая категория';
 
+  const saveAccentColor = getModalSaveAccentColor(colors.isDark);
+
   const headerButtons = useMemo(
     () =>
       createModalHeaderButtons({
@@ -592,9 +596,9 @@ export default function CategoryFormModal() {
         },
         saveDisabled: !canSave,
         saveLoading: saving,
-        saveAccentColor: accentColor,
+        saveAccentColor,
       }),
-    [accentColor, canSave, colors.textMain, handleSave, router, saving],
+    [canSave, colors.textMain, handleSave, router, saveAccentColor, saving],
   );
 
   return (
@@ -653,8 +657,9 @@ export default function CategoryFormModal() {
               isEdit && Platform.OS !== 'ios' && { paddingBottom: 88 + insets.bottom },
             ]}
             contentInsetAdjustmentBehavior="automatic"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+            indicatorStyle={colors.isDark ? 'white' : 'black'}
           >
             {!isEdit ? (
               <NativeSegmentedControl

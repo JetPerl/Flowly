@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { getIsOnline } from './core/offline';
 import { useAuth } from './auth/AuthContext';
 import { validatePasswordRules } from './types/auth';
 import { useSecurityCode } from './security/SecurityCodeProvider';
@@ -30,7 +31,7 @@ const SecurityList = () => {
   const router = useRouter();
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
-  const { changePassword, logoutAll, deleteAccount } = useAuth();
+  const { changePassword, deleteAccount } = useAuth();
   const {
     enabled,
     disable,
@@ -52,9 +53,6 @@ const SecurityList = () => {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [changePasswordError, setChangePasswordError] = useState<string | null>(null);
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
-
-  // Выход со всех устройств
-  const [logoutAllLoading, setLogoutAllLoading] = useState(false);
 
   // Удаление аккаунта
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
@@ -89,7 +87,190 @@ const SecurityList = () => {
     await setBiometricsEnabled(next);
   };
 
+  const alertOptions = {
+    userInterfaceStyle: (colors.isDark ? 'dark' : 'light') as 'dark' | 'light',
+  };
+
+  const submitChangePassword = async (
+    currentPwd: string,
+    nextPwd: string,
+    onError: (msg: string) => void,
+    onSuccess?: () => void,
+  ) => {
+    setChangePasswordLoading(true);
+    try {
+      await changePassword({ currentPassword: currentPwd, newPassword: nextPwd });
+      onSuccess?.();
+      Alert.alert(
+        'Пароль изменён',
+        'Новый пароль сохранён, а все остальные сессии на других устройствах завершены.',
+        undefined,
+        alertOptions,
+      );
+    } catch (e: unknown) {
+      const msg = e instanceof Error && e.message ? e.message : 'Не удалось изменить пароль';
+      onError(msg);
+    } finally {
+      setChangePasswordLoading(false);
+    }
+  };
+
+  const submitDeleteAccount = async (
+    password: string,
+    onError: (msg: string) => void,
+    onSuccess?: () => void,
+  ) => {
+    setDeleteLoading(true);
+    try {
+      await deleteAccount({ password });
+      onSuccess?.();
+      router.replace('/(auth)/welcome');
+    } catch (e: unknown) {
+      const msg = e instanceof Error && e.message ? e.message : 'Не удалось удалить аккаунт';
+      onError(msg);
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const promptConfirmPassword = (currentPwd: string, nextPwd: string) => {
+    Alert.prompt(
+      'Подтвердите пароль',
+      'Шаг 3 из 3. Повторите новый пароль. Все остальные сессии будут завершены.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Сохранить',
+          onPress: (confirmPwd?: string) => {
+            const value = confirmPwd ?? '';
+            if (value !== nextPwd) {
+              Alert.alert(
+                'Некорректный пароль',
+                'Новые пароли не совпадают.',
+                [
+                  { text: 'Отмена', style: 'cancel' },
+                  {
+                    text: 'Повторить',
+                    onPress: () => promptConfirmPassword(currentPwd, nextPwd),
+                  },
+                ],
+                alertOptions,
+              );
+              return;
+            }
+            void submitChangePassword(currentPwd, nextPwd, msg => {
+              Alert.alert('Ошибка', msg, undefined, alertOptions);
+            });
+          },
+        },
+      ],
+      'secure-text',
+      '',
+      undefined,
+      alertOptions,
+    );
+  };
+
+  const promptNewPassword = (currentPwd: string) => {
+    Alert.prompt(
+      'Новый пароль',
+      'Шаг 2 из 3. 8–72 символа, латинские буквы и минимум 1 цифра, без пробелов.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Далее',
+          onPress: (nextPwd?: string) => {
+            const value = nextPwd ?? '';
+            const rulesError = validatePasswordRules(value);
+            if (rulesError) {
+              Alert.alert(
+                'Некорректный пароль',
+                rulesError,
+                [
+                  { text: 'Отмена', style: 'cancel' },
+                  {
+                    text: 'Повторить',
+                    onPress: () => promptNewPassword(currentPwd),
+                  },
+                ],
+                alertOptions,
+              );
+              return;
+            }
+            if (value === currentPwd) {
+              Alert.alert(
+                'Некорректный пароль',
+                'Новый пароль должен отличаться от текущего.',
+                [
+                  { text: 'Отмена', style: 'cancel' },
+                  {
+                    text: 'Повторить',
+                    onPress: () => promptNewPassword(currentPwd),
+                  },
+                ],
+                alertOptions,
+              );
+              return;
+            }
+            promptConfirmPassword(currentPwd, value);
+          },
+        },
+      ],
+      'secure-text',
+      '',
+      undefined,
+      alertOptions,
+    );
+  };
+
+  const promptCurrentPassword = () => {
+    Alert.prompt(
+      'Сменить пароль',
+      'Шаг 1 из 3. Введите текущий пароль.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Далее',
+          onPress: (pwd?: string) => {
+            const value = pwd ?? '';
+            if (!value) {
+              Alert.alert(
+                'Сменить пароль',
+                'Введите текущий пароль.',
+                [
+                  { text: 'Отмена', style: 'cancel' },
+                  { text: 'Повторить', onPress: promptCurrentPassword },
+                ],
+                alertOptions,
+              );
+              return;
+            }
+            promptNewPassword(value);
+          },
+        },
+      ],
+      'secure-text',
+      '',
+      undefined,
+      alertOptions,
+    );
+  };
+
   const openChangePasswordModal = () => {
+    if (changePasswordLoading || deleteLoading) return;
+    if (!getIsOnline()) {
+      Alert.alert(
+        'Нет подключения к интернету',
+        'Смена пароля доступна только при подключении к интернету.',
+        undefined,
+        alertOptions,
+      );
+      return;
+    }
+    if (Platform.OS === 'ios') {
+      promptCurrentPassword();
+      return;
+    }
     setCurrentPassword('');
     setNewPassword('');
     setConfirmNewPassword('');
@@ -116,50 +297,67 @@ const SecurityList = () => {
       return;
     }
 
-    setChangePasswordLoading(true);
     setChangePasswordError(null);
-    try {
-      await changePassword({ currentPassword, newPassword });
-      setChangePasswordVisible(false);
-      Alert.alert(
-        'Пароль изменён',
-        'Новый пароль сохранён, а все остальные сессии на других устройствах завершены.',
-      );
-    } catch (e: any) {
-      setChangePasswordError(e?.message || 'Не удалось изменить пароль');
-    } finally {
-      setChangePasswordLoading(false);
-    }
-  };
-
-  const handleLogoutAllPress = () => {
-    Alert.alert(
-      'Выйти на всех устройствах',
-      'Все активные сессии Flowly, включая текущее устройство, будут немедленно завершены. Потребуется войти заново.',
-      [
-        { text: 'Отмена', style: 'cancel' },
-        {
-          text: 'Выйти везде',
-          style: 'destructive',
-          onPress: () => {
-            setLogoutAllLoading(true);
-            logoutAll()
-              .then(() => {
-                router.replace('/(auth)/welcome');
-              })
-              .catch(() => {
-                router.replace('/(auth)/welcome');
-              })
-              .finally(() => {
-                setLogoutAllLoading(false);
-              });
-          },
-        },
-      ],
+    await submitChangePassword(
+      currentPassword,
+      newPassword,
+      msg => setChangePasswordError(msg),
+      () => setChangePasswordVisible(false),
     );
   };
 
   const openDeleteModal = () => {
+    if (changePasswordLoading || deleteLoading) return;
+    if (!getIsOnline()) {
+      Alert.alert(
+        'Нет подключения к интернету',
+        'Удаление аккаунта доступно только при подключении к интернету.',
+        undefined,
+        alertOptions,
+      );
+      return;
+    }
+    if (Platform.OS === 'ios') {
+      Alert.prompt(
+        'Удалить аккаунт',
+        'Это действие необратимо. Все ваши счета, операции, категории, метки и загруженные чеки будут удалены без возможности восстановления. Введите текущий пароль для подтверждения.',
+        [
+          { text: 'Отмена', style: 'cancel' },
+          {
+            text: 'Удалить',
+            style: 'destructive',
+            onPress: (pwd?: string) => {
+              const value = pwd ?? '';
+              if (!value) {
+                Alert.alert(
+                  'Удалить аккаунт',
+                  'Введите пароль для подтверждения.',
+                  [
+                    { text: 'Отмена', style: 'cancel' },
+                    { text: 'Повторить', onPress: openDeleteModal },
+                  ],
+                  alertOptions,
+                );
+                return;
+              }
+              void submitDeleteAccount(value, msg => {
+                Alert.alert(
+                  'Не удалось удалить аккаунт',
+                  msg,
+                  undefined,
+                  alertOptions,
+                );
+              });
+            },
+          },
+        ],
+        'secure-text',
+        '',
+        undefined,
+        alertOptions,
+      );
+      return;
+    }
     setDeletePassword('');
     setDeleteError(null);
     setDeleteModalVisible(true);
@@ -171,22 +369,17 @@ const SecurityList = () => {
       return;
     }
 
-    setDeleteLoading(true);
     setDeleteError(null);
-    try {
-      await deleteAccount({ password: deletePassword });
-      setDeleteModalVisible(false);
-      router.replace('/(auth)/welcome');
-    } catch (e: any) {
-      setDeleteError(e?.message || 'Не удалось удалить аккаунт');
-    } finally {
-      setDeleteLoading(false);
-    }
+    await submitDeleteAccount(
+      deletePassword,
+      msg => setDeleteError(msg),
+      () => setDeleteModalVisible(false),
+    );
   };
 
   const trackOffColor = colors.isDark ? 'rgba(255, 255, 255, 0.2)' : '#C8CDD3';
   const trackOnColor = colors.income;
-  const dangerColor = colors.expense || '#EF4444';
+  const dangerColor = colors.danger;
   const primaryBtnBg = colors.isDark ? '#FFFFFF' : '#0B0D10';
   const primaryBtnText = colors.isDark ? '#0B0D10' : '#FFFFFF';
   const inputBg = colors.isDark ? 'rgba(255, 255, 255, 0.08)' : '#F2F4F7';
@@ -210,7 +403,7 @@ const SecurityList = () => {
       <ScrollView
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
+        indicatorStyle={colors.isDark ? 'white' : 'black'}
       >
         <View
           style={[
@@ -267,7 +460,7 @@ const SecurityList = () => {
         </View>
 
         <Text style={[styles.sectionTitle, { color: pagePalette.textSecondary }]}>
-          АККАУНТ И СЕССИИ
+          АККАУНТ
         </Text>
         <View
           style={[
@@ -281,22 +474,11 @@ const SecurityList = () => {
           <TouchableOpacity
             style={[styles.row, styles.rowDivider, { borderBottomColor: colors.divider }]}
             onPress={openChangePasswordModal}
+            disabled={changePasswordLoading || deleteLoading}
             activeOpacity={0.7}
           >
             <Text style={[styles.label, { color: pagePalette.textPrimary }]}>Сменить пароль</Text>
-            <Ionicons name="chevron-forward" size={18} color={pagePalette.textSecondary} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.row, styles.rowDivider, { borderBottomColor: colors.divider }]}
-            onPress={handleLogoutAllPress}
-            disabled={logoutAllLoading}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.label, { color: pagePalette.textPrimary }]}>
-              Выйти на всех устройствах
-            </Text>
-            {logoutAllLoading ? (
+            {changePasswordLoading ? (
               <ActivityIndicator size="small" color={pagePalette.textSecondary} />
             ) : (
               <Ionicons name="chevron-forward" size={18} color={pagePalette.textSecondary} />
@@ -306,16 +488,23 @@ const SecurityList = () => {
           <TouchableOpacity
             style={styles.row}
             onPress={openDeleteModal}
+            disabled={changePasswordLoading || deleteLoading}
             activeOpacity={0.7}
           >
             <Text style={[styles.label, { color: dangerColor }]}>Удалить аккаунт</Text>
-            <Ionicons name="chevron-forward" size={18} color={dangerColor} />
+            {deleteLoading ? (
+              <ActivityIndicator size="small" color={dangerColor} />
+            ) : (
+              <Ionicons name="chevron-forward" size={18} color={dangerColor} />
+            )}
           </TouchableOpacity>
         </View>
       </ScrollView>
 
-      {/* Модальное окно смены пароля */}
-      <Modal
+      {Platform.OS !== 'ios' ? (
+        <>
+          {/* Модальное окно смены пароля (fallback для Android) */}
+          <Modal
         visible={changePasswordVisible}
         transparent
         animationType="fade"
@@ -325,10 +514,7 @@ const SecurityList = () => {
           }
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalBackdrop}
-        >
+        <KeyboardAvoidingView style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalCard,
@@ -424,10 +610,7 @@ const SecurityList = () => {
           }
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalBackdrop}
-        >
+        <KeyboardAvoidingView style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalCard,
@@ -483,6 +666,8 @@ const SecurityList = () => {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+        </>
+      ) : null}
     </SafeAreaView>
   );
 };

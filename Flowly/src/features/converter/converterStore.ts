@@ -1,0 +1,98 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { create } from 'zustand';
+import {
+  buildDefaultConverterCurrencies,
+  reorderConverterCurrencies,
+} from './converterHelpers';
+
+const STORAGE_KEY = 'flowly:converterCurrencies';
+
+export interface ConverterStoreState {
+  currencies: string[];
+  hydrated: boolean;
+  lastAddedCurrency: string | null;
+  hydrate: (mainCurrency: string) => Promise<void>;
+  addCurrency: (code: string) => void;
+  removeCurrency: (code: string) => void;
+  reorderCurrencies: (nextOrder: string[]) => void;
+  clearLastAdded: () => void;
+}
+
+function persistCurrencies(currencies: string[]): void {
+  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(currencies)).catch(err => {
+    console.warn('Не удалось сохранить список валют конвертера', err);
+  });
+}
+
+export const useConverterStore = create<ConverterStoreState>((set, get) => ({
+  currencies: [],
+  hydrated: false,
+  lastAddedCurrency: null,
+
+  hydrate: async (mainCurrency: string) => {
+    if (get().hydrated) return;
+    try {
+      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          const unique: string[] = [];
+          for (const item of parsed) {
+            if (typeof item === 'string' && item.trim()) {
+              const upper = item.trim().toUpperCase();
+              if (!unique.includes(upper)) {
+                unique.push(upper);
+              }
+            }
+          }
+          if (unique.length > 0) {
+            set({ currencies: unique, hydrated: true });
+            return;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Не удалось загрузить список валют конвертера', err);
+    }
+
+    const defaults = buildDefaultConverterCurrencies(mainCurrency);
+    set({ currencies: defaults, hydrated: true });
+  },
+
+  addCurrency: (code: string) => {
+    const upper = code.trim().toUpperCase();
+    if (!upper) return;
+    const current = get().currencies;
+    if (current.includes(upper)) {
+      set({ lastAddedCurrency: upper });
+      return;
+    }
+    const next = [...current, upper];
+    set({ currencies: next, lastAddedCurrency: upper });
+    persistCurrencies(next);
+  },
+
+  removeCurrency: (code: string) => {
+    const upper = code.trim().toUpperCase();
+    const current = get().currencies;
+    if (current.length <= 1 || !current.includes(upper)) return;
+    const next = current.filter(item => item !== upper);
+    set({ currencies: next });
+    persistCurrencies(next);
+  },
+
+  reorderCurrencies: (nextOrder: string[]) => {
+    const current = get().currencies;
+    const next = reorderConverterCurrencies(current, nextOrder);
+    if (next.length === 0) return;
+    set({ currencies: next });
+    persistCurrencies(next);
+  },
+
+  clearLastAdded: () => {
+    if (get().lastAddedCurrency !== null) {
+      set({ lastAddedCurrency: null });
+    }
+  },
+}));
+

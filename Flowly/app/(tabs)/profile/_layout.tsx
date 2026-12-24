@@ -31,6 +31,12 @@ export default function ProfileTabLayout() {
         }}
       />
       <Stack.Screen
+        name="edit-profile"
+        options={{
+          title: 'Личная информация',
+        }}
+      />
+      <Stack.Screen
         name="currency-list"
         options={{
           title: 'Основная валюта',

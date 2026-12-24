@@ -1,7 +1,10 @@
 package com.flowly.api.model.entity;
 
+import com.flowly.api.model.enums.Gender;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -15,6 +18,7 @@ import lombok.Setter;
 import lombok.experimental.FieldDefaults;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 /**
@@ -44,6 +48,25 @@ public class User {
 
     @Column(name = "base_currency", length = 10)
     String baseCurrency;
+
+    @Column(name = "full_name", length = 100)
+    String fullName;
+
+    @Column(name = "birth_date")
+    LocalDate birthDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gender", length = 16)
+    Gender gender;
+
+    @Column(name = "country", length = 100)
+    String country;
+
+    @Column(name = "avatar_url", length = 512)
+    String avatarUrl;
+
+    @Column(name = "tokens_revoked_before")
+    OffsetDateTime tokensRevokedBefore;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

@@ -36,6 +36,7 @@ export type DraftTag = {
   id: number;
   name: string;
   color?: string | null;
+  icon?: string | null;
 };
 
 export type TransactionDraft = {

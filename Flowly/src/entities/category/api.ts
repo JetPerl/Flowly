@@ -2,6 +2,7 @@ import { httpRequest } from '@/services/http';
 import type {
   CategoryCreateRequest,
   CategoryDto,
+  CategorySortOrderItem,
   CategoryType,
   CategoryUpdateRequest,
 } from '@/types/category';
@@ -39,10 +40,12 @@ export async function getCategoryById(
 
 export async function createCategory(
   data: CategoryCreateRequest,
+  idempotencyKey?: string,
 ): Promise<CategoryDto> {
   return httpRequest<CategoryDto>('/categories', {
     method: 'POST',
     body: JSON.stringify(data),
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
   });
 }
 
@@ -53,6 +56,15 @@ export async function updateCategory(
   return httpRequest<CategoryDto>(`/categories/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
+  });
+}
+
+export async function reorderCategories(
+  items: CategorySortOrderItem[],
+): Promise<void> {
+  return httpRequest<void>('/categories/reorder', {
+    method: 'PATCH',
+    body: JSON.stringify({ items }),
   });
 }
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
+import { Platform, View } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
@@ -7,6 +8,7 @@ import {
   useRouter,
   useSegments,
 } from 'expo-router';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -21,7 +23,13 @@ import {
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
-import { ErrorState, LoadingState, ScreenContainer, ToastProvider } from '@/shared/ui';
+import {
+  ErrorState,
+  FlowlyLogo,
+  LoadingState,
+  ScreenContainer,
+  ToastProvider,
+} from '@/shared/ui';
 
 function RootNavigator() {
   const colors = useThemeColors();
@@ -29,6 +37,14 @@ function RootNavigator() {
   const router = useRouter();
   const segments = useSegments();
   const { isAuthenticated, initializing, bootstrapError, retryBootstrap } = useAuth();
+  const liquidGlassEnabled = useMemo(() => {
+    if (Platform.OS !== 'ios') return false;
+    try {
+      return isLiquidGlassAvailable();
+    } catch {
+      return false;
+    }
+  }, []);
 
   const navTheme = useMemo(() => {
     const base = colors.isDark ? DarkTheme : DefaultTheme;
@@ -59,7 +75,14 @@ function RootNavigator() {
   if (initializing) {
     return (
       <ScreenContainer>
-        <LoadingState />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+          <FlowlyLogo
+            variant="badge"
+            tone={colors.isDark ? 'white' : 'black'}
+            size={64}
+          />
+          <LoadingState style={{ flex: 0 }} />
+        </View>
       </ScreenContainer>
     );
   }
@@ -107,6 +130,21 @@ function RootNavigator() {
             presentation: 'modal',
             headerShown: false,
             contentStyle: { backgroundColor: modalPalette.background },
+          }}
+        />
+        <Stack.Screen
+          name="converter-add"
+          options={{
+            presentation: 'formSheet',
+            headerShown: false,
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            ...(liquidGlassEnabled ? {} : { sheetCornerRadius: 28 }),
+            contentStyle: {
+              backgroundColor: liquidGlassEnabled
+                ? 'transparent'
+                : modalPalette.background,
+            },
           }}
         />
       </Stack>

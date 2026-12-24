@@ -209,7 +209,7 @@ export default function StatementImportScreen() {
             { paddingBottom: Platform.OS === 'ios' ? 24 : insets.bottom + 24 },
           ]}
           contentInsetAdjustmentBehavior="automatic"
-          showsVerticalScrollIndicator={false}
+          indicatorStyle={colors.isDark ? 'white' : 'black'}
           keyboardShouldPersistTaps="handled"
           initialNumToRender={12}
           maxToRenderPerBatch={10}

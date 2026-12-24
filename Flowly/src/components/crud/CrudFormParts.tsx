@@ -209,7 +209,11 @@ export const TagIconBadge: React.FC<{
   const colors = useThemeColors();
   const resolvedColor = color || (colors.isDark ? '#94A3B8' : '#64748B');
   const glyph = resolveTagIconGlyph(icon);
-  const bg = colors.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)';
+  const trimmedColor = color?.trim();
+  const bg =
+    trimmedColor && /^#[0-9a-fA-F]{6}$/.test(trimmedColor)
+      ? `${trimmedColor}${colors.isDark ? '26' : '1C'}`
+      : colors.iconSurface;
 
   return (
     <View

@@ -1,6 +1,7 @@
 package com.flowly.auth.service;
 
 import com.flowly.auth.audit.SecurityAuditLogger;
+import com.flowly.auth.client.InternalCleanupClient;
 import com.flowly.auth.client.KeycloakAuthClient;
 import com.flowly.auth.client.KeycloakAuthClient.KeycloakTokenResponse;
 import com.flowly.auth.exception.BusinessValidationException;
@@ -36,6 +37,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,13 +55,21 @@ class AuthServiceImplTest {
     @Mock
     private UserDeletionOrchestrator userDeletionOrchestrator;
     @Mock
+    private InternalCleanupClient internalCleanupClient;
+    @Mock
     private SecurityAuditLogger auditLogger;
 
     private AuthServiceImpl authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthServiceImpl(keycloakAuthClient, jwtDecoder, userDeletionOrchestrator, auditLogger);
+        authService = new AuthServiceImpl(
+                keycloakAuthClient,
+                jwtDecoder,
+                userDeletionOrchestrator,
+                internalCleanupClient,
+                auditLogger
+        );
     }
 
     @AfterEach
@@ -160,6 +171,7 @@ class AuthServiceImplTest {
 
         verify(keycloakAuthClient).logout("ref-token");
         verify(keycloakAuthClient).revokeAllSessions("kc-uuid-5");
+        verify(internalCleanupClient).revokeCoreUserTokens(eq("kc-uuid-5"), any(Instant.class));
         verify(auditLogger).logoutSuccess();
         verify(auditLogger).logoutAllSuccess("kc-uuid-5");
     }
@@ -170,8 +182,16 @@ class AuthServiceImplTest {
         authenticate("kc-uuid-7", "user7@flowly.dev");
         when(keycloakAuthClient.passwordGrant("user7@flowly.dev", "OldPass123"))
                 .thenReturn(new KeycloakTokenResponse("old-acc", "old-ref", 900L));
+        Instant freshIssuedAt = Instant.parse("2026-12-23T19:15:00Z");
         when(keycloakAuthClient.passwordGrant("user7@flowly.dev", "NewPass456"))
                 .thenReturn(new KeycloakTokenResponse("new-acc", "new-ref", 900L));
+        when(jwtDecoder.decode("new-acc")).thenReturn(Jwt.withTokenValue("new-acc")
+                .header("alg", "RS256")
+                .subject("kc-uuid-7")
+                .claim("email", "user7@flowly.dev")
+                .issuedAt(freshIssuedAt)
+                .expiresAt(freshIssuedAt.plusSeconds(900))
+                .build());
 
         AuthResponse result = authService.changePassword(new ChangePasswordRequest("OldPass123", "NewPass456"));
 
@@ -179,12 +199,13 @@ class AuthServiceImplTest {
         assertEquals("new-ref", result.refreshToken());
         assertEquals("kc-uuid-7", result.keycloakId());
 
-        InOrder order = inOrder(keycloakAuthClient, auditLogger);
+        InOrder order = inOrder(keycloakAuthClient, internalCleanupClient, auditLogger);
         order.verify(keycloakAuthClient).passwordGrant("user7@flowly.dev", "OldPass123");
         order.verify(keycloakAuthClient).logoutSafely("old-ref");
         order.verify(keycloakAuthClient).resetPassword("kc-uuid-7", "NewPass456");
         order.verify(keycloakAuthClient).revokeAllSessions("kc-uuid-7");
         order.verify(keycloakAuthClient).passwordGrant("user7@flowly.dev", "NewPass456");
+        order.verify(internalCleanupClient).revokeCoreUserTokens("kc-uuid-7", freshIssuedAt);
         order.verify(auditLogger).passwordChanged("kc-uuid-7");
     }
 

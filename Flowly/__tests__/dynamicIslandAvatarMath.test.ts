@@ -73,25 +73,65 @@ describe('features/profile/domain/dynamicIslandAvatarMath', () => {
     expect(late.darkenOpacity).toBeGreaterThan(0.5);
     expect(late.darkenOpacity).toBeLessThan(1);
 
+    // By progress = 0.95 (before layerOpacity begins fading at 0.96), the entire avatar
+    // is tucked strictly inside the physical Dynamic Island on both 59pt and 62pt inset models.
+    const tucked59 = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE * 0.95, metrics);
+    expect(tucked59.avatarCenterY + tucked59.avatarRadius).toBeLessThanOrEqual(
+      metrics.islandTop + metrics.islandHeight,
+    );
+    expect(tucked59.layerOpacity).toBe(1);
+
+    const metrics62 = computeDynamicIslandMetrics(62, true);
+    const tucked62 = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE * 0.95, metrics62);
+    expect(tucked62.avatarCenterY + tucked62.avatarRadius).toBeLessThanOrEqual(
+      metrics62.islandTop + metrics62.islandHeight,
+    );
+    expect(tucked62.layerOpacity).toBe(1);
+
     const absorbed = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE, metrics);
     expect(absorbed.progress).toBe(1);
     expect(absorbed.avatarCenterY).toBeCloseTo(metrics.islandCenterY, 2);
-    expect(absorbed.avatarRadius).toBeGreaterThanOrEqual(22);
-    expect(absorbed.avatarRadius).toBeLessThan(AVATAR_REST_RADIUS * 0.55);
+    expect(absorbed.avatarCenterY + absorbed.avatarRadius).toBeLessThan(
+      metrics.islandTop + metrics.islandHeight,
+    );
     expect(absorbed.darkenOpacity).toBe(1);
     expect(absorbed.layerOpacity).toBe(0);
     expect(absorbed.metaballBlur).toBe(0);
   });
 
-  it('disables metaball silhouette on non-Dynamic Island devices while still fading cleanly', () => {
-    const metrics = computeDynamicIslandMetrics(47, true);
-    const mid = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE * 0.6, metrics);
-    expect(mid.metaballBlur).toBe(0);
-    expect(mid.islandMaskOpacity).toBe(0);
-    expect(mid.imageBlur).toBeGreaterThan(0);
+  it('anchors the same metaball absorption animation to the top screen edge on Android and notched iOS', () => {
+    for (const metrics of [
+      computeDynamicIslandMetrics(32, false),
+      computeDynamicIslandMetrics(47, true),
+    ]) {
+      expect(metrics.hasDynamicIsland).toBe(false);
+      expect(metrics.maskIslandTop).toBe(-24);
+      expect(metrics.maskIslandTop + metrics.maskIslandHeight).toBe(0);
 
-    const done = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE, metrics);
-    expect(done.layerOpacity).toBe(0);
+      // As the avatar approaches y = 0, metaball bridge & image blur engage cleanly
+      const contact = computeDynamicIslandAvatarFrame(
+        AVATAR_COLLAPSE_DISTANCE * 0.72,
+        metrics,
+      );
+      expect(contact.metaballBlur).toBeGreaterThan(0);
+      expect(contact.islandMaskOpacity).toBeGreaterThan(0.95);
+      expect(contact.imageBlur).toBeGreaterThan(0);
+
+      // By progress = 0.95 (before layerOpacity begins fading at 0.96), the avatar
+      // is already tucked strictly above y = 0.
+      const tucked = computeDynamicIslandAvatarFrame(
+        AVATAR_COLLAPSE_DISTANCE * 0.95,
+        metrics,
+      );
+      expect(tucked.avatarCenterY + tucked.avatarRadius).toBeLessThanOrEqual(0);
+      expect(tucked.layerOpacity).toBe(1);
+
+      const done = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE, metrics);
+      expect(done.avatarCenterY + done.avatarRadius).toBeLessThan(0);
+      expect(done.darkenOpacity).toBe(1);
+      expect(done.layerOpacity).toBe(0);
+      expect(done.metaballBlur).toBe(0);
+    }
   });
 
   it('snaps intermediate scroll positions to either expanded (0) or fully absorbed state', () => {

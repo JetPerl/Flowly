@@ -8,6 +8,8 @@ import com.flowly.api.model.entity.Account;
 import com.flowly.api.model.entity.User;
 import com.flowly.api.model.enums.AccountType;
 import com.flowly.api.model.request.account.AccountCreateRequest;
+import com.flowly.api.model.request.account.AccountReorderRequest;
+import com.flowly.api.model.request.account.AccountSortOrderItem;
 import com.flowly.api.model.request.account.AccountUpdateRequest;
 import com.flowly.api.model.response.account.AccountResponse;
 import com.flowly.api.repository.AccountRepository;
@@ -20,7 +22,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -35,7 +42,7 @@ public class AccountServiceImpl implements AccountService {
     @Transactional(readOnly = true)
     public List<AccountResponse> getAccounts() {
         Integer userId = currentUserResolver.getCurrentUserId();
-        List<Account> accounts = accountRepository.findByUserId(userId);
+        List<Account> accounts = accountRepository.findByUserIdOrdered(userId);
         return accountMapper.toAccountResponseList(accounts);
     }
 
@@ -55,8 +62,45 @@ public class AccountServiceImpl implements AccountService {
         validateBalanceForType(request.type(), request.balance());
 
         Account account = accountMapper.toEntity(request, user);
+        Integer maxSortOrder = accountRepository.findMaxSortOrderByUserId(user.getId());
+        account.setSortOrder((maxSortOrder != null ? maxSortOrder : 0) + 1);
         Account saved = accountRepository.save(account);
         return accountMapper.toAccountResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public void reorderAccounts(AccountReorderRequest request) {
+        Integer userId = currentUserResolver.getCurrentUserId();
+
+        Map<Integer, Integer> orderById = new LinkedHashMap<>();
+        for (AccountSortOrderItem item : request.items()) {
+            orderById.put(item.id(), item.sortOrder());
+        }
+
+        Map<Integer, Account> accountsById = accountRepository.findAllById(orderById.keySet())
+                .stream()
+                .collect(Collectors.toMap(Account::getId, Function.identity()));
+
+        List<Account> accountsToSave = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> entry : orderById.entrySet()) {
+            Integer accountId = entry.getKey();
+            Integer sortOrder = entry.getValue();
+
+            Account account = accountsById.get(accountId);
+            if (account == null) {
+                throw new ResourceNotFoundException("Счет с ID " + accountId + " не найден");
+            }
+            if (account.getUser() == null || !account.getUser().getId().equals(userId)) {
+                throw new ForbiddenAccessException("У вас нет прав для изменения этого счета");
+            }
+            account.setSortOrder(sortOrder);
+            accountsToSave.add(account);
+        }
+
+        if (!accountsToSave.isEmpty()) {
+            accountRepository.saveAll(accountsToSave);
+        }
     }
 
     @Override

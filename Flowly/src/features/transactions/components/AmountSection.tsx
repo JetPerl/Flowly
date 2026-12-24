@@ -106,17 +106,25 @@ const AnimatedChar = memo(function AnimatedCharInner({
   );
 });
 
-export function AmountSection({
-  type,
-  account,
+export interface AnimatedAmountDisplayProps {
+  expression: string;
+  currencySymbol: string;
+  primaryColor: string;
+  shakeTrigger: number;
+  isNegative?: boolean;
+  onPress?: () => void;
+  accessibilityExpanded?: boolean;
+}
+
+export function AnimatedAmountDisplay({
   expression,
   currencySymbol,
+  primaryColor,
   shakeTrigger,
-  isKeypadOpen,
-  onPressAmount,
-  onOpenAccountPicker,
-}: AmountSectionProps) {
-  const colors = useThemeColors();
+  isNegative = false,
+  onPress,
+  accessibilityExpanded,
+}: AnimatedAmountDisplayProps) {
   const modalPalette = useModalPalette();
   const { width: windowWidth } = useWindowDimensions();
 
@@ -125,32 +133,25 @@ export function AmountSection({
     hasMountedRef.current = true;
   }, []);
 
-  const displayModel = useMemo(
-    () => buildRevolutDisplayModel(expression, currencySymbol),
-    [currencySymbol, expression],
-  );
+  const displayModel = useMemo(() => {
+    const base = buildRevolutDisplayModel(expression, currencySymbol);
+    if (isNegative && !base.isEmpty) {
+      return {
+        ...base,
+        tokens: [
+          { key: 'sign-minus', char: '−', tone: 'primary' as const },
+          ...base.tokens,
+        ],
+        totalCharCount: base.totalCharCount + 1,
+      };
+    }
+    return base;
+  }, [currencySymbol, expression, isNegative]);
 
   const availableWidth = Math.max(220, windowWidth - 44);
   const measuredWidthRef = useRef(0);
   const displayScale = useSharedValue(1);
   const shakeX = useSharedValue(0);
-  const pillPress = useSharedValue(0);
-
-  const handlePillPressIn = useCallback(() => {
-    pillPress.value = withSpring(1, PILL_PRESS_IN_SPRING);
-  }, [pillPress]);
-
-  const handlePillPressOut = useCallback(() => {
-    pillPress.value = withSpring(0, PILL_PRESS_OUT_SPRING);
-  }, [pillPress]);
-
-  const pillAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(pillPress.value, [0, 1], [1, 1.07]) }],
-  }));
-
-  const pillHighlightStyle = useAnimatedStyle(() => ({
-    opacity: pillPress.value,
-  }));
 
   const updateTargetScale = (naturalWidth: number, charCount: number) => {
     const charBasedScale = computeDisplayScale(charCount);
@@ -195,11 +196,89 @@ export function AmountSection({
     ],
   }));
 
-  const primaryDigitColor =
-    type === 'income' ? colors.income : modalPalette.textPrimary;
   const placeholderColor = modalPalette.isDark
     ? 'rgba(248, 250, 252, 0.34)'
     : 'rgba(33, 33, 33, 0.30)';
+
+  const resolveTokenColor = (tone: RevolutDisplayToken['tone']): string => {
+    if (tone === 'placeholder') return placeholderColor;
+    if (tone === 'secondary') return modalPalette.textSecondary;
+    return primaryColor;
+  };
+
+  const content = (
+    <View style={styles.heroClip}>
+      <View style={styles.heroMeasureStage}>
+        <Animated.View
+          onLayout={handleRowLayout}
+          style={[styles.heroCharsRow, heroRowAnimatedStyle]}
+        >
+          {displayModel.tokens.map(token => (
+            <AnimatedChar
+              key={token.key}
+              char={token.char}
+              color={resolveTokenColor(token.tone)}
+              animateEnter={hasMountedRef.current}
+            />
+          ))}
+        </Animated.View>
+      </View>
+    </View>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel="Ввести сумму"
+        accessibilityState={
+          accessibilityExpanded !== undefined
+            ? { expanded: accessibilityExpanded }
+            : undefined
+        }
+        style={styles.heroTapArea}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return <View style={styles.heroTapArea}>{content}</View>;
+}
+
+export function AmountSection({
+  type,
+  account,
+  expression,
+  currencySymbol,
+  shakeTrigger,
+  isKeypadOpen,
+  onPressAmount,
+  onOpenAccountPicker,
+}: AmountSectionProps) {
+  const colors = useThemeColors();
+  const modalPalette = useModalPalette();
+  const pillPress = useSharedValue(0);
+
+  const handlePillPressIn = useCallback(() => {
+    pillPress.value = withSpring(1, PILL_PRESS_IN_SPRING);
+  }, [pillPress]);
+
+  const handlePillPressOut = useCallback(() => {
+    pillPress.value = withSpring(0, PILL_PRESS_OUT_SPRING);
+  }, [pillPress]);
+
+  const pillAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(pillPress.value, [0, 1], [1, 1.07]) }],
+  }));
+
+  const pillHighlightStyle = useAnimatedStyle(() => ({
+    opacity: pillPress.value,
+  }));
+
+  const primaryDigitColor =
+    type === 'income' ? colors.income : modalPalette.textPrimary;
   const pillBg = modalPalette.isDark ? modalPalette.blockElevated : '#E6E6E6';
   const pillIconCircleBg = modalPalette.isDark ? '#3A3A3C' : '#D7D7D7';
   const pillPressGlowBg = modalPalette.isDark
@@ -212,39 +291,16 @@ export function AmountSection({
       : account.name
     : 'Выберите счёт';
 
-  const resolveTokenColor = (tone: RevolutDisplayToken['tone']): string => {
-    if (tone === 'placeholder') return placeholderColor;
-    if (tone === 'secondary') return modalPalette.textSecondary;
-    return primaryDigitColor;
-  };
-
   return (
     <View style={styles.wrapper}>
-      <Pressable
+      <AnimatedAmountDisplay
+        expression={expression}
+        currencySymbol={currencySymbol}
+        primaryColor={primaryDigitColor}
+        shakeTrigger={shakeTrigger}
         onPress={onPressAmount}
-        accessibilityRole="button"
-        accessibilityLabel="Ввести сумму"
-        accessibilityState={{ expanded: isKeypadOpen }}
-        style={styles.heroTapArea}
-      >
-        <View style={styles.heroClip}>
-          <View style={styles.heroMeasureStage}>
-            <Animated.View
-              onLayout={handleRowLayout}
-              style={[styles.heroCharsRow, heroRowAnimatedStyle]}
-            >
-              {displayModel.tokens.map(token => (
-                <AnimatedChar
-                  key={token.key}
-                  char={token.char}
-                  color={resolveTokenColor(token.tone)}
-                  animateEnter={hasMountedRef.current}
-                />
-              ))}
-            </Animated.View>
-          </View>
-        </View>
-      </Pressable>
+        accessibilityExpanded={isKeypadOpen}
+      />
 
       <Pressable
         onPress={onOpenAccountPicker}

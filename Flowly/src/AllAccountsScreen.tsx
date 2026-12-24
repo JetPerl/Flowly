@@ -26,9 +26,10 @@ import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { getPendingOperationIds, isTempId, useOutboxStore } from '@/core/offline';
 import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
 import {
   MONTH_BAR_HEIGHT,
@@ -67,6 +68,16 @@ const UNIFIED_HEADER_INTERACTIVE_Y = 48;
 
 const AllAccountsScreen = () => {
   const router = useRouter();
+  const params = useLocalSearchParams<{ accountId?: string | string[] }>();
+  const initialAccountIds = useMemo<number[] | null>(() => {
+    const raw = Array.isArray(params.accountId)
+      ? params.accountId[0]
+      : params.accountId;
+    if (!raw) return null;
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed <= 0) return null;
+    return [parsed];
+  }, [params.accountId]);
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const insets = useSafeAreaInsets();
@@ -92,7 +103,7 @@ const AllAccountsScreen = () => {
     hasQuery,
     handleRefresh,
     handleLoadMore,
-  } = useOperationsFeed(100);
+  } = useOperationsFeed(100, initialAccountIds);
 
   const [unifiedHeaderVisible, setUnifiedHeaderVisible] = useState(false);
   const [activeMonthKey, setActiveMonthKey] = useState<string | null>(null);
@@ -552,6 +563,12 @@ const AllAccountsScreen = () => {
     [colors.isDark],
   );
 
+  const outboxItems = useOutboxStore(s => s.items);
+  const pendingOpIds = useMemo(() => {
+    void outboxItems;
+    return getPendingOperationIds();
+  }, [outboxItems]);
+
   const renderOperationRow = useCallback(
     (item: HistoryItem) => {
       const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
@@ -564,7 +581,8 @@ const AllAccountsScreen = () => {
       const orgAndNote = formatOperationOrgAndNote(item);
       const transferFromLabel = item.transferFromLabel || item.amountLabel;
       const transferToLabel = item.transferToLabel || '';
-      const hasFlags = Boolean(item.photoUrl || item.isPinned);
+      const isPendingSync = isTempId(item.id) || pendingOpIds.has(Number(item.id));
+      const hasFlags = Boolean(item.photoUrl || item.isPinned || isPendingSync);
 
       return (
         <TouchableOpacity
@@ -592,6 +610,13 @@ const AllAccountsScreen = () => {
                 </Text>
                 {hasFlags ? (
                   <View style={styles.historyFlags}>
+                    {isPendingSync ? (
+                      <Ionicons
+                        name="cloud-upload-outline"
+                        size={14}
+                        color={secondaryTextColor}
+                      />
+                    ) : null}
                     {item.photoUrl ? (
                       <Ionicons
                         name="camera"
@@ -660,6 +685,7 @@ const AllAccountsScreen = () => {
       colors.income,
       colors.textMain,
       openOperationInModal,
+      pendingOpIds,
       secondaryTextColor,
     ],
   );
@@ -830,10 +856,17 @@ const AllAccountsScreen = () => {
                   tintColor={filterBlue}
                   colorScheme={colors.isDark ? 'dark' : 'light'}
                   isInteractive
-                  style={[styles.filterCircle, { backgroundColor: filterBlue }]}
+                  style={styles.filterCircle}
                 >
-                  <Ionicons name="filter" size={19} color="#FFFFFF" />
-                  {hasActiveFilter ? <View style={styles.filterActiveDot} /> : null}
+                  <View
+                    style={[
+                      styles.filterCircleFill,
+                      { backgroundColor: filterBlue },
+                    ]}
+                  >
+                    <Ionicons name="filter" size={19} color="#FFFFFF" />
+                    {hasActiveFilter ? <View style={styles.filterActiveDot} /> : null}
+                  </View>
                 </GlassView>
               ) : (
                 <View style={[styles.filterCircle, { backgroundColor: filterBlue }]}>
@@ -966,7 +999,8 @@ const AllAccountsScreen = () => {
             paddingBottom: Math.max(insets.bottom, 24),
           },
         ]}
-        showsVerticalScrollIndicator={false}
+        indicatorStyle={colors.isDark ? 'white' : 'black'}
+        scrollIndicatorInsets={{ top: headerHeight, bottom: insets.bottom }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
         onScroll={scrollHandler}
@@ -1152,6 +1186,14 @@ const styles = StyleSheet.create({
   filterCircle: {
     width: 44,
     height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  filterCircleFill: {
+    width: '100%',
+    height: '100%',
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',

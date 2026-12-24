@@ -100,7 +100,7 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
 
     const stops = useMemo(() => toBackdropStops(palettes), [palettes]);
     const signature = useMemo(
-        () => palettes.map((p) => `${p.isDark}:${p.preset}`).join('|'),
+        () => palettes.map((p) => `${p.isDark}:${p.paletteKey}`).join('|'),
         [palettes],
     );
 

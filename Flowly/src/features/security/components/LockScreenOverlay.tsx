@@ -34,7 +34,7 @@ import {
   vec,
 } from '@shopify/react-native-skia';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import AppIconSvg from '../../../../assets/app_icon.svg';
+import { FlowlyLogo } from '@/shared/ui';
 import {
   buildFlowlyPalette,
   useResolvedColorScheme,
@@ -223,7 +223,11 @@ export function LockScreenOverlay({
                   },
                 ]}
               >
-                <AppIconSvg width={36} height={36} />
+                <FlowlyLogo
+                  variant="mark-transparent"
+                  tone={palette.isDark ? 'white' : 'black'}
+                  size={30}
+                />
               </View>
               <View>
                 <Text style={[styles.greeting, { color: palette.heroTextMain }]}>
