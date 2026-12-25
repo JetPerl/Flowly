@@ -12,6 +12,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import CategoryIcon from '@/components/CategoryIcon';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import { StatementParsingSkeleton } from '@/shared/ui';
 import type { AccountResponse } from '@/types';
 import type { StatementUploadFile } from '@/types/statement';
 import {
@@ -196,9 +197,12 @@ export function StatementUploadStep({
       </TouchableOpacity>
 
       {isParsing ? (
-        <Text style={[styles.parsingHint, { color: pagePalette.textSecondary }]}>
-          Извлекаем операции, подбираем категории и проверяем дубликаты. Это может занять до минуты.
-        </Text>
+        <>
+          <Text style={[styles.parsingHint, { color: pagePalette.textSecondary }]}>
+            Извлекаем операции, подбираем категории и проверяем дубликаты. Это может занять до минуты.
+          </Text>
+          <StatementParsingSkeleton />
+        </>
       ) : null}
     </ScrollView>
   );

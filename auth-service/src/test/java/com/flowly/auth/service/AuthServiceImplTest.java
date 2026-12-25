@@ -9,6 +9,7 @@ import com.flowly.auth.exception.DownstreamServiceException;
 import com.flowly.auth.exception.InvalidCredentialsException;
 import com.flowly.auth.model.request.ChangePasswordRequest;
 import com.flowly.auth.model.request.DeleteAccountRequest;
+import com.flowly.auth.model.request.ForgotPasswordRequest;
 import com.flowly.auth.model.request.LoginRequest;
 import com.flowly.auth.model.request.LogoutRequest;
 import com.flowly.auth.model.request.RefreshTokenRequest;
@@ -34,6 +35,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -274,6 +276,33 @@ class AuthServiceImplTest {
                 () -> authService.deleteCurrentAccount(new DeleteAccountRequest("Wrong123"))
         );
         verifyNoInteractions(userDeletionOrchestrator);
+    }
+
+    @Test
+    @DisplayName("requestPasswordReset нормализует email, отправляет письмо существующему пользователю и пишет аудит")
+    void requestPasswordReset_sendsEmailWhenUserExists() {
+        when(keycloakAuthClient.findUserIdByEmail("user@flowly.dev"))
+                .thenReturn(Optional.of("kc-uuid-42"));
+
+        authService.requestPasswordReset(new ForgotPasswordRequest("  User@Flowly.Dev "));
+
+        verify(keycloakAuthClient).findUserIdByEmail("user@flowly.dev");
+        verify(keycloakAuthClient).sendResetPasswordEmail("kc-uuid-42");
+        verify(auditLogger).passwordResetRequested("user@flowly.dev");
+    }
+
+    @Test
+    @DisplayName("requestPasswordReset не раскрывает отсутствие пользователя и не отправляет письмо")
+    void requestPasswordReset_skipsEmailWhenUserMissing() {
+        when(keycloakAuthClient.findUserIdByEmail("unknown@flowly.dev"))
+                .thenReturn(Optional.empty());
+
+        authService.requestPasswordReset(new ForgotPasswordRequest("unknown@flowly.dev"));
+
+        verify(keycloakAuthClient).findUserIdByEmail("unknown@flowly.dev");
+        org.mockito.Mockito.verify(keycloakAuthClient, org.mockito.Mockito.never())
+                .sendResetPasswordEmail(any());
+        verify(auditLogger).passwordResetRequested("unknown@flowly.dev");
     }
 
     private void authenticate(String subject, String email) {

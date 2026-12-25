@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type Componen
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Platform,
   Pressable,
   StatusBar,
@@ -21,9 +22,10 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
+import Constants from 'expo-constants';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { ProfileIcon } from './components/ProfileIcon';
@@ -35,6 +37,10 @@ import {
   computeDynamicIslandMetrics,
   resolveDynamicIslandSnapTarget,
 } from '@/features/profile';
+import {
+  getAppVersionLabel,
+  SUPPORT_EMAIL,
+} from '@/shared/legal/legalDocuments';
 import {
   APP_FONT_FAMILY,
   THEME_PREFERENCE_LABELS,
@@ -65,7 +71,13 @@ const ProfileScreen = () => {
   const { height: windowHeight } = useWindowDimensions();
   const { avatarUri, avatarSource, setAvatar, resetAvatar } = useAvatar();
   const { mainCurrency } = useMainCurrency();
-  const { user, logout, logoutAll } = useAuth();
+  const { user, logout, logoutAll, verifySession } = useAuth();
+
+  useFocusEffect(
+    useCallback(() => {
+      verifySession(false).catch(() => {});
+    }, [verifySession]),
+  );
   const [logoutAllLoading, setLogoutAllLoading] = useState(false);
   const liquidGlassEnabled = useMemo(
     () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
@@ -176,14 +188,23 @@ const ProfileScreen = () => {
     },
   });
 
-  // Name + email stay physically attached below the live circular avatar bottom edge
-  // during both overscroll pull-down and upward absorption, pinning cleanly in the nav bar center.
+  // On pull-down (y < 0), keep the avatar stationary while Name + email scroll 1:1 with the blocks.
+  // On upward scroll (y >= 0), keep them attached below the rising avatar and pin in the nav bar center.
   const morphingIdentityAnimatedStyle = useAnimatedStyle(() => {
     const y = scrollY.value;
+    if (y < 0) {
+      const restTop =
+        islandMetrics.avatarRestCenterY +
+        islandMetrics.avatarRestRadius +
+        NAME_MARGIN_TOP;
+      return {
+        transform: [{ translateY: restTop - y }, { scale: 1 }],
+      };
+    }
     const frame = computeDynamicIslandAvatarFrame(y, islandMetrics);
     const attachedTop =
       frame.avatarCenterY + frame.avatarRadius + NAME_MARGIN_TOP - frame.progress * 8;
-    const topY = y < 0 ? attachedTop : Math.max(nameCollapsedTop, attachedTop);
+    const topY = Math.max(nameCollapsedTop, attachedTop);
     const scale = interpolate(
       y,
       [0, collapseDistance],
@@ -274,6 +295,26 @@ const ProfileScreen = () => {
     await logout();
     router.replace('/(auth)/welcome');
   }, [logout, router]);
+
+  const appVersionLabel = useMemo(
+    () =>
+      getAppVersionLabel(
+        Constants.expoConfig?.version,
+        Constants.nativeBuildVersion,
+      ),
+    [],
+  );
+
+  const handleOpenSupport = useCallback(async () => {
+    const url = `mailto:${SUPPORT_EMAIL}?subject=Flowly%20Support`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Поддержка', `Напишите нам на ${SUPPORT_EMAIL}`, undefined, {
+        userInterfaceStyle: colors.isDark ? 'dark' : 'light',
+      });
+    }
+  }, [colors.isDark]);
 
   const handleLogout = useCallback(() => {
     const pendingCount = useOutboxStore.getState().items.length;
@@ -474,6 +515,55 @@ const ProfileScreen = () => {
         <View style={[styles.listSection, sectionCardStyle]}>
           <TouchableOpacity
             style={styles.row}
+            onPress={() => router.push('/privacy-policy')}
+            activeOpacity={0.75}
+          >
+            <View style={styles.iconSlot}>
+              <Ionicons
+                name="document-text-outline"
+                size={22}
+                color={iconTint}
+              />
+            </View>
+            <Text style={[styles.rowText, { color: pagePalette.textPrimary }]}>
+              Политика конфиденциальности
+            </Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/terms-of-service')}
+            activeOpacity={0.75}
+          >
+            <View style={styles.iconSlot}>
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={22}
+                color={iconTint}
+              />
+            </View>
+            <Text style={[styles.rowText, { color: pagePalette.textPrimary }]}>
+              Условия использования
+            </Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => void handleOpenSupport()}
+            activeOpacity={0.75}
+          >
+            <View style={styles.iconSlot}>
+              <Ionicons name="mail-outline" size={22} color={iconTint} />
+            </View>
+            <Text style={[styles.rowText, { color: pagePalette.textPrimary }]}>
+              Поддержка
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.listSection, sectionCardStyle]}>
+          <TouchableOpacity
+            style={styles.row}
             onPress={handleLogout}
             activeOpacity={0.75}
           >
@@ -509,6 +599,10 @@ const ProfileScreen = () => {
             ) : null}
           </TouchableOpacity>
         </View>
+
+        <Text style={[styles.versionFooter, { color: pagePalette.textSecondary }]}>
+          {`Flowly · ${appVersionLabel}`}
+        </Text>
       </Animated.ScrollView>
 
       {/* Soft top header blur backdrop appearing when scrolled into collapsed state */}
@@ -744,6 +838,15 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '400',
     letterSpacing: -0.31,
+  },
+  versionFooter: {
+    fontFamily: SF_PRO_FONT,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginTop: 22,
+    marginBottom: 8,
+    opacity: 0.75,
   },
 });
 

@@ -6,24 +6,20 @@ import {
 } from '@tanstack/react-query';
 import {
   getIsOnline,
-  isOfflineOrNetworkError,
   isTempId,
   nextTempId,
   optimisticCreateTag,
   optimisticDeleteTag,
   optimisticResetTag,
   optimisticUpdateTag,
+  runOutboxSync,
   useOutboxStore,
 } from '@/core/offline';
 import { queryKeys } from '@/core/query/queryKeys';
 import type { TagCreateRequest, TagDto, TagUpdateRequest } from '@/types/tag';
 import {
-  createTag,
-  deleteTag,
   getTagById,
   getTags,
-  resetTag,
-  updateTag,
 } from './api';
 
 export function findFreshestCachedTag(
@@ -97,35 +93,18 @@ export function useCreateTagMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: TagCreateRequest): Promise<TagDto> => {
-      const enqueueLocal = () => {
-        const tempId = nextTempId();
-        const optimistic = optimisticCreateTag(qc, payload, tempId);
-        useOutboxStore.getState().enqueue({
-          kind: 'tag:create',
-          tempId,
-          payload,
-          label: `Новая метка: ${payload.name}`,
-        });
-        return optimistic;
-      };
-
-      if (!getIsOnline()) {
-        return enqueueLocal();
+      const tempId = nextTempId();
+      const optimistic = optimisticCreateTag(qc, payload, tempId);
+      useOutboxStore.getState().enqueue({
+        kind: 'tag:create',
+        tempId,
+        payload,
+        label: `Новая метка: ${payload.name}`,
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
-      try {
-        return await createTag(payload);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return enqueueLocal();
-        }
-        throw err;
-      }
-    },
-    onSuccess: created => {
-      if (!isTempId(created.id)) {
-        qc.invalidateQueries({ queryKey: queryKeys.tags.all });
-        qc.setQueryData(queryKeys.tags.detail(created.id), created);
-      }
+      return optimistic;
     },
   });
 }
@@ -140,43 +119,23 @@ export function useUpdateTagMutation() {
       id: number;
       payload: TagUpdateRequest;
     }): Promise<TagDto> => {
-      const enqueueLocal = () => {
-        const updated = optimisticUpdateTag(qc, id, payload);
-        useOutboxStore.getState().enqueue({
-          kind: 'tag:update',
-          targetId: id,
-          payload,
-          label: `Изменение метки${payload.name ? `: ${payload.name}` : ''}`,
-        });
-        return (
-          updated ?? {
-            id,
-            name: payload.name ?? 'Метка',
-            color: payload.color ?? null,
-          }
-        );
-      };
-
-      if (!getIsOnline() || isTempId(id)) {
-        return enqueueLocal();
+      const updated = optimisticUpdateTag(qc, id, payload);
+      useOutboxStore.getState().enqueue({
+        kind: 'tag:update',
+        targetId: id,
+        payload,
+        label: `Изменение метки${payload.name ? `: ${payload.name}` : ''}`,
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
-      try {
-        return await updateTag(id, payload);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return enqueueLocal();
+      return (
+        updated ?? {
+          id,
+          name: payload.name ?? 'Метка',
+          color: payload.color ?? null,
         }
-        throw err;
-      }
-    },
-    onSuccess: (updated, variables) => {
-      if (!isTempId(variables.id)) {
-        qc.setQueryData(queryKeys.tags.detail(variables.id), updated);
-        if (getIsOnline()) {
-          qc.invalidateQueries({ queryKey: queryKeys.tags.all });
-          qc.invalidateQueries({ queryKey: queryKeys.operations.all });
-        }
-      }
+      );
     },
   });
 }
@@ -185,41 +144,23 @@ export function useResetTagMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: number): Promise<TagDto> => {
-      const enqueueLocal = () => {
-        const updated = optimisticResetTag(qc, id);
-        useOutboxStore.getState().enqueue({
-          kind: 'tag:reset',
-          targetId: id,
-          payload: null,
-          label: 'Сброс метки',
-        });
-        return (
-          updated ?? {
-            id,
-            name: 'Метка',
-            color: null,
-          }
-        );
-      };
-
-      if (!getIsOnline() || isTempId(id)) {
-        return enqueueLocal();
+      const updated = optimisticResetTag(qc, id);
+      useOutboxStore.getState().enqueue({
+        kind: 'tag:reset',
+        targetId: id,
+        payload: null,
+        label: 'Сброс метки',
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
-      try {
-        return await resetTag(id);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return enqueueLocal();
+      return (
+        updated ?? {
+          id,
+          name: 'Метка',
+          color: null,
         }
-        throw err;
-      }
-    },
-    onSuccess: (reset, id) => {
-      if (!isTempId(id) && getIsOnline()) {
-        qc.invalidateQueries({ queryKey: queryKeys.tags.all });
-        qc.setQueryData(queryKeys.tags.detail(id), reset);
-        qc.invalidateQueries({ queryKey: queryKeys.operations.all });
-      }
+      );
     },
   });
 }
@@ -228,35 +169,15 @@ export function useDeleteTagMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: number): Promise<void> => {
-      const enqueueLocal = () => {
-        optimisticDeleteTag(qc, id);
-        useOutboxStore.getState().enqueue({
-          kind: 'tag:delete',
-          targetId: id,
-          payload: null,
-          label: 'Удаление метки',
-        });
-      };
-
-      if (!getIsOnline() || isTempId(id)) {
-        enqueueLocal();
-        return;
-      }
-      try {
-        await deleteTag(id);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          enqueueLocal();
-          return;
-        }
-        throw err;
-      }
-    },
-    onSuccess: (_data, id) => {
-      if (!isTempId(id) && getIsOnline()) {
-        qc.invalidateQueries({ queryKey: queryKeys.tags.all });
-        qc.removeQueries({ queryKey: queryKeys.tags.detail(id) });
-        qc.invalidateQueries({ queryKey: queryKeys.operations.all });
+      optimisticDeleteTag(qc, id);
+      useOutboxStore.getState().enqueue({
+        kind: 'tag:delete',
+        targetId: id,
+        payload: null,
+        label: 'Удаление метки',
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
     },
   });

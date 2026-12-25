@@ -21,6 +21,12 @@ const mockCreateOperation = jest.fn();
 const mockDeleteOperation = jest.fn();
 const mockUploadImageFile = jest.fn();
 const mockDeleteReceipt = jest.fn();
+const mockUploadUserAvatar = jest.fn();
+const mockDeleteUserAvatar = jest.fn();
+const mockSaveLocalMediaCopy = jest.fn(async (uri: string, _prefix?: string) => uri);
+const mockRegisterCachedMediaMapping = jest.fn(
+  async (_remote: string, _local: string) => {},
+);
 
 jest.mock('@/entities/account/api', () => ({
   createAccount: (...args: unknown[]) => mockCreateAccount(...args),
@@ -47,6 +53,8 @@ jest.mock('@/entities/operation/api', () => ({
 }));
 jest.mock('@/entities/user/api', () => ({
   updateCurrentUser: jest.fn(),
+  uploadUserAvatar: (...args: unknown[]) => mockUploadUserAvatar(...args),
+  deleteUserAvatar: (...args: unknown[]) => mockDeleteUserAvatar(...args),
 }));
 jest.mock('@/services/http', () => {
   const actual = jest.requireActual('@/services/http/ApiError');
@@ -57,6 +65,11 @@ jest.mock('@/services/http', () => {
 });
 jest.mock('@/core/offline/pendingMedia', () => ({
   deletePendingReceiptPhoto: (...args: unknown[]) => mockDeleteReceipt(...args),
+}));
+jest.mock('@/core/offline/mediaCache', () => ({
+  saveLocalMediaCopy: (uri: string, prefix?: string) => mockSaveLocalMediaCopy(uri, prefix),
+  registerCachedMediaMapping: (remote: string, local: string) =>
+    mockRegisterCachedMediaMapping(remote, local),
 }));
 
 import { QueryClient } from '@tanstack/react-query';
@@ -196,6 +209,55 @@ describe('offlineSyncEngine', () => {
       { id: 10, sortOrder: 2 },
     ]);
     expect(useOutboxStore.getState().items).toHaveLength(0);
+  });
+
+  it('syncs user:uploadAvatar and registers local media cache mapping', async () => {
+    useOutboxStore.getState().enqueue({
+      id: 'avatar-up-1',
+      kind: 'user:uploadAvatar',
+      payload: null,
+      localPhotoUri: 'file:///docs/media-cache/avatar_1.jpg',
+    });
+    mockUploadUserAvatar.mockResolvedValueOnce({
+      id: 1,
+      email: 'u@example.com',
+      baseCurrency: 'BYN',
+      avatarUrl: '/uploads/avatars/u1.jpg',
+    });
+
+    await runOutboxSync(qc);
+
+    expect(mockUploadUserAvatar).toHaveBeenCalledWith('file:///docs/media-cache/avatar_1.jpg');
+    expect(mockRegisterCachedMediaMapping).toHaveBeenCalledWith(
+      '/uploads/avatars/u1.jpg',
+      'file:///docs/media-cache/avatar_1.jpg',
+    );
+    expect(useOutboxStore.getState().items).toHaveLength(0);
+  });
+
+  it('skips query invalidation while pending outbox items remain after partial sync', async () => {
+    const invalidateSpy = jest.spyOn(qc, 'invalidateQueries');
+    useOutboxStore.getState().enqueue({
+      id: 'op-ok',
+      kind: 'operation:delete',
+      targetId: 10,
+      payload: null,
+    });
+    useOutboxStore.getState().enqueue({
+      id: 'op-net',
+      kind: 'operation:delete',
+      targetId: 11,
+      payload: null,
+    });
+
+    mockDeleteOperation.mockResolvedValueOnce(undefined);
+    mockDeleteOperation.mockRejectedValueOnce(new ApiError({ kind: 'network', message: 'Offline' }));
+
+    await runOutboxSync(qc);
+
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(useOutboxStore.getState().items).toHaveLength(1);
+    expect(useOutboxStore.getState().items[0].id).toBe('op-net');
   });
 });
 

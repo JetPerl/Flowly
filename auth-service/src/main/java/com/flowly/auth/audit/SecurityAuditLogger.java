@@ -44,6 +44,10 @@ public class SecurityAuditLogger {
         AUDIT_LOG.info("event=AUTH_PASSWORD_CHANGED keycloakId={}", keycloakId);
     }
 
+    public void passwordResetRequested(String email) {
+        AUDIT_LOG.info("event=AUTH_PASSWORD_RESET_REQUESTED email={}", EmailMasker.mask(email));
+    }
+
     public void selfAccountDeleted(String keycloakId) {
         AUDIT_LOG.info("event=AUTH_SELF_DELETE keycloakId={}", keycloakId);
     }

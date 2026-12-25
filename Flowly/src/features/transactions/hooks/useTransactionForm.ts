@@ -14,7 +14,12 @@ import {
   useOperationQuery,
   usePatchOperationMutation,
 } from '@/entities/operation/queries';
-import { getIsOnline } from '@/core/offline';
+import {
+  cacheRemoteMedia,
+  getIsOnline,
+  isLocalFileUri,
+  resolveMediaUriSync,
+} from '@/core/offline';
 import { getRates } from '@/entities/rates/api';
 import { useRatesQuery } from '@/entities/rates/queries';
 import { API_BASE_URL, getUserFacingErrorMessage } from '@/services/http';
@@ -35,7 +40,6 @@ import {
   normalizeAmountText,
   OPERATION_TYPES,
   parseHydratedOperationParam,
-  resolvePhotoUrl,
   validateTransactionDraft,
   type TransactionFormSnapshot,
 } from '../domain/transactionFormHelpers';
@@ -987,12 +991,6 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
       setIsSaving(true);
       const saved = await saveOperationToServer(amountValue);
       if (saved) {
-        if (!getIsOnline()) {
-          showToast({
-            message: 'Сохранено локально · синхронизируется при подключении',
-            tone: 'info',
-          });
-        }
         await saveDraft();
         setAllowCloseWithoutPrompt(true);
         disableClosePrevention();
@@ -1001,7 +999,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     } finally {
       setIsSaving(false);
     }
-  }, [disableClosePrevention, draft, isSaving, router, saveDraft, saveOperationToServer, showToast]);
+  }, [disableClosePrevention, draft, isSaving, router, saveDraft, saveOperationToServer]);
 
   const deleteOperations = useCallback(
     async (idToDelete: string | number) => {
@@ -1145,9 +1143,34 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     [draft.date],
   );
 
+  const [cachedPhotoUri, setCachedPhotoUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!photoUri || isLocalFileUri(photoUri)) {
+      setCachedPhotoUri(null);
+      return;
+    }
+    const localSync = resolveMediaUriSync(photoUri, API_BASE_URL);
+    if (localSync && isLocalFileUri(localSync)) {
+      setCachedPhotoUri(localSync);
+      return;
+    }
+    setCachedPhotoUri(null);
+    if (!getIsOnline()) return;
+    void cacheRemoteMedia(photoUri, API_BASE_URL).then(downloaded => {
+      if (active && downloaded) {
+        setCachedPhotoUri(downloaded);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [photoUri]);
+
   const resolvedPhotoUri = useMemo(
-    () => resolvePhotoUrl(photoUri, API_BASE_URL),
-    [photoUri],
+    () => cachedPhotoUri ?? resolveMediaUriSync(photoUri, API_BASE_URL),
+    [cachedPhotoUri, photoUri],
   );
 
   const canModifyExisting = Boolean(existingOperationId || existingTransferOperationIds.length > 0);

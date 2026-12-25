@@ -18,6 +18,8 @@ public final class ApiPaths {
 
     public static final String AUTH_CHANGE_PASSWORD = AUTH + "/change-password";
 
+    public static final String AUTH_FORGOT_PASSWORD = AUTH + "/forgot-password";
+
     public static final String AUTH_ME = AUTH + "/me";
 
     public static final String ADMIN_USERS = API_V1 + "/admin/users";

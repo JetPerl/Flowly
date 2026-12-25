@@ -5,7 +5,9 @@ import { getCategories } from '@/entities/category/api';
 import { getOperations } from '@/entities/operation/api';
 import { getRates } from '@/entities/rates/api';
 import { getTags } from '@/entities/tag/api';
+import type { UserProfile } from '@/types/auth';
 import type { OperationPageResponse } from '@/types/operation';
+import { cacheRemoteMedia } from './mediaCache';
 import { getIsOnline } from './networkMonitor';
 import { useOutboxStore } from './outboxStore';
 import { persistQueryCacheNow } from './queryPersistence';
@@ -198,6 +200,33 @@ export function prefetchOfflineWarmData(
       const resolvedUserKey = userKey ?? useOutboxStore.getState().userKey;
       if (resolvedUserKey) {
         await persistQueryCacheNow(queryClient, resolvedUserKey);
+      }
+      // Warm remote avatar and recent receipt photos into disk cache (max 40, concurrency 3)
+      if (!getIsOnline()) return;
+      const urls = new Set<string>();
+      const profile = queryClient.getQueryData<UserProfile>(queryKeys.user.me());
+      if (profile?.avatarUrl && typeof profile.avatarUrl === 'string') {
+        urls.add(profile.avatarUrl);
+      }
+      const opsList = queryClient.getQueryData<OperationPageResponse>(
+        queryKeys.operations.list({ limit: 200 }),
+      );
+      for (const op of opsList?.items ?? []) {
+        if (urls.size >= 40) break;
+        if (op?.photoUrl && typeof op.photoUrl === 'string') {
+          urls.add(op.photoUrl);
+        }
+      }
+      const queue = Array.from(urls);
+      if (queue.length > 0) {
+        const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+          while (queue.length > 0 && getIsOnline()) {
+            const nextUrl = queue.shift();
+            if (!nextUrl) break;
+            await cacheRemoteMedia(nextUrl);
+          }
+        });
+        void Promise.allSettled(workers);
       }
     })
     .finally(() => {

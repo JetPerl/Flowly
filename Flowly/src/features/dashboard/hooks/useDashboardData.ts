@@ -45,10 +45,10 @@ export function useDashboardData() {
 
   const ratesMap = useMemo<Record<string, number>>(
     () => ({
-      [mainCurrencyCode]: 1,
+      BYN: 1,
       ...(ratesQuery.data && typeof ratesQuery.data === 'object' ? ratesQuery.data : {}),
     }),
-    [mainCurrencyCode, ratesQuery.data],
+    [ratesQuery.data],
   );
 
   const accountsList = useMemo<AccountResponse[]>(
@@ -168,11 +168,18 @@ export function useDashboardData() {
     }
   }, [queryClient, refetchAccounts, refetchOperations, refetchRates, refreshing]);
 
+  const isInitialAccountsLoading =
+    accountsQuery.isLoading && accountsQuery.data === undefined;
+  const isInitialOperationsLoading =
+    operationsQuery.isLoading && operationsQuery.data === undefined;
+
   return {
     mainCurrencyCode,
     mainCurrencySymbol,
     walletBalance,
+    accountsList,
     accountsById,
+    allHistorySections,
     sliderData,
     activeSlideIndex,
     setActiveSlideIndex,
@@ -180,6 +187,9 @@ export function useDashboardData() {
     setActiveAccountId,
     refreshing,
     handleRefresh,
+    isInitialAccountsLoading,
+    isInitialOperationsLoading,
+    hasAccounts: accountsList.length > 0,
     historyTotals,
     monthMeta,
     monthlyExpenseTrend,

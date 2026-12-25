@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -28,6 +29,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const canSubmit = email.trim().length > 0 && password.length > 0 && !submitting;
 
@@ -41,7 +43,6 @@ export default function LoginScreen() {
     setError(null);
     try {
       await login({ email: trimmedEmail, password });
-      ;
     } catch (e: any) {
       setError(e?.message || 'Не удалось выполнить вход');
     } finally {
@@ -73,7 +74,11 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
-        <View style={styles.inner}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.header}>
             <View style={styles.logoWrap}>
               <FlowlyLogo
@@ -106,11 +111,17 @@ export default function LoginScreen() {
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
+              textContentType="emailAddress"
+              autoComplete="email"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
               keyboardAppearance={pagePalette.isDark ? 'dark' : 'light'}
             />
 
             <View style={styles.passwordWrap}>
               <TextInput
+                ref={passwordInputRef}
                 style={[
                   styles.input,
                   styles.passwordInput,
@@ -128,12 +139,22 @@ export default function LoginScreen() {
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
+                textContentType="password"
+                autoComplete="current-password"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  if (canSubmit) {
+                    handleSubmit().catch(() => {});
+                  }
+                }}
                 keyboardAppearance={pagePalette.isDark ? 'dark' : 'light'}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(prev => !prev)}
                 style={styles.eyeBtn}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
               >
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
@@ -143,14 +164,29 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              onPress={() => router.push('/(auth)/register')}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.underlineLink, { color: pagePalette.textSecondary }]}>
-                Нет аккаунта Flowly?
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.linksRow}>
+              <TouchableOpacity
+                onPress={() => router.push('/(auth)/register')}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.underlineLink, { color: pagePalette.textSecondary }]}>
+                  Нет аккаунта Flowly?
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({
+                    pathname: '/(auth)/forgot-password',
+                    params: email.trim() ? { email: email.trim() } : undefined,
+                  })
+                }
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.underlineLink, { color: pagePalette.textSecondary }]}>
+                  Забыли пароль?
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {error ? (
@@ -183,7 +219,7 @@ export default function LoginScreen() {
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -196,8 +232,8 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  inner: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 18,
     paddingTop: 64,
     paddingBottom: 20,
@@ -242,6 +278,13 @@ const styles = StyleSheet.create({
     right: 14,
     height: 54,
     justifyContent: 'center',
+  },
+  linksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
   },
   underlineLink: {
     fontFamily: APP_FONT_FAMILY,

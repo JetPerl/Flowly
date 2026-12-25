@@ -5,29 +5,24 @@ import React, {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
 } from 'react';
 import {
-  Animated as RNAnimated,
+  Alert,
+  FlatList,
   Keyboard,
   Platform,
-  Pressable,
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
   type ListRenderItemInfo,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { BlurView } from 'expo-blur';
-import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import CountryFlagIcon from '@/components/CountryFlagIcon';
 import {
   MAX_CITIZENSHIPS_LENGTH,
   filterCitizenships,
@@ -37,20 +32,20 @@ import {
   type CitizenshipOption,
 } from '@/data/citizenships';
 import { usePickerSessionStore } from '@/features/pickers/pickerSessionStore';
-import { APP_FONT_FAMILY, useModalPalette, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  MODAL_TYPOGRAPHY,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   BottomFeatheredBlur,
   ModalPrimaryButton,
+  SearchEmptyStateCard,
   createModalHeaderButtons,
   useToast,
 } from '@/shared/ui';
 
-const NAV_ROW_HEIGHT = 44;
-const LIST_TOP_GAP = 10;
-const LARGE_TITLE_FADE_START = 12;
-const LARGE_TITLE_FADE_END = 48;
-const COMPACT_HEADER_START = 24;
-const COMPACT_HEADER_END = 60;
 const SCREEN_TITLE = 'Все гражданства';
 
 interface CitizenshipRowProps {
@@ -126,9 +121,14 @@ const CitizenshipRow = memo(function CitizenshipRowInner({
         ) : null}
       </View>
 
-      <View style={[styles.flagCircle, { backgroundColor: flagBg }]}>
-        <Text style={styles.flagEmoji}>{isoCodeToFlagEmoji(item.code)}</Text>
-      </View>
+      <CountryFlagIcon
+        countryCode={item.code}
+        size={44}
+        backgroundColor={flagBg}
+        fallbackText={isoCodeToFlagEmoji(item.code)}
+        fallbackTextStyle={styles.flagEmoji}
+        style={styles.flagIcon}
+      />
 
       <View
         style={[
@@ -163,22 +163,15 @@ export default function CitizenshipPickerScreen() {
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const params = useLocalSearchParams<{ sessionId?: string; selected?: string }>();
-  const liquidGlassEnabled = useMemo(
-    () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
-    [],
-  );
 
   const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
   const resolvedRef = useRef(false);
-  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const [selectedCodes, setSelectedCodes] = useState<string[]>(() =>
     parseCitizenshipsString(typeof params.selected === 'string' ? params.selected : null),
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-
-  const scrollY = useRef(new RNAnimated.Value(0)).current;
 
   useEffect(() => {
     return () => {
@@ -199,145 +192,42 @@ export default function CitizenshipPickerScreen() {
     };
   }, []);
 
-  const topHeaderOffset = Platform.OS === 'ios' ? 16 : Math.max(insets.top, 8);
-  const headerHeight = topHeaderOffset + NAV_ROW_HEIGHT;
-  const headerFeatherHeight = headerHeight + 36;
   const bottomBarPaddingBottom = Math.max(insets.bottom + 14, 28);
   const dockClearance = 60 + bottomBarPaddingBottom;
   const bottomBlurHeight = 38 + 12 + 54 + bottomBarPaddingBottom;
+
+  const handleShowInfo = useCallback(() => {
+    Alert.alert(
+      'Гражданство',
+      'Укажите все имеющиеся у вас гражданства. Эта информация необходима для соблюдения требований местного законодательства.',
+      [{ text: 'Понятно' }],
+    );
+  }, []);
 
   const headerButtons = useMemo(
     () =>
       createModalHeaderButtons({
         tintColor: modalPalette.textPrimary,
         onClose: () => router.back(),
+        onInfo: handleShowInfo,
       }),
-    [modalPalette.textPrimary, router],
+    [handleShowInfo, modalPalette.textPrimary, router],
   );
 
-  const largeTitleOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [1, 0],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const largeTitleScale = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [1, 0.94],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const largeTitleTranslateY = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [0, -6],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const compactHeaderOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [COMPACT_HEADER_START, COMPACT_HEADER_END],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const compactHeaderTranslateY = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [COMPACT_HEADER_START, COMPACT_HEADER_END],
-        outputRange: [-10, 0],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const topBackdropOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const topHeaderBlurTint = modalPalette.isDark ? 'dark' : 'light';
-  const topHeaderBlurBands = useMemo(
-    () => [
-      { key: 'hb1', height: Math.max(0, headerHeight - 24), intensity: 18 },
-      { key: 'hb2', height: Math.max(0, headerHeight - 14), intensity: 15 },
-      { key: 'hb3', height: Math.max(0, headerHeight - 5), intensity: 12 },
-      { key: 'hb4', height: headerHeight + 2, intensity: 9 },
-      { key: 'hb5', height: headerHeight + 9, intensity: 6 },
-      { key: 'hb6', height: headerHeight + 15, intensity: 4 },
-      { key: 'hb7', height: headerHeight + 20, intensity: 2 },
-      { key: 'hb8', height: headerHeight + 24, intensity: 1 },
-    ],
-    [headerHeight],
-  );
-  const topHeaderVeilColors = useMemo<
-    [string, string, string, string, string, string, string, string]
-  >(
-    () =>
-      modalPalette.isDark
-        ? [
-            'rgba(28, 28, 30, 0.90)',
-            'rgba(28, 28, 30, 0.78)',
-            'rgba(28, 28, 30, 0.56)',
-            'rgba(28, 28, 30, 0.34)',
-            'rgba(28, 28, 30, 0.16)',
-            'rgba(28, 28, 30, 0.06)',
-            'rgba(28, 28, 30, 0.02)',
-            'rgba(28, 28, 30, 0)',
-          ]
-        : [
-            'rgba(247, 247, 247, 0.90)',
-            'rgba(247, 247, 247, 0.78)',
-            'rgba(247, 247, 247, 0.56)',
-            'rgba(247, 247, 247, 0.34)',
-            'rgba(247, 247, 247, 0.16)',
-            'rgba(247, 247, 247, 0.06)',
-            'rgba(247, 247, 247, 0.02)',
-            'rgba(247, 247, 247, 0)',
-          ],
-    [modalPalette.isDark],
-  );
-  const androidHeaderVeilColors = useMemo<
-    [string, string, string, string, string, string]
-  >(
-    () =>
-      modalPalette.isDark
-        ? [
-            'rgba(28, 28, 30, 0.98)',
-            'rgba(28, 28, 30, 0.94)',
-            'rgba(28, 28, 30, 0.72)',
-            'rgba(28, 28, 30, 0.34)',
-            'rgba(28, 28, 30, 0.08)',
-            'rgba(28, 28, 30, 0)',
-          ]
-        : [
-            'rgba(247, 247, 247, 0.98)',
-            'rgba(247, 247, 247, 0.94)',
-            'rgba(247, 247, 247, 0.72)',
-            'rgba(247, 247, 247, 0.34)',
-            'rgba(247, 247, 247, 0.08)',
-            'rgba(247, 247, 247, 0)',
-          ],
-    [modalPalette.isDark],
+  const searchBarOptions = useMemo(
+    () => ({
+      placeholder: 'Поиск',
+      placement: 'stacked' as const,
+      hideWhenScrolling: false,
+      textColor: modalPalette.textPrimary,
+      headerIconColor: modalPalette.textSecondary,
+      hintTextColor: modalPalette.textSecondary,
+      onChangeText: ({ nativeEvent }: { nativeEvent: { text: string } }) =>
+        setSearchQuery((nativeEvent.text ?? '').toString()),
+      onCancelButtonPress: () => setSearchQuery(''),
+      onClose: () => setSearchQuery(''),
+    }),
+    [modalPalette.textPrimary, modalPalette.textSecondary],
   );
 
   const filteredCountries = useMemo(
@@ -415,236 +305,62 @@ export default function CitizenshipPickerScreen() {
     ],
   );
 
-  const searchInputRow = useMemo(
-    () => (
-      <View style={styles.searchInnerRow}>
-        <Ionicons name="search" size={18} color={modalPalette.textSecondary} />
-        <TextInput
-          ref={searchInputRef}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Поиск"
-          placeholderTextColor={modalPalette.textSecondary}
-          keyboardAppearance={colors.isDark ? 'dark' : 'light'}
-          selectionColor={modalPalette.textPrimary}
-          returnKeyType="search"
-          autoCorrect={false}
-          style={[
-            styles.searchInput,
-            { color: modalPalette.textPrimary },
-            searchQuery.length > 0 && styles.searchInputFilled,
-          ]}
-        />
-        {searchQuery.length > 0 ? (
-          <TouchableOpacity
-            onPress={() => setSearchQuery('')}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Очистить поиск"
-          >
-            <Ionicons
-              name="close-circle"
-              size={18}
-              color={modalPalette.textSecondary}
-            />
-          </TouchableOpacity>
-        ) : null}
-      </View>
-    ),
-    [colors.isDark, modalPalette.textPrimary, modalPalette.textSecondary, searchQuery],
-  );
-
-  const listHeader = useMemo(
-    () => (
-      <View style={styles.listHeader}>
-        <RNAnimated.View
-          style={[
-            styles.largeTitleWrap,
-            {
-              opacity: largeTitleOpacity,
-              transform: [
-                { translateY: largeTitleTranslateY },
-                { scale: largeTitleScale },
-              ],
-            },
-          ]}
-        >
-          <Text style={[styles.largeTitle, { color: modalPalette.textPrimary }]}>
-            {SCREEN_TITLE}
-          </Text>
-        </RNAnimated.View>
-
-        <Text style={[styles.subtitle, { color: modalPalette.textSecondary }]}>
-          Укажите все имеющиеся у вас гражданства. Эта информация необходима для соблюдения требований местного законодательства.
-        </Text>
-
-        <Pressable
-          onPress={() => searchInputRef.current?.focus()}
-          style={styles.searchPillOuter}
-          accessibilityRole="search"
-        >
-          {liquidGlassEnabled ? (
-            <GlassView
-              key={colors.isDark ? 'citizenship-search-glass-dark' : 'citizenship-search-glass-light'}
-              glassEffectStyle="regular"
-              colorScheme={colors.isDark ? 'dark' : 'light'}
-              tintColor={
-                colors.isDark
-                  ? 'rgba(58, 58, 62, 0.72)'
-                  : 'rgba(255, 255, 255, 0.65)'
-              }
-              isInteractive
-              style={styles.searchGlassPill}
-            >
-              {searchInputRow}
-            </GlassView>
-          ) : (
-            <View
-              style={[
-                styles.searchPill,
-                {
-                  backgroundColor: modalPalette.isDark
-                    ? modalPalette.blockElevated
-                    : modalPalette.block,
-                  borderColor: colors.cardBorder,
-                },
-              ]}
-            >
-              {searchInputRow}
-            </View>
-          )}
-        </Pressable>
-      </View>
-    ),
-    [
-      colors.cardBorder,
-      colors.isDark,
-      largeTitleOpacity,
-      largeTitleScale,
-      largeTitleTranslateY,
-      liquidGlassEnabled,
-      modalPalette.block,
-      modalPalette.blockElevated,
-      modalPalette.isDark,
-      modalPalette.textPrimary,
-      modalPalette.textSecondary,
-      searchInputRow,
-    ],
-  );
-
   const listEmpty = useMemo(
     () => (
-      <View style={styles.emptyWrap}>
-        <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
-          Ничего не найдено
-        </Text>
-      </View>
+      <SearchEmptyStateCard
+        query={searchQuery}
+        variant="modal"
+        style={styles.searchEmptyCard}
+      />
     ),
-    [modalPalette.textSecondary],
+    [searchQuery],
   );
 
   const ctaLabel =
     selectedCodes.length > 1 ? `Готово (${selectedCodes.length})` : 'Готово';
 
   return (
-    <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
+    <>
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
       <Stack.Screen
         options={{
-          title: '',
-          headerShown: true,
-          headerTransparent: true,
-          headerShadowVisible: false,
+          title: SCREEN_TITLE,
+          headerLargeTitleEnabled: true,
+          headerLargeTitleShadowVisible: false,
           headerTintColor: modalPalette.textPrimary,
+          headerTitleStyle: {
+            ...MODAL_TYPOGRAPHY.headerTitle,
+            color: modalPalette.textPrimary,
+          },
+          headerLargeTitleStyle: {
+            fontFamily: APP_FONT_FAMILY,
+            fontWeight: '700',
+            color: modalPalette.textPrimary,
+          },
+          headerSearchBarOptions: searchBarOptions,
           ...headerButtons,
         }}
       />
 
-      <RNAnimated.FlatList
+      <FlatList
+        style={[styles.list, { backgroundColor: modalPalette.background }]}
         data={filteredCountries}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         extraData={selectedSet}
-        ListHeaderComponent={listHeader}
         ListEmptyComponent={listEmpty}
-        contentInsetAdjustmentBehavior="never"
+        contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         indicatorStyle={modalPalette.isDark ? 'white' : 'black'}
-        scrollIndicatorInsets={{ top: headerHeight, bottom: dockClearance }}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={9}
-        scrollEventThrottle={16}
-        onScroll={RNAnimated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true },
-        )}
         contentContainerStyle={{
-          paddingTop: headerHeight + LIST_TOP_GAP,
+          paddingTop: 10,
           paddingBottom: dockClearance + 24,
         }}
       />
-
-      {/* Progressive frosted top header backdrop */}
-      <RNAnimated.View
-        pointerEvents="none"
-        style={[
-          styles.topHeaderOverlay,
-          {
-            height: headerFeatherHeight,
-            opacity: topBackdropOpacity,
-          },
-        ]}
-      >
-        {Platform.OS === 'ios' ? (
-          <>
-            {topHeaderBlurBands.map(band => (
-              <BlurView
-                key={band.key}
-                intensity={band.intensity}
-                tint={topHeaderBlurTint}
-                pointerEvents="none"
-                style={[styles.topHeaderBlurFill, { height: band.height }]}
-              />
-            ))}
-            <LinearGradient
-              pointerEvents="none"
-              colors={topHeaderVeilColors}
-              locations={[0, 0.32, 0.50, 0.64, 0.76, 0.86, 0.94, 1]}
-              style={[styles.topHeaderBlurFill, { height: headerFeatherHeight }]}
-            />
-          </>
-        ) : (
-          <LinearGradient
-            pointerEvents="none"
-            colors={androidHeaderVeilColors}
-            locations={[0, 0.45, 0.66, 0.80, 0.91, 1]}
-            style={[styles.topHeaderBlurFill, { height: headerFeatherHeight }]}
-          />
-        )}
-      </RNAnimated.View>
-
-      {/* Compact centered header title revealed on scroll */}
-      <RNAnimated.View
-        pointerEvents="none"
-        style={[
-          styles.compactHeaderOverlay,
-          {
-            paddingTop: topHeaderOffset,
-            height: headerHeight,
-            opacity: compactHeaderOpacity,
-            transform: [{ translateY: compactHeaderTranslateY }],
-          },
-        ]}
-      >
-        <Text
-          style={[styles.compactTitle, { color: modalPalette.textPrimary }]}
-          numberOfLines={1}
-        >
-          {SCREEN_TITLE}
-        </Text>
-      </RNAnimated.View>
 
       {/* Bottom pinned CTA */}
       <View
@@ -664,78 +380,13 @@ export default function CitizenshipPickerScreen() {
           accessibilityLabel="Сохранить выбранные гражданства"
         />
       </View>
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  list: {
     flex: 1,
-  },
-  listHeader: {
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-  },
-  largeTitleWrap: {
-    transformOrigin: 'left center',
-  },
-  largeTitle: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 34,
-    lineHeight: 41,
-    fontWeight: '700',
-    letterSpacing: 0.37,
-  },
-  subtitle: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 15,
-    lineHeight: 20,
-    letterSpacing: -0.24,
-    marginTop: 6,
-    marginBottom: 14,
-  },
-  searchPillOuter: {
-    width: '100%',
-    height: 44,
-  },
-  searchGlassPill: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 22,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-  },
-  searchPill: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
-  },
-  searchInnerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    maxHeight: '100%',
-    overflow: 'hidden',
-  },
-  searchInput: {
-    flex: 1,
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 16,
-    paddingVertical: 0,
-    marginTop: Platform.OS === 'ios' ? -1 : 0,
-    textAlignVertical: 'center',
-    includeFontPadding: false,
-  },
-  searchInputFilled: {
-    letterSpacing: -0.31,
   },
   row: {
     flexDirection: 'row',
@@ -770,13 +421,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     borderColor: 'rgba(15, 23, 42, 0.28)',
   },
-  flagCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
+  flagIcon: {
     marginRight: 12,
   },
   flagEmoji: {
@@ -805,45 +450,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.08,
     marginTop: 1,
   },
-  emptyWrap: {
-    paddingVertical: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyText: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  topHeaderOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-  },
-  topHeaderBlurFill: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  compactHeaderOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 11,
-    paddingHorizontal: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactTitle: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '600',
-    letterSpacing: -0.43,
+  searchEmptyCard: {
+    marginHorizontal: 16,
   },
   bottomDock: {
     position: 'absolute',
@@ -854,4 +462,3 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
 });
-

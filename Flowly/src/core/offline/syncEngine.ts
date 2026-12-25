@@ -1,3 +1,4 @@
+import { DeviceEventEmitter } from 'react-native';
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/core/query/queryKeys';
 import {
@@ -15,7 +16,11 @@ import {
 } from '@/entities/category/api';
 import { createOperation, deleteOperation, patchOperation } from '@/entities/operation/api';
 import { createTag, deleteTag, resetTag, updateTag } from '@/entities/tag/api';
-import { updateCurrentUser } from '@/entities/user/api';
+import {
+  deleteUserAvatar,
+  updateCurrentUser,
+  uploadUserAvatar,
+} from '@/entities/user/api';
 import { getUserFacingErrorMessage, isApiError, uploadImageFile } from '@/services/http';
 import type {
   AccountCreateRequest,
@@ -30,6 +35,7 @@ import type {
 import type { OperationCreateRequest, OperationPatchRequest } from '@/types/operation';
 import type { TagCreateRequest, TagUpdateRequest } from '@/types/tag';
 import type { UpdateUserProfileRequest } from '@/types/auth';
+import { registerCachedMediaMapping, saveLocalMediaCopy } from './mediaCache';
 import { getIsOnline, useNetworkStore } from './networkMonitor';
 import {
   type EntityIdMap,
@@ -39,6 +45,8 @@ import {
 import { deletePendingReceiptPhoto } from './pendingMedia';
 import { saveCachedProfile } from './profileStorage';
 import { isTempId } from './tempId';
+
+export const AUTH_PROFILE_SYNCED_EVENT = 'auth:profileSynced';
 
 let inFlightSync: Promise<void> | null = null;
 
@@ -153,6 +161,11 @@ async function ensurePhotoUploaded(item: OutboxItem): Promise<string | null | un
   }
   const uploaded = await uploadImageFile(item.localPhotoUri);
   const remoteUrl = uploaded?.url ?? null;
+
+  if (remoteUrl) {
+    const cachedUri = await saveLocalMediaCopy(item.localPhotoUri, 'receipt');
+    await registerCachedMediaMapping(remoteUrl, cachedUri);
+  }
 
   const currentPayload = (item.payload ?? {}) as Record<string, unknown>;
   const nextPayload = {
@@ -318,12 +331,30 @@ async function executeOutboxItem(item: OutboxItem): Promise<void> {
       const payload = item.payload as { baseCurrency: string };
       const updated = await updateCurrentUser({ baseCurrency: payload.baseCurrency });
       await saveCachedProfile(updated);
+      DeviceEventEmitter.emit(AUTH_PROFILE_SYNCED_EVENT, updated);
       return;
     }
     case 'user:updateProfile': {
       const payload = item.payload as UpdateUserProfileRequest;
       const updated = await updateCurrentUser(payload);
       await saveCachedProfile(updated);
+      DeviceEventEmitter.emit(AUTH_PROFILE_SYNCED_EVENT, updated);
+      return;
+    }
+    case 'user:uploadAvatar': {
+      if (!item.localPhotoUri) return;
+      const updated = await uploadUserAvatar(item.localPhotoUri);
+      if (updated?.avatarUrl) {
+        await registerCachedMediaMapping(updated.avatarUrl, item.localPhotoUri);
+      }
+      await saveCachedProfile(updated);
+      DeviceEventEmitter.emit(AUTH_PROFILE_SYNCED_EVENT, updated);
+      return;
+    }
+    case 'user:deleteAvatar': {
+      const updated = await deleteUserAvatar();
+      await saveCachedProfile(updated);
+      DeviceEventEmitter.emit(AUTH_PROFILE_SYNCED_EVENT, updated);
       return;
     }
   }
@@ -333,46 +364,52 @@ async function performOutboxSync(queryClient: QueryClient): Promise<void> {
   if (!getIsOnline()) return;
 
   const store = useOutboxStore.getState();
-  const pendingSnapshot = store.items.filter(it => it.status === 'pending');
-  if (pendingSnapshot.length === 0) return;
+  const hasInitialPending = store.items.some(it => it.status === 'pending');
+  if (!hasInitialPending) return;
 
   store.setSyncing(true);
   store.setLastSyncError(null);
   let syncedCount = 0;
+  const attemptedIds = new Set<string>();
 
   try {
-    for (const entry of pendingSnapshot) {
-      if (!getIsOnline()) break;
+    let shouldStop = false;
+    while (!shouldStop && getIsOnline()) {
+      const nextItem = useOutboxStore
+        .getState()
+        .items.find(it => it.status === 'pending' && !attemptedIds.has(it.id));
+      if (!nextItem) break;
 
-      const freshItem = useOutboxStore.getState().items.find(it => it.id === entry.id);
-      if (!freshItem || freshItem.status !== 'pending') continue;
-
-      useOutboxStore.getState().updateItem(freshItem.id, {
+      attemptedIds.add(nextItem.id);
+      useOutboxStore.getState().updateItem(nextItem.id, {
         status: 'syncing',
-        attempts: freshItem.attempts + 1,
+        attempts: nextItem.attempts + 1,
       });
 
       try {
-        await executeOutboxItem(freshItem);
-        useOutboxStore.getState().removeItem(freshItem.id);
+        await executeOutboxItem(nextItem);
+        useOutboxStore.getState().removeItem(nextItem.id);
+        useNetworkStore.getState().setServerReachable(true);
         syncedCount += 1;
       } catch (err) {
         if (err instanceof UnresolvedTempDependencyError) {
-          useOutboxStore.getState().updateItem(freshItem.id, {
+          useOutboxStore.getState().updateItem(nextItem.id, {
             status: 'pending',
             lastError: err.message,
           });
           continue;
         }
         if (isTransientSyncError(err)) {
-          useOutboxStore.getState().updateItem(freshItem.id, {
+          useNetworkStore.getState().setServerReachable(false);
+          useOutboxStore.getState().updateItem(nextItem.id, {
             status: 'pending',
             lastError: getUserFacingErrorMessage(err, 'Ошибка сети'),
           });
-          break; // Preserve FIFO ordering until connectivity returns
+          shouldStop = true; // Preserve FIFO ordering until connectivity returns
+          break;
         }
         const message = getUserFacingErrorMessage(err, 'Сервер отклонил изменение');
-        useOutboxStore.getState().updateItem(freshItem.id, {
+        useOutboxStore.getState().updateItem(nextItem.id, {
           status: 'failed',
           lastError: message,
         });
@@ -383,14 +420,19 @@ async function performOutboxSync(queryClient: QueryClient): Promise<void> {
     if (syncedCount > 0) {
       useOutboxStore.getState().resetIdMapIfEmpty();
       useNetworkStore.getState().markSynced();
-      await Promise.allSettled([
-        queryClient.invalidateQueries({ queryKey: queryKeys.accounts.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.categories.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.tags.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.operations.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.user.me() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.rates.all }),
-      ]);
+      const remainingPending = useOutboxStore
+        .getState()
+        .items.some(it => it.status === 'pending' || it.status === 'syncing');
+      if (!remainingPending) {
+        await Promise.allSettled([
+          queryClient.invalidateQueries({ queryKey: queryKeys.accounts.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.categories.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.tags.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.operations.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.user.me() }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.rates.all }),
+        ]);
+      }
     }
   } finally {
     useOutboxStore.getState().setSyncing(false);

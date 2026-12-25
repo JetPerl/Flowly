@@ -36,7 +36,9 @@ export type OutboxItemKind =
   | 'operation:patch'
   | 'operation:delete'
   | 'user:updateBaseCurrency'
-  | 'user:updateProfile';
+  | 'user:updateProfile'
+  | 'user:uploadAvatar'
+  | 'user:deleteAvatar';
 
 export type OutboxItemStatus = 'pending' | 'syncing' | 'failed';
 
@@ -308,6 +310,18 @@ export function coalesceEnqueue(
       return { nextItems: copy, enqueued: merged, removedPhotoUris };
     }
     return { nextItems: [...currentItems, nextItem], enqueued: nextItem, removedPhotoUris };
+  }
+
+  // Special case: user:uploadAvatar / user:deleteAvatar replaces earlier pending avatar mutations
+  if (input.kind === 'user:uploadAvatar' || input.kind === 'user:deleteAvatar') {
+    const filtered = currentItems.filter(
+      it =>
+        !(
+          (it.kind === 'user:uploadAvatar' || it.kind === 'user:deleteAvatar') &&
+          it.status !== 'syncing'
+        ),
+    );
+    return { nextItems: [...filtered, nextItem], enqueued: nextItem, removedPhotoUris };
   }
 
   // Special case: account:reorder coalesces pending reorder payloads by account id
@@ -662,6 +676,16 @@ export function getPendingOperationIds(): Set<number> {
     }
   }
   return result;
+}
+
+export function hasPendingUserMutations(): boolean {
+  return useOutboxStore
+    .getState()
+    .items.some(
+      item =>
+        item.kind.startsWith('user:') &&
+        (item.status === 'pending' || item.status === 'syncing'),
+    );
 }
 
 export async function hydrateOutboxForUser(userKey: string): Promise<OutboxItem[]> {

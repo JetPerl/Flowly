@@ -10,6 +10,7 @@ import type {
   AuthResponse,
   ChangePasswordRequest,
   DeleteAccountRequest,
+  ForgotPasswordRequest,
   LoginRequest,
   RefreshTokenRequest,
   RegisterRequest,
@@ -105,4 +106,11 @@ export async function deleteCurrentUserAccount(data: DeleteAccountRequest): Prom
     refreshOnlyOnBearerChallenge: true,
   });
   await clearSessionTokens(false);
+}
+
+export async function requestPasswordReset(data: ForgotPasswordRequest): Promise<void> {
+  await apiRequest<void>('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }

@@ -1,5 +1,14 @@
-import React, { memo, useCallback, type ComponentProps } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
+import React, { memo, useCallback, useState, type ComponentProps } from 'react';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -32,7 +41,12 @@ import {
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { APP_FONT_FAMILY, HERO_CONTROL_SURFACE, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  HERO_CONTROL_SURFACE,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 
 const ACTION_PRESS_IN_SPRING = { damping: 15, stiffness: 340, mass: 0.52 };
 const ACTION_PRESS_OUT_SPRING = { damping: 16, stiffness: 260, mass: 0.58 };
@@ -217,67 +231,206 @@ const QuickActionMenuCircleButton = memo(function QuickActionMenuCircleButtonInn
   );
 });
 
+function mapSystemImageToIonicon(systemImage: string): keyof typeof Ionicons.glyphMap {
+  switch (systemImage) {
+    case 'doc.text':
+      return 'document-text-outline';
+    case 'dollarsign.arrow.circlepath':
+      return 'swap-horizontal-outline';
+    case 'paintpalette':
+      return 'color-palette-outline';
+    case 'trash':
+      return 'trash-outline';
+    case 'plus':
+      return 'add-circle-outline';
+    default:
+      return 'ellipsis-horizontal-circle-outline';
+  }
+}
+
 export const QuickActions: React.FC<QuickActionsProps> = ({
   actions,
   iconColor,
 }) => {
   const colors = useThemeColors();
+  const modalPalette = useModalPalette();
+  const insets = useSafeAreaInsets();
+  const [activeFallbackAction, setActiveFallbackAction] = useState<QuickActionItem | null>(null);
   const resolvedIconColor = iconColor ?? HERO_CONTROL_SURFACE.foreground;
   const circleBg = colors.isDark
     ? HERO_CONTROL_SURFACE.backgroundDark
     : HERO_CONTROL_SURFACE.backgroundLight;
 
   const openFallbackMenu = useCallback((action: QuickActionItem) => {
-    const sections = action.menuSections ?? [];
-    const buttons: Array<{
-      text: string;
-      style?: 'default' | 'cancel' | 'destructive';
-      onPress?: () => void;
-    }> = [];
-
-    for (const section of sections) {
-      for (const entry of section) {
-        if (entry.disabled) continue;
-        buttons.push({
-          text: entry.label,
-          style: entry.role === 'destructive' ? 'destructive' : 'default',
-          onPress: entry.onPress,
-        });
-      }
-    }
-    buttons.push({ text: 'Отмена', style: 'cancel' });
-    Alert.alert(action.label, undefined, buttons);
+    setActiveFallbackAction(action);
   }, []);
 
-  return (
-    <View style={styles.row}>
-      {actions.map(action => {
-        const hasMenu = Boolean(action.menuSections && action.menuSections.length > 0);
+  const closeFallbackMenu = useCallback(() => {
+    setActiveFallbackAction(null);
+  }, []);
 
-        if (hasMenu && Platform.OS === 'ios') {
+  const handleFallbackItemPress = useCallback((entry: QuickActionMenuItem) => {
+    if (entry.disabled) return;
+    setActiveFallbackAction(null);
+    entry.onPress();
+  }, []);
+
+  const fallbackSections = activeFallbackAction?.menuSections ?? [];
+  const sheetBottomPadding = Math.max(insets.bottom, 16) + 8;
+  const cardBorderStyle = modalPalette.isDark
+    ? undefined
+    : { borderWidth: StyleSheet.hairlineWidth, borderColor: modalPalette.blockBorder };
+
+  return (
+    <>
+      <View style={styles.row}>
+        {actions.map(action => {
+          const hasMenu = Boolean(action.menuSections && action.menuSections.length > 0);
+
+          if (hasMenu && Platform.OS === 'ios') {
+            return (
+              <QuickActionMenuCircleButton
+                key={action.key}
+                action={action}
+                iconColor={resolvedIconColor}
+                isDark={colors.isDark}
+                circleBg={circleBg}
+              />
+            );
+          }
+
           return (
-            <QuickActionMenuCircleButton
+            <QuickActionCircleButton
               key={action.key}
               action={action}
               iconColor={resolvedIconColor}
               isDark={colors.isDark}
               circleBg={circleBg}
+              onPress={hasMenu ? () => openFallbackMenu(action) : action.onPress}
             />
           );
-        }
+        })}
+      </View>
 
-        return (
-          <QuickActionCircleButton
-            key={action.key}
-            action={action}
-            iconColor={resolvedIconColor}
-            isDark={colors.isDark}
-            circleBg={circleBg}
-            onPress={hasMenu ? () => openFallbackMenu(action) : action.onPress}
-          />
-        );
-      })}
-    </View>
+      {Platform.OS !== 'ios' ? (
+        <Modal
+          visible={Boolean(activeFallbackAction)}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={closeFallbackMenu}
+        >
+          <View style={styles.sheetRoot}>
+            <Pressable
+              style={styles.sheetBackdrop}
+              onPress={closeFallbackMenu}
+              accessibilityRole="button"
+              accessibilityLabel="Закрыть меню"
+            />
+            <View
+              style={[
+                styles.sheetContainer,
+                {
+                  backgroundColor: modalPalette.background,
+                  paddingBottom: sheetBottomPadding,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.sheetHandle,
+                  {
+                    backgroundColor: modalPalette.isDark
+                      ? 'rgba(255, 255, 255, 0.28)'
+                      : 'rgba(15, 23, 42, 0.18)',
+                  },
+                ]}
+              />
+
+              <View style={styles.sheetSections}>
+                {fallbackSections.map((section, sectionIndex) => (
+                  <View
+                    key={`${activeFallbackAction?.key ?? 'menu'}-section-${sectionIndex}`}
+                    style={[
+                      styles.sheetCard,
+                      { backgroundColor: modalPalette.block },
+                      cardBorderStyle,
+                    ]}
+                  >
+                    {section.map((entry, entryIndex) => {
+                      const isDestructive = entry.role === 'destructive';
+                      const rowColor = isDestructive
+                        ? colors.danger
+                        : entry.disabled
+                          ? modalPalette.textSecondary
+                          : modalPalette.textPrimary;
+
+                      return (
+                        <View key={entry.key}>
+                          {entryIndex > 0 ? (
+                            <View
+                              style={[
+                                styles.sheetDivider,
+                                { backgroundColor: modalPalette.blockBorder },
+                              ]}
+                            />
+                          ) : null}
+                          <TouchableOpacity
+                            activeOpacity={0.65}
+                            disabled={entry.disabled}
+                            onPress={() => handleFallbackItemPress(entry)}
+                            accessibilityRole="button"
+                            accessibilityLabel={entry.label}
+                            accessibilityState={{ disabled: Boolean(entry.disabled) }}
+                            style={[
+                              styles.sheetRow,
+                              entry.disabled ? styles.sheetRowDisabled : undefined,
+                            ]}
+                          >
+                            <Ionicons
+                              name={mapSystemImageToIonicon(entry.systemImage)}
+                              size={21}
+                              color={rowColor}
+                            />
+                            <Text
+                              style={[styles.sheetRowLabel, { color: rowColor }]}
+                              numberOfLines={1}
+                            >
+                              {entry.label}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ))}
+
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={closeFallbackMenu}
+                  accessibilityRole="button"
+                  accessibilityLabel="Отмена"
+                  style={[
+                    styles.sheetCancelCard,
+                    { backgroundColor: modalPalette.block },
+                    cardBorderStyle,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sheetCancelLabel,
+                      { color: modalPalette.textPrimary },
+                    ]}
+                  >
+                    Отмена
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </>
   );
 };
 
@@ -316,5 +469,66 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
     textAlign: 'center',
     color: HERO_CONTROL_SURFACE.foreground,
+  },
+  sheetRoot: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.48)',
+  },
+  sheetContainer: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetSections: {
+    gap: 12,
+  },
+  sheetCard: {
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+  },
+  sheetRowDisabled: {
+    opacity: 0.45,
+  },
+  sheetRowLabel: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '500',
+    flex: 1,
+  },
+  sheetDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 51,
+  },
+  sheetCancelCard: {
+    borderRadius: 16,
+    paddingVertical: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetCancelLabel: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
   },
 });

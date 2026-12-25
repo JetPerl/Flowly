@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { getIsOnline, isOfflineOrNetworkError, savePendingReceiptPhoto } from '@/core/offline';
+import { savePendingReceiptPhoto } from '@/core/offline';
 import { uploadImageFile } from '@/services/http';
 
 export type ImagePickSource = 'library' | 'camera';
@@ -115,25 +115,7 @@ export async function pickAndPrepareReceiptPhoto(
   const picked = await pickAndCompressAsset(source);
   if (picked.status !== 'ready') return picked;
 
-  onLocalPreview?.(picked.uri);
-
-  if (!getIsOnline()) {
-    const savedLocalUri = await savePendingReceiptPhoto(picked.uri);
-    return { status: 'local', localUri: savedLocalUri };
-  }
-
-  try {
-    const uploadRes = await uploadImageFile(picked.uri);
-    return {
-      status: 'uploaded',
-      localUri: picked.uri,
-      remoteUrl: uploadRes?.url ?? null,
-    };
-  } catch (err) {
-    if (isOfflineOrNetworkError(err)) {
-      const savedLocalUri = await savePendingReceiptPhoto(picked.uri);
-      return { status: 'local', localUri: savedLocalUri };
-    }
-    throw err;
-  }
+  const savedLocalUri = await savePendingReceiptPhoto(picked.uri);
+  onLocalPreview?.(savedLocalUri);
+  return { status: 'local', localUri: savedLocalUri };
 }

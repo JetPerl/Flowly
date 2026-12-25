@@ -5,7 +5,7 @@ import {
   reorderConverterCurrencies,
 } from './converterHelpers';
 
-const STORAGE_KEY = 'flowly:converterCurrencies';
+export const CONVERTER_STORAGE_KEY = 'flowly:converterCurrencies';
 
 export interface ConverterStoreState {
   currencies: string[];
@@ -16,10 +16,11 @@ export interface ConverterStoreState {
   removeCurrency: (code: string) => void;
   reorderCurrencies: (nextOrder: string[]) => void;
   clearLastAdded: () => void;
+  reset: () => Promise<void>;
 }
 
 function persistCurrencies(currencies: string[]): void {
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(currencies)).catch(err => {
+  AsyncStorage.setItem(CONVERTER_STORAGE_KEY, JSON.stringify(currencies)).catch(err => {
     console.warn('Не удалось сохранить список валют конвертера', err);
   });
 }
@@ -32,7 +33,7 @@ export const useConverterStore = create<ConverterStoreState>((set, get) => ({
   hydrate: async (mainCurrency: string) => {
     if (get().hydrated) return;
     try {
-      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      const stored = await AsyncStorage.getItem(CONVERTER_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
@@ -92,6 +93,15 @@ export const useConverterStore = create<ConverterStoreState>((set, get) => ({
   clearLastAdded: () => {
     if (get().lastAddedCurrency !== null) {
       set({ lastAddedCurrency: null });
+    }
+  },
+
+  reset: async () => {
+    set({ currencies: [], hydrated: false, lastAddedCurrency: null });
+    try {
+      await AsyncStorage.removeItem(CONVERTER_STORAGE_KEY);
+    } catch (err) {
+      console.warn('Не удалось очистить список валют конвертера', err);
     }
   },
 }));

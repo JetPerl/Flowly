@@ -2,9 +2,21 @@ export {
   checkConnectivityNow,
   deriveIsOnline,
   getIsOnline,
+  getIsServerReachable,
   initNetworkMonitor,
+  probeServerReachability,
   useNetworkStore,
 } from './networkMonitor';
+export {
+  cacheRemoteMedia,
+  clearAllCachedMedia,
+  getCachedMediaUriSync,
+  hydrateMediaCache,
+  normalizeMediaCacheKey,
+  registerCachedMediaMapping,
+  resolveMediaUriSync,
+  saveLocalMediaCopy,
+} from './mediaCache';
 export {
   clearAllPendingReceiptPhotos,
   deletePendingReceiptPhoto,
@@ -33,6 +45,7 @@ export {
   createEmptyIdMap,
   getOutboxStorageKey,
   getPendingOperationIds,
+  hasPendingUserMutations,
   hydrateOutboxForUser,
   persistOutboxNow,
   useOutboxStore,
@@ -61,7 +74,11 @@ export {
   optimisticUpdateCategory,
   optimisticUpdateTag,
 } from './optimisticCache';
-export { isOfflineOrNetworkError, runOutboxSync } from './syncEngine';
+export {
+  AUTH_PROFILE_SYNCED_EVENT,
+  isOfflineOrNetworkError,
+  runOutboxSync,
+} from './syncEngine';
 export { prefetchOfflineWarmData } from './prefetchWarmData';
 export {
   __resetTempIdGeneratorForTests,

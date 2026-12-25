@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -35,7 +35,13 @@ import {
   useThemeColors,
   type ThemeColors,
 } from '@/shared/theme';
-import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
+import {
+  createModalHeaderButtons,
+  getModalSaveAccentColor,
+  PickerListSkeleton,
+  SearchEmptyStateCard,
+  useToast,
+} from '@/shared/ui';
 import type { AccountResponse } from '@/types/account';
 import { getCurrencySymbol } from '@/utils/currency';
 
@@ -440,9 +446,13 @@ export default function TransactionAccountScreen() {
       />
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          <PickerListSkeleton rows={5} showSubtitle showTrailing />
+        </ScrollView>
       ) : accountsQuery.isError && accounts.length === 0 ? (
         <View style={styles.center}>
           <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
@@ -466,13 +476,15 @@ export default function TransactionAccountScreen() {
           indicatorStyle={colors.isDark ? 'white' : 'black'}
         >
           {visibleAccounts.length === 0 ? (
-            <View style={styles.emptyWrap}>
-              <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
-                {normalizedQuery
-                  ? 'Ничего не найдено'
-                  : 'Счета отсутствуют. Нажмите «+», чтобы создать новый.'}
-              </Text>
-            </View>
+            normalizedQuery ? (
+              <SearchEmptyStateCard query={searchQuery} variant="modal" />
+            ) : (
+              <View style={styles.emptyWrap}>
+                <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
+                  Счета отсутствуют. Нажмите «+», чтобы создать новый.
+                </Text>
+              </View>
+            )
           ) : (
             <View
               style={[

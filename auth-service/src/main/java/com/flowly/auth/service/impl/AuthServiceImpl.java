@@ -9,6 +9,7 @@ import com.flowly.auth.exception.DownstreamServiceException;
 import com.flowly.auth.exception.InvalidCredentialsException;
 import com.flowly.auth.model.request.ChangePasswordRequest;
 import com.flowly.auth.model.request.DeleteAccountRequest;
+import com.flowly.auth.model.request.ForgotPasswordRequest;
 import com.flowly.auth.model.request.LoginRequest;
 import com.flowly.auth.model.request.LogoutRequest;
 import com.flowly.auth.model.request.RefreshTokenRequest;
@@ -161,6 +162,14 @@ public class AuthServiceImpl implements AuthService {
                 keycloakId,
                 email
         );
+    }
+
+    @Override
+    public void requestPasswordReset(ForgotPasswordRequest request) {
+        String normalizedEmail = normalizeEmail(request.email());
+        keycloakAuthClient.findUserIdByEmail(normalizedEmail)
+                .ifPresent(keycloakAuthClient::sendResetPasswordEmail);
+        auditLogger.passwordResetRequested(normalizedEmail);
     }
 
     @Override

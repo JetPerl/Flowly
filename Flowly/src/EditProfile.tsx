@@ -1062,55 +1062,60 @@ const EditProfile = () => {
             )}
           </View>
 
-          <Pressable
-            onPress={handleOpenCitizenshipPicker}
-            disabled={saving}
-            accessibilityRole="button"
-            accessibilityLabel="Гражданство"
-            style={[styles.fieldCard, { backgroundColor: inputSurfaceBg }]}
-          >
-            <View style={styles.fieldCol}>
-              <Animated.Text
-                pointerEvents="none"
-                numberOfLines={1}
-                style={[
-                  styles.floatingLabel,
-                  { color: pagePalette.textSecondary },
-                  countryLabelAnimatedStyle,
-                ]}
-              >
-                Гражданство
-              </Animated.Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.fieldValueText, { color: pagePalette.textPrimary }]}
-              >
-                {country}
-              </Text>
-            </View>
+          <View style={styles.emailBlock}>
+            <Pressable
+              onPress={handleOpenCitizenshipPicker}
+              disabled={saving}
+              accessibilityRole="button"
+              accessibilityLabel="Гражданство"
+              style={[styles.fieldCard, { backgroundColor: inputSurfaceBg }]}
+            >
+              <View style={styles.fieldCol}>
+                <Animated.Text
+                  pointerEvents="none"
+                  numberOfLines={1}
+                  style={[
+                    styles.floatingLabel,
+                    { color: pagePalette.textSecondary },
+                    countryLabelAnimatedStyle,
+                  ]}
+                >
+                  Гражданство
+                </Animated.Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.fieldValueText, { color: pagePalette.textPrimary }]}
+                >
+                  {country}
+                </Text>
+              </View>
 
-            {country.trim().length > 0 ? (
-              <Pressable
-                onPress={() => {
-                  dirtyFieldsRef.current.country = true;
-                  setCountry('');
-                }}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Очистить гражданство"
-                style={[styles.clearBtn, { backgroundColor: clearBtnBg }]}
-              >
-                <Ionicons name="close" size={14} color={clearIconColor} />
-              </Pressable>
-            ) : (
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={pagePalette.textSecondary}
-                style={styles.trailingIcon}
-              />
-            )}
-          </Pressable>
+              {country.trim().length > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    dirtyFieldsRef.current.country = true;
+                    setCountry('');
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Очистить гражданство"
+                  style={[styles.clearBtn, { backgroundColor: clearBtnBg }]}
+                >
+                  <Ionicons name="close" size={14} color={clearIconColor} />
+                </Pressable>
+              ) : (
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={pagePalette.textSecondary}
+                  style={styles.trailingIcon}
+                />
+              )}
+            </Pressable>
+            <Text style={[styles.helperText, { color: pagePalette.textSecondary }]}>
+              Укажите все имеющиеся у вас гражданства. Эта информация необходима для соблюдения требований местного законодательства.
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </View>

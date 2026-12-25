@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Platform,
   Pressable,
@@ -29,7 +28,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { getPendingOperationIds, isTempId, useOutboxStore } from '@/core/offline';
 import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
 import {
   MONTH_BAR_HEIGHT,
@@ -44,6 +42,11 @@ import {
   type MonthTabItem,
 } from '@/features/operations';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  OperationsListFooterSkeleton,
+  OperationsListSkeleton,
+  SearchEmptyStateCard,
+} from '@/shared/ui';
 import { OperationIcon } from './components/operations';
 import { getOperationTitle, type HistoryItem } from './utils';
 
@@ -563,12 +566,6 @@ const AllAccountsScreen = () => {
     [colors.isDark],
   );
 
-  const outboxItems = useOutboxStore(s => s.items);
-  const pendingOpIds = useMemo(() => {
-    void outboxItems;
-    return getPendingOperationIds();
-  }, [outboxItems]);
-
   const renderOperationRow = useCallback(
     (item: HistoryItem) => {
       const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
@@ -581,8 +578,7 @@ const AllAccountsScreen = () => {
       const orgAndNote = formatOperationOrgAndNote(item);
       const transferFromLabel = item.transferFromLabel || item.amountLabel;
       const transferToLabel = item.transferToLabel || '';
-      const isPendingSync = isTempId(item.id) || pendingOpIds.has(Number(item.id));
-      const hasFlags = Boolean(item.photoUrl || item.isPinned || isPendingSync);
+      const hasFlags = Boolean(item.photoUrl || item.isPinned);
 
       return (
         <TouchableOpacity
@@ -610,13 +606,6 @@ const AllAccountsScreen = () => {
                 </Text>
                 {hasFlags ? (
                   <View style={styles.historyFlags}>
-                    {isPendingSync ? (
-                      <Ionicons
-                        name="cloud-upload-outline"
-                        size={14}
-                        color={secondaryTextColor}
-                      />
-                    ) : null}
                     {item.photoUrl ? (
                       <Ionicons
                         name="camera"
@@ -685,7 +674,6 @@ const AllAccountsScreen = () => {
       colors.income,
       colors.textMain,
       openOperationInModal,
-      pendingOpIds,
       secondaryTextColor,
     ],
   );
@@ -898,23 +886,17 @@ const AllAccountsScreen = () => {
 
   const listEmpty = useMemo(() => {
     if (loading) {
-      return (
-        <View style={styles.emptyState}>
-          <ActivityIndicator size="small" color={secondaryTextColor} />
-          <Text style={[styles.emptyText, { color: secondaryTextColor }]}>
-            Загружаем историю...
-          </Text>
-        </View>
-      );
+      return <OperationsListSkeleton groups={2} rowsPerGroup={4} />;
     }
-    if (hasQuery || hasActiveFilter) {
+    if (hasQuery) {
+      return <SearchEmptyStateCard query={searchQuery} variant="page" />;
+    }
+    if (hasActiveFilter) {
       return (
-        <View style={styles.emptyState}>
-          <Ionicons name="search" size={28} color={secondaryTextColor} />
-          <Text style={[styles.emptyText, { color: secondaryTextColor }]}>
-            Ничего не найдено
-          </Text>
-        </View>
+        <SearchEmptyStateCard
+          variant="page"
+          subtitle="По выбранным фильтрам ничего не найдено"
+        />
       );
     }
     return (
@@ -932,15 +914,11 @@ const AllAccountsScreen = () => {
         </Text>
       </View>
     );
-  }, [colors.iconSurface, hasActiveFilter, hasQuery, loading, secondaryTextColor]);
+  }, [colors.iconSurface, hasActiveFilter, hasQuery, loading, searchQuery, secondaryTextColor]);
 
   const listFooter = useMemo(() => {
     if (loadingMore) {
-      return (
-        <View style={styles.footerWrap}>
-          <ActivityIndicator size="small" color={secondaryTextColor} />
-        </View>
-      );
+      return <OperationsListFooterSkeleton />;
     }
     if (loadMoreError && hasNextPage) {
       return (
@@ -976,7 +954,6 @@ const AllAccountsScreen = () => {
     loadMoreError,
     loadingMore,
     pagePalette.textPrimary,
-    secondaryTextColor,
     sections.length,
   ]);
 

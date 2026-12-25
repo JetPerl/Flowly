@@ -11,7 +11,7 @@ import {
 
 export { API_BASE_URL, API_PREFIX };
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 10_000;
 export const MULTIPART_TIMEOUT_MS = 130_000;
 
 let refreshInFlightPromise: Promise<string | null> | null = null;
@@ -21,7 +21,8 @@ function isAuthEndpoint(path: string): boolean {
     path.endsWith('/auth/login') ||
     path.endsWith('/auth/register') ||
     path.endsWith('/auth/refresh') ||
-    path.endsWith('/auth/logout')
+    path.endsWith('/auth/logout') ||
+    path.endsWith('/auth/forgot-password')
   );
 }
 

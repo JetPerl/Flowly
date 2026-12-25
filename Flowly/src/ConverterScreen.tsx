@@ -50,9 +50,14 @@ import {
   type KeypadKey,
 } from '@/features/transactions/domain/amountCalculator';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
-import { getModalSaveAccentColor } from '@/shared/ui';
 import {
-  getCurrencyFlag,
+  ConverterRowsSkeleton,
+  getModalSaveAccentColor,
+  Skeleton,
+  SkeletonGroup,
+} from '@/shared/ui';
+import CountryFlagIcon from '@/components/CountryFlagIcon';
+import {
   getCurrencyName,
   getCurrencySymbol,
 } from '@/utils/currency';
@@ -72,6 +77,7 @@ interface ConverterCurrencyRowProps {
   isFocused: boolean;
   isEditing: boolean;
   canDelete: boolean;
+  loadingValue?: boolean;
   editProgress: SharedValue<number>;
   textMain: string;
   secondaryTextColor: string;
@@ -90,6 +96,7 @@ const ConverterCurrencyRow = memo(function ConverterCurrencyRowInner({
   isFocused,
   isEditing,
   canDelete,
+  loadingValue = false,
   editProgress,
   textMain,
   secondaryTextColor,
@@ -101,8 +108,6 @@ const ConverterCurrencyRow = memo(function ConverterCurrencyRowInner({
   onLongPress,
   onDelete,
 }: ConverterCurrencyRowProps) {
-  const flag = getCurrencyFlag(code);
-  const showFlagEmoji = Boolean(flag && flag !== '🌍');
   const name = getCurrencyName(code);
   const symbol = getCurrencySymbol(code);
 
@@ -166,15 +171,14 @@ const ConverterCurrencyRow = memo(function ConverterCurrencyRowInner({
         </TouchableOpacity>
       </Animated.View>
 
-      <View style={[styles.flagCircle, { backgroundColor: iconSurface }]}>
-        {showFlagEmoji ? (
-          <Text style={styles.flagEmoji}>{flag}</Text>
-        ) : (
-          <Text style={[styles.flagFallbackSymbol, { color: textMain }]}>
-            {symbol}
-          </Text>
-        )}
-      </View>
+      <CountryFlagIcon
+        currencyCode={code}
+        size={40}
+        backgroundColor={iconSurface}
+        fallbackText={symbol}
+        fallbackTextStyle={[styles.flagFallbackSymbol, { color: textMain }]}
+        style={styles.flagIcon}
+      />
 
       <View style={styles.currencyMeta}>
         <Text
@@ -203,6 +207,10 @@ const ConverterCurrencyRow = memo(function ConverterCurrencyRowInner({
             </View>
           </Sortable.Handle>
         </Animated.View>
+      ) : loadingValue && !isFocused ? (
+        <View style={styles.valueSkeletonWrap}>
+          <Skeleton width={68} height={22} borderRadius={6} />
+        </View>
       ) : (
         <View
           style={[
@@ -708,6 +716,7 @@ const ConverterScreen = () => {
   );
 
   const keyExtractor = useCallback((code: string) => code, []);
+  const isRatesLoading = ratesQuery.isLoading && !ratesQuery.data;
 
   const renderSortableItem = useCallback<SortableGridRenderItem<string>>(
     ({ item: code }) => (
@@ -717,6 +726,7 @@ const ConverterScreen = () => {
         isFocused={false}
         isEditing={isEditing}
         canDelete={canDelete}
+        loadingValue={isRatesLoading}
         editProgress={editProgress}
         textMain={colors.textMain}
         secondaryTextColor={secondaryTextColor}
@@ -740,6 +750,7 @@ const ConverterScreen = () => {
       handleLongPressRow,
       handleSelectRow,
       isEditing,
+      isRatesLoading,
       secondaryTextColor,
       underlineActiveColor,
       underlineDefaultColor,
@@ -801,7 +812,9 @@ const ConverterScreen = () => {
               },
             ]}
           >
-            {isEditing ? (
+            {!hydrated ? (
+              <ConverterRowsSkeleton count={4} />
+            ) : isEditing ? (
               <Sortable.Grid
                 columns={1}
                 data={currencies}
@@ -818,6 +831,30 @@ const ConverterScreen = () => {
                 hapticsEnabled
                 onDragEnd={handleReorder}
               />
+            ) : isRatesLoading ? (
+              <SkeletonGroup tone="surface">
+                {currencies.map(code => (
+                  <ConverterCurrencyRow
+                    key={code}
+                    code={code}
+                    displayValue={getDisplayValueForCode(code)}
+                    isFocused={code === activeCurrency && keypadVisible}
+                    isEditing={false}
+                    canDelete={canDelete}
+                    loadingValue
+                    editProgress={editProgress}
+                    textMain={colors.textMain}
+                    secondaryTextColor={secondaryTextColor}
+                    iconSurface={colors.iconSurface}
+                    dangerColor={colors.danger}
+                    underlineDefaultColor={underlineDefaultColor}
+                    underlineActiveColor={underlineActiveColor}
+                    onPress={handleSelectRow}
+                    onLongPress={handleLongPressRow}
+                    onDelete={handleDeleteRow}
+                  />
+                ))}
+              </SkeletonGroup>
             ) : (
               currencies.map(code => (
                 <ConverterCurrencyRow
@@ -962,19 +999,8 @@ const styles = StyleSheet.create({
   deleteButtonDisabled: {
     opacity: 0.3,
   },
-  flagCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
+  flagIcon: {
     marginRight: 12,
-  },
-  flagEmoji: {
-    fontSize: Platform.OS === 'ios' ? 50 : 30,
-    lineHeight: Platform.OS === 'ios' ? 54 : 36,
-    textAlign: 'center',
   },
   flagFallbackSymbol: {
     fontFamily: APP_FONT_FAMILY,
@@ -1013,6 +1039,11 @@ const styles = StyleSheet.create({
   valueUnderlineWrap: {
     maxWidth: 148,
     paddingBottom: 2,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  valueSkeletonWrap: {
+    minWidth: 68,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },

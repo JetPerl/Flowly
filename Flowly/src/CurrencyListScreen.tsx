@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Platform,
   View,
   Text,
   StyleSheet,
@@ -10,9 +9,11 @@ import {
 } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useMainCurrency } from '@/currency/CurrencyContext';
+import { CURRENCY_FAVORITES_STORAGE_KEY } from '@/currency/currencyStorage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Octicons from '@expo/vector-icons/Octicons';
+import CountryFlagIcon from '@/components/CountryFlagIcon';
 import {
   APP_FONT_FAMILY,
   MODAL_TYPOGRAPHY,
@@ -20,7 +21,7 @@ import {
   usePagePalette,
   useThemeColors,
 } from '@/shared/theme';
-import { getCurrencyFlag } from '@/utils/currency';
+import { SearchEmptyStateCard } from '@/shared/ui';
 
 export type CurrencyItem = {
   code: string;
@@ -85,8 +86,6 @@ export const BASE_CURRENCIES: CurrencyItem[] = [
   { code: 'XOF', name: 'Западноафриканский франк CFA', symbol: 'CFA' },
 ];
 
-const FAVORITES_KEY = 'flowly:currencyFavorites';
-
 export interface CurrencyListScreenProps {
   selectedCurrency?: string;
   excludeCurrencies?: readonly string[];
@@ -150,7 +149,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     let cancelled = false;
     const load = async () => {
       try {
-        const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+        const stored = await AsyncStorage.getItem(CURRENCY_FAVORITES_STORAGE_KEY);
         if (stored && !cancelled && !favoritesDirtyRef.current) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
@@ -210,7 +209,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
       } else {
         next.add(code);
       }
-      AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(next))).catch(e => {
+      AsyncStorage.setItem(CURRENCY_FAVORITES_STORAGE_KEY, JSON.stringify(Array.from(next))).catch(e => {
         console.warn('Не удалось сохранить избранные валюты', e);
       });
       return next;
@@ -238,8 +237,6 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     const isFavorite = favorites.has(item.code);
     const isSelected = excludedSet ? false : selectedCode === item.code;
     const isLast = index === list.length - 1;
-    const flag = getCurrencyFlag(item.code);
-    const showFlagEmoji = Boolean(flag && flag !== '🌍');
 
     return (
       <TouchableOpacity
@@ -265,15 +262,14 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
             color={isFavorite ? selectedBadgeBg : starInactiveColor}
           />
         </TouchableOpacity>
-        <View style={[styles.flagCircle, { backgroundColor: colors.iconSurface }]}>
-          {showFlagEmoji ? (
-            <Text style={styles.flagEmoji}>{flag}</Text>
-          ) : (
-            <Text style={[styles.flagFallbackSymbol, { color: primaryTextColor }]}>
-              {item.symbol}
-            </Text>
-          )}
-        </View>
+        <CountryFlagIcon
+          currencyCode={item.code}
+          size={44}
+          backgroundColor={colors.iconSurface}
+          fallbackText={item.symbol}
+          fallbackTextStyle={[styles.flagFallbackSymbol, { color: primaryTextColor }]}
+          style={styles.flagIcon}
+        />
         <View style={styles.nameWrapper}>
           <Text
             numberOfLines={2}
@@ -320,6 +316,13 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
         keyboardShouldPersistTaps="handled"
         indicatorStyle={colors.isDark ? 'white' : 'black'}
       >
+        {filtered.length === 0 && query.trim().length > 0 ? (
+          <SearchEmptyStateCard
+            query={query}
+            variant={isPageVariant ? 'page' : 'modal'}
+            style={styles.searchEmptyCard}
+          />
+        ) : null}
         {favoriteList.length > 0 && (
           <>
             <Text style={[styles.sectionTitle, { color: secondaryTextColor }]}>Избранные</Text>
@@ -374,6 +377,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
+  searchEmptyCard: {
+    marginHorizontal: 16,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -385,19 +391,8 @@ const styles = StyleSheet.create({
     marginRight: 12,
     alignItems: 'center',
   },
-  flagCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
+  flagIcon: {
     marginRight: 12,
-  },
-  flagEmoji: {
-    fontSize: Platform.OS === 'ios' ? 56 : 34,
-    lineHeight: Platform.OS === 'ios' ? 60 : 40,
-    textAlign: 'center',
   },
   flagFallbackSymbol: {
     fontFamily: APP_FONT_FAMILY,
