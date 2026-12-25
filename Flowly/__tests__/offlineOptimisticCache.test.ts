@@ -263,5 +263,51 @@ describe('offlineOptimisticCache', () => {
     expect(qc.getQueryData<AccountResponse>(queryKeys.accounts.detail(1))?.sortOrder).toBe(2);
     expect(qc.getQueryData<AccountResponse>(queryKeys.accounts.detail(2))?.sortOrder).toBe(1);
   });
+
+  it('converts cross-currency operation amounts into account currency on create, patch, and delete', () => {
+    qc.setQueryData<Record<string, number>>(queryKeys.rates.all, {
+      BYN: 1,
+      USD: 3.2,
+    });
+
+    // 10 USD expense on BYN account (balance 1000) -> -32 BYN -> 968 BYN
+    optimisticCreateOperation(
+      qc,
+      {
+        type: 'EXPENSE',
+        amount: 10,
+        currency: 'USD',
+        accountId: 1,
+        dateTime: '2026-12-23T12:00:00Z',
+      },
+      -20,
+    );
+    expect(qc.getQueryData<AccountResponse[]>(queryKeys.accounts.all)?.find(a => a.id === 1)?.balance).toBe(968);
+
+    // Patch to 20 USD -> -64 BYN total -> 936 BYN
+    optimisticPatchOperation(qc, -20, { amount: 20 });
+    expect(qc.getQueryData<AccountResponse[]>(queryKeys.accounts.all)?.find(a => a.id === 1)?.balance).toBe(936);
+
+    // Delete -> restores to 1000 BYN
+    optimisticDeleteOperation(qc, -20);
+    expect(qc.getQueryData<AccountResponse[]>(queryKeys.accounts.all)?.find(a => a.id === 1)?.balance).toBe(1000);
+
+    // Transfer 320 BYN -> USD account without explicit targetAmount -> +100 USD
+    optimisticCreateOperation(
+      qc,
+      {
+        type: 'TRANSFER',
+        amount: 320,
+        currency: 'BYN',
+        accountId: 1,
+        relatedAccountId: 2,
+        dateTime: '2026-12-23T14:00:00Z',
+      },
+      -21,
+    );
+    const afterTransfer = qc.getQueryData<AccountResponse[]>(queryKeys.accounts.all);
+    expect(afterTransfer?.find(a => a.id === 1)?.balance).toBe(680);
+    expect(afterTransfer?.find(a => a.id === 2)?.balance).toBe(300);
+  });
 });
 

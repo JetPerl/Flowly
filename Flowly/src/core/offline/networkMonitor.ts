@@ -3,21 +3,40 @@ import { create } from 'zustand';
 
 export interface NetworkState {
   isOnline: boolean;
+  isServerReachable: boolean;
   lastSyncedAt: number | null;
   setOnline: (online: boolean) => void;
+  setServerReachable: (reachable: boolean) => void;
   markSynced: (ts?: number) => void;
 }
 
 export const useNetworkStore = create<NetworkState>(set => ({
   isOnline: true,
+  isServerReachable: true,
   lastSyncedAt: null,
   setOnline: (online: boolean) =>
-    set(state => (state.isOnline === online ? state : { isOnline: online })),
+    set(state =>
+      state.isOnline === online && (online || !state.isServerReachable)
+        ? state
+        : {
+            isOnline: online,
+            isServerReachable: online ? state.isServerReachable : false,
+          },
+    ),
+  setServerReachable: (reachable: boolean) =>
+    set(state =>
+      state.isServerReachable === reachable ? state : { isServerReachable: reachable },
+    ),
   markSynced: (ts?: number) => set({ lastSyncedAt: ts ?? Date.now() }),
 }));
 
 export function getIsOnline(): boolean {
   return useNetworkStore.getState().isOnline;
+}
+
+export function getIsServerReachable(): boolean {
+  const state = useNetworkStore.getState();
+  return state.isOnline && state.isServerReachable;
 }
 
 type ExpoNetworkStateLike = {
@@ -72,6 +91,41 @@ export async function checkConnectivityNow(): Promise<boolean> {
     return online;
   } catch {
     return getIsOnline();
+  }
+}
+
+export async function probeServerReachability(timeoutMs = 2500): Promise<boolean> {
+  const online = await checkConnectivityNow();
+  if (!online) {
+    useNetworkStore.getState().setServerReachable(false);
+    return false;
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+  try {
+    if (controller && timeoutMs > 0) {
+      timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { API_BASE_URL, API_PREFIX } = require('@/api/config') as {
+      API_BASE_URL: string;
+      API_PREFIX: string;
+    };
+    await fetch(`${API_BASE_URL}${API_PREFIX}/rates`, {
+      method: 'HEAD',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    useNetworkStore.getState().setServerReachable(true);
+    return true;
+  } catch {
+    useNetworkStore.getState().setServerReachable(false);
+    return false;
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 

@@ -4,6 +4,7 @@ import {
   loginUser,
   logoutAllUserSessions,
   registerUser,
+  requestPasswordReset,
 } from '@/api/auth.api';
 
 const mockSecureStore = new Map<string, string>();
@@ -198,6 +199,18 @@ describe('auth.api', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     expect(mockSecureStore.get('flowly_access_token')).toBe('post-change-access');
     expect(mockSecureStore.get('flowly_refresh_token')).toBe('post-change-refresh');
+  });
+
+  it('requestPasswordReset posts email to /auth/forgot-password', async () => {
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce(makeResponse(204));
+
+    await requestPasswordReset({ email: 'user@flowly.test' });
+
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = (globalThis.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('https://api.flowly.test/api/v1/auth/forgot-password');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ email: 'user@flowly.test' });
   });
 });
 

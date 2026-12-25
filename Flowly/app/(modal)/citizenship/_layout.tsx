@@ -1,6 +1,6 @@
 import React from 'react';
 import { router, Stack } from 'expo-router';
-import { MODAL_TYPOGRAPHY, useModalPalette } from '@/shared/theme';
+import { APP_FONT_FAMILY, MODAL_TYPOGRAPHY, useModalPalette } from '@/shared/theme';
 import { createModalHeaderButtons } from '@/shared/ui';
 
 export default function CitizenshipModalLayout() {
@@ -11,16 +11,28 @@ export default function CitizenshipModalLayout() {
       id="citizenship-stack"
       screenOptions={{
         presentation: 'modal',
-        headerLargeTitle: false,
         headerShown: true,
-        headerTransparent: true,
         headerShadowVisible: false,
+        headerLargeTitleEnabled: true,
+        headerLargeTitleShadowVisible: false,
         headerTintColor: modalPalette.textPrimary,
         headerTitleStyle: {
           ...MODAL_TYPOGRAPHY.headerTitle,
           color: modalPalette.textPrimary,
         },
-        headerStyle: { backgroundColor: 'transparent' },
+        headerLargeTitleStyle: {
+          fontFamily: APP_FONT_FAMILY,
+          fontWeight: '700',
+          color: modalPalette.textPrimary,
+        },
+        headerSearchBarOptions: {
+          placeholder: 'Поиск',
+          placement: 'stacked',
+          hideWhenScrolling: false,
+          textColor: modalPalette.textPrimary,
+          headerIconColor: modalPalette.textSecondary,
+          hintTextColor: modalPalette.textSecondary,
+        },
         contentStyle: { backgroundColor: modalPalette.background },
         ...createModalHeaderButtons({
           tintColor: modalPalette.textPrimary,
@@ -30,4 +42,3 @@ export default function CitizenshipModalLayout() {
     />
   );
 }
-

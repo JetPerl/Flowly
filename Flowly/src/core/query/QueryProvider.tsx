@@ -8,6 +8,7 @@ import {
   prefetchOfflineWarmData,
   runOutboxSync,
   useNetworkStore,
+  useOutboxStore,
 } from '@/core/offline';
 import { AUTH_SESSION_EXPIRED_EVENT } from '@/services/http';
 import { clearQueryCache, queryClient } from './queryClient';
@@ -44,8 +45,17 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     };
 
     const subscription = AppState.addEventListener('change', handleAppStateChange);
+    const retryInterval = setInterval(() => {
+      if (AppState.currentState !== 'active' || !getIsOnline()) return;
+      const hasPending = useOutboxStore.getState().items.some(it => it.status === 'pending');
+      if (hasPending) {
+        void runOutboxSync(queryClient);
+      }
+    }, 30_000);
+
     return () => {
       subscription.remove();
+      clearInterval(retryInterval);
     };
   }, []);
 

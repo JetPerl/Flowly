@@ -3,6 +3,7 @@ package com.flowly.auth.controller.impl;
 import com.flowly.auth.controller.AuthController;
 import com.flowly.auth.model.request.ChangePasswordRequest;
 import com.flowly.auth.model.request.DeleteAccountRequest;
+import com.flowly.auth.model.request.ForgotPasswordRequest;
 import com.flowly.auth.model.request.LoginRequest;
 import com.flowly.auth.model.request.LogoutRequest;
 import com.flowly.auth.model.request.RefreshTokenRequest;
@@ -63,6 +64,14 @@ public class AuthControllerImpl implements AuthController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(authService.changePassword(request));
+    }
+
+    @Override
+    public ResponseEntity<Void> forgotPassword(ForgotPasswordRequest request) {
+        authService.requestPasswordReset(request);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
     }
 
     @Override

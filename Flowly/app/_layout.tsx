@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
@@ -12,6 +12,7 @@ import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { initSentry, wrapRootWithSentry } from '@/core/monitoring';
 import { QueryProvider } from '@/core/query';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { MainCurrencyProvider } from '@/currency/CurrencyContext';
@@ -24,12 +25,14 @@ import {
   useThemeColors,
 } from '@/shared/theme';
 import {
+  AppErrorBoundary,
+  AppLaunchSplash,
   ErrorState,
-  FlowlyLogo,
-  LoadingState,
   ScreenContainer,
   ToastProvider,
 } from '@/shared/ui';
+
+initSentry();
 
 function RootNavigator() {
   const colors = useThemeColors();
@@ -65,7 +68,9 @@ function RootNavigator() {
   useEffect(() => {
     if (initializing || bootstrapError) return;
     const inAuthGroup = segments[0] === '(auth)';
-    if (!isAuthenticated && !inAuthGroup) {
+    const isPublicRoute =
+      segments[0] === 'privacy-policy' || segments[0] === 'terms-of-service';
+    if (!isAuthenticated && !inAuthGroup && !isPublicRoute) {
       router.replace('/(auth)/welcome');
     } else if (isAuthenticated && inAuthGroup) {
       router.replace('/(tabs)');
@@ -73,18 +78,7 @@ function RootNavigator() {
   }, [bootstrapError, initializing, isAuthenticated, router, segments]);
 
   if (initializing) {
-    return (
-      <ScreenContainer>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-          <FlowlyLogo
-            variant="badge"
-            tone={colors.isDark ? 'white' : 'black'}
-            size={64}
-          />
-          <LoadingState style={{ flex: 0 }} />
-        </View>
-      </ScreenContainer>
-    );
+    return <AppLaunchSplash />;
   }
 
   if (bootstrapError) {
@@ -101,6 +95,15 @@ function RootNavigator() {
       </ScreenContainer>
     );
   }
+
+  const rootSegment: string | undefined = segments[0];
+  const inAuthGroup = rootSegment === '(auth)';
+  const isPublicRoute =
+    rootSegment === 'privacy-policy' || rootSegment === 'terms-of-service';
+  const routeMismatch =
+    !rootSegment ||
+    (!isPublicRoute &&
+      ((isAuthenticated && inAuthGroup) || (!isAuthenticated && !inAuthGroup)));
 
   return (
     <ThemeProvider value={navTheme}>
@@ -122,32 +125,61 @@ function RootNavigator() {
           contentStyle: { backgroundColor: colors.baseSurface },
         }}
       >
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Protected guard={!isAuthenticated} redirectTo="/(tabs)">
+          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        </Stack.Protected>
+
+        <Stack.Protected guard={isAuthenticated} redirectTo="/(auth)/welcome">
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="(modal)"
+            options={{
+              presentation: 'modal',
+              headerShown: false,
+              contentStyle: { backgroundColor: modalPalette.background },
+            }}
+          />
+          <Stack.Screen name="all-accounts" />
+          <Stack.Screen name="converter" />
+          <Stack.Screen
+            name="converter-add"
+            options={{
+              presentation: 'formSheet',
+              headerShown: false,
+              sheetAllowedDetents: 'fitToContents',
+              sheetGrabberVisible: true,
+              ...(liquidGlassEnabled ? {} : { sheetCornerRadius: 28 }),
+              contentStyle: {
+                backgroundColor: liquidGlassEnabled
+                  ? 'transparent'
+                  : modalPalette.background,
+              },
+            }}
+          />
+        </Stack.Protected>
+
         <Stack.Screen
-          name="(modal)"
+          name="privacy-policy"
           options={{
-            presentation: 'modal',
-            headerShown: false,
-            contentStyle: { backgroundColor: modalPalette.background },
+            headerShown: true,
+            headerTransparent: true,
+            headerShadowVisible: false,
+            headerBackButtonDisplayMode: 'minimal',
+            headerTitle: '',
           }}
         />
         <Stack.Screen
-          name="converter-add"
+          name="terms-of-service"
           options={{
-            presentation: 'formSheet',
-            headerShown: false,
-            sheetAllowedDetents: 'fitToContents',
-            sheetGrabberVisible: true,
-            ...(liquidGlassEnabled ? {} : { sheetCornerRadius: 28 }),
-            contentStyle: {
-              backgroundColor: liquidGlassEnabled
-                ? 'transparent'
-                : modalPalette.background,
-            },
+            headerShown: true,
+            headerTransparent: true,
+            headerShadowVisible: false,
+            headerBackButtonDisplayMode: 'minimal',
+            headerTitle: '',
           }}
         />
       </Stack>
+      {routeMismatch ? <AppLaunchSplash overlay /> : null}
     </ThemeProvider>
   );
 }
@@ -180,10 +212,14 @@ function RootLayoutContent() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   return (
-    <ThemePreferenceProvider>
-      <RootLayoutContent />
-    </ThemePreferenceProvider>
+    <AppErrorBoundary>
+      <ThemePreferenceProvider>
+        <RootLayoutContent />
+      </ThemePreferenceProvider>
+    </AppErrorBoundary>
   );
 }
+
+export default wrapRootWithSentry(RootLayout);

@@ -1,8 +1,8 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -47,7 +47,13 @@ import {
   type ModalPalette,
   type ThemeColors,
 } from '@/shared/theme';
-import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
+import {
+  createModalHeaderButtons,
+  getModalSaveAccentColor,
+  PickerListSkeleton,
+  SearchEmptyStateCard,
+  useToast,
+} from '@/shared/ui';
 import type { CategoryDto, EditableCategoryType } from '@/types/category';
 
 const DEFAULT_ACCENT = '#2BAF8C';
@@ -1152,9 +1158,17 @@ export default function TransactionCategoryScreen() {
       />
 
       {categoriesQuery.isLoading && visibleTree.length === 0 ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          <PickerListSkeleton
+            rows={7}
+            showSubtitle={false}
+            showSegment={canToggleType}
+          />
+        </ScrollView>
       ) : categoriesQuery.isError && visibleTree.length === 0 ? (
         <View style={styles.center}>
           <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
@@ -1194,11 +1208,15 @@ export default function TransactionCategoryScreen() {
           ) : null}
 
           {visibleTree.length === 0 ? (
-            <View style={styles.emptyWrap}>
-              <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
-                Категории не найдены
-              </Text>
-            </View>
+            isSearching ? (
+              <SearchEmptyStateCard query={search} variant="modal" />
+            ) : (
+              <View style={styles.emptyWrap}>
+                <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
+                  Категории не найдены
+                </Text>
+              </View>
+            )
           ) : null}
 
           {mountedTabs.expense ? (

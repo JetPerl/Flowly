@@ -52,17 +52,11 @@
       <true/>
     </dict>
     <key>NSCameraUsageDescription</key>
-    <string>Allow $(PRODUCT_NAME) to access your camera</string>
+    <string>Приложению нужен доступ к камере, чтобы фотографировать чеки и фото профиля.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Face ID используется для входа в приложение.</string>
-    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>Приложению нужен доступ к геолокации даже при работе в фоновом режиме.</string>
-    <key>NSLocationAlwaysUsageDescription</key>
-    <string>Allow $(PRODUCT_NAME) to access your location</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Приложению нужен доступ к геолокации, чтобы выбирать ваше текущее местоположение на карте.</string>
-    <key>NSMicrophoneUsageDescription</key>
-    <string>Allow $(PRODUCT_NAME) to access your microphone</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Нужен доступ к фотопленке, чтобы сохранять выбранный аватар.</string>
     <key>NSPhotoLibraryUsageDescription</key>
@@ -96,7 +90,7 @@
       <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>UIUserInterfaceStyle</key>
-    <string>Light</string>
+    <string>Automatic</string>
     <key>UIViewControllerBasedStatusBarAppearance</key>
     <false/>
   </dict>

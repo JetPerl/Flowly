@@ -1,269 +1,342 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Stack, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { SECURITY_CODE_LENGTH, sanitizeSecurityCode } from '../../../src/securityCode';
-import { useSecurityCode } from '../../../src/security/SecurityCodeProvider';
+import * as Haptics from 'expo-haptics';
+import { useAuth } from '@/auth/AuthContext';
+import { useAvatar } from '@/avatar/AvatarContext';
 import {
-  APP_FONT_FAMILY,
-  MODAL_TYPOGRAPHY,
-  useModalPalette,
-  useThemeColors,
-} from '@/shared/theme';
+  SECURITY_CODE_LENGTH,
+  sanitizeSecurityCode,
+} from '@/features/security/constants';
+import {
+  SecurityAvatarHeader,
+  SecurityBackdrop,
+  SecurityPinDots,
+  SecurityPinKeypad,
+} from '@/features/security/components/SecurityPinShared';
+import { useSecurityCode } from '@/security/SecurityCodeProvider';
+import { APP_FONT_FAMILY } from '@/shared/theme';
+import { createModalHeaderButtons } from '@/shared/ui';
+
+type SetupStep = 'create' | 'confirm';
 
 export default function SecurityCodeScreen() {
   const router = useRouter();
-  const colors = useThemeColors();
-  const modalPalette = useModalPalette();
+  const params = useLocalSearchParams<{ enableBiometrics?: string }>();
+  const { user } = useAuth();
+  const { avatarUri } = useAvatar();
+  const { enable, setBiometricsEnabled } = useSecurityCode();
 
+  const shouldEnableBiometrics = params.enableBiometrics === '1';
+
+  const [step, setStep] = useState<SetupStep>('create');
   const [code, setCode] = useState('');
+  const [errorText, setErrorText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const inputRef = useRef<any>(null);
-  const { enable } = useSecurityCode();
+
+  const mountedRef = useRef(true);
+  const stepRef = useRef<SetupStep>('create');
+  const firstCodeRef = useRef('');
+  const codeRef = useRef('');
+  const savingRef = useRef(false);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeX = useSharedValue(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => inputRef.current?.focus(), 200);
-    return () => clearTimeout(timer);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+      if (clearTimerRef.current) {
+        clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = null;
+      }
+    };
   }, []);
 
-  const handleChange = useCallback((value: string) => {
-    setCode(sanitizeSecurityCode(value));
-  }, []);
+  const headerButtons = useMemo(
+    () =>
+      createModalHeaderButtons({
+        tintColor: '#FFFFFF',
+        onClose: () => router.back(),
+      }),
+    [router],
+  );
 
-  const handleComplete = useCallback(async () => {
-    if (code.length !== SECURITY_CODE_LENGTH || saving) return;
-    setSaving(true);
-    try {
-      await enable(code);
-      router.back();
-    } finally {
-      setSaving(false);
+  const triggerShake = useCallback(() => {
+    shakeX.value = withSequence(
+      withTiming(-10, { duration: 48 }),
+      withTiming(10, { duration: 56 }),
+      withTiming(-7, { duration: 52 }),
+      withTiming(7, { duration: 52 }),
+      withTiming(0, { duration: 48 }),
+    );
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+      () => {},
+    );
+  }, [shakeX]);
+
+  const handleDigit = useCallback(
+    (digit: string) => {
+      if (
+        savingRef.current ||
+        advanceTimerRef.current ||
+        clearTimerRef.current
+      ) {
+        return;
+      }
+      if (codeRef.current.length >= SECURITY_CODE_LENGTH) return;
+      setErrorText(null);
+      const nextCode = sanitizeSecurityCode(`${codeRef.current}${digit}`);
+      codeRef.current = nextCode;
+      setCode(nextCode);
+
+      if (nextCode.length !== SECURITY_CODE_LENGTH) return;
+
+      if (stepRef.current === 'create') {
+        advanceTimerRef.current = setTimeout(() => {
+          advanceTimerRef.current = null;
+          if (!mountedRef.current) return;
+          firstCodeRef.current = nextCode;
+          codeRef.current = '';
+          stepRef.current = 'confirm';
+          setCode('');
+          setStep('confirm');
+        }, 140);
+        return;
+      }
+
+      if (nextCode !== firstCodeRef.current) {
+        setErrorText('Коды не совпадают. Попробуйте ещё раз.');
+        triggerShake();
+        clearTimerRef.current = setTimeout(() => {
+          clearTimerRef.current = null;
+          if (!mountedRef.current) return;
+          codeRef.current = '';
+          setCode('');
+        }, 180);
+        return;
+      }
+
+      savingRef.current = true;
+      setSaving(true);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {},
+      );
+      void (async () => {
+        try {
+          await enable(nextCode);
+          if (shouldEnableBiometrics) {
+            await setBiometricsEnabled(true);
+          }
+          if (mountedRef.current) {
+            router.back();
+          }
+        } finally {
+          savingRef.current = false;
+          if (mountedRef.current) {
+            setSaving(false);
+          }
+        }
+      })();
+    },
+    [
+      enable,
+      router,
+      setBiometricsEnabled,
+      shouldEnableBiometrics,
+      triggerShake,
+    ],
+  );
+
+  const handleBackspace = useCallback(() => {
+    if (savingRef.current || advanceTimerRef.current || clearTimerRef.current) {
+      return;
     }
-  }, [code, enable, router, saving]);
+    setErrorText(null);
+    const nextCode = codeRef.current.slice(0, -1);
+    codeRef.current = nextCode;
+    setCode(nextCode);
+  }, []);
 
-  const cardBg = modalPalette.block;
-  const cellBg = modalPalette.isDark ? modalPalette.blockElevated : modalPalette.background;
-  const primaryBtnBg = modalPalette.isDark ? '#FFFFFF' : modalPalette.textPrimary;
-  const primaryBtnText = modalPalette.isDark ? '#121417' : '#FFFFFF';
-  const activeBorderColor = modalPalette.textPrimary;
+  const handleResetToCreate = useCallback(() => {
+    if (savingRef.current) return;
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    if (clearTimerRef.current) {
+      clearTimeout(clearTimerRef.current);
+      clearTimerRef.current = null;
+    }
+    stepRef.current = 'create';
+    firstCodeRef.current = '';
+    codeRef.current = '';
+    setStep('create');
+    setCode('');
+    setErrorText(null);
+  }, []);
+
+  const title =
+    step === 'create' ? 'Придумайте код доступа' : 'Повторите код доступа';
+  const subtitle =
+    step === 'create'
+      ? 'Введите 4-значный код для защиты приложения'
+      : 'Введите код ещё раз для подтверждения';
 
   return (
-    <View style={[styles.bg, { backgroundColor: modalPalette.background }]}>
-      <StatusBar barStyle={modalPalette.isDark ? 'light-content' : 'dark-content'} />
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <Stack.Screen
+        options={{
+          headerShown: true,
+          headerTransparent: true,
+          headerShadowVisible: false,
+          title: '',
+          headerTintColor: '#FFFFFF',
+          ...headerButtons,
+        }}
+      />
+      <SecurityBackdrop />
 
-      <SafeAreaView style={styles.safe}>
-        <Stack.Screen
-          options={{
-            title: 'Защитный код',
-            headerTransparent: true,
-            headerShown: true,
-            headerTintColor: modalPalette.textPrimary,
-            headerTitleStyle: {
-              ...MODAL_TYPOGRAPHY.headerTitle,
-              color: modalPalette.textPrimary,
-            },
-          }}
-        />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.fill}
-        >
-          <View style={styles.center}>
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: cardBg,
-                  borderColor: modalPalette.blockBorder,
-                  shadowOpacity: colors.isDark ? 0 : 0.08,
-                  elevation: colors.isDark ? 0 : 4,
-                },
-              ]}
-            >
-              <Text style={[styles.title, { color: modalPalette.textPrimary }]}>
-                Введите защитный код
-              </Text>
-              <Text style={[styles.subtitle, { color: modalPalette.textSecondary }]}>
-                Придумайте 4-значный код для блокировки приложения. Держите его в секрете.
-              </Text>
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.inner}>
+          <Animated.View style={styles.topStage}>
+            <SecurityAvatarHeader
+              user={user}
+              avatarUri={avatarUri}
+              title={title}
+              subtitle={subtitle}
+            />
 
-              <Pressable style={styles.codeWrap} onPress={() => inputRef.current?.focus()}>
-                <View style={styles.codeRow}>
-                  {Array.from({ length: SECURITY_CODE_LENGTH }).map((_, idx) => {
-                    const filled = idx < code.length;
-                    const active = idx === code.length;
-                    return (
-                      <View
-                        key={idx}
-                        style={[
-                          styles.codeCell,
-                          {
-                            backgroundColor: cellBg,
-                            borderColor: active ? activeBorderColor : modalPalette.blockBorder,
-                          },
-                          active && {
-                            shadowColor: activeBorderColor,
-                            shadowOpacity: colors.isDark ? 0 : 0.14,
-                            shadowRadius: 6,
-                            shadowOffset: { width: 0, height: 2 },
-                            elevation: colors.isDark ? 0 : 3,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.codeCellText, { color: modalPalette.textPrimary }]}>
-                          {filled ? '•' : ''}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </Pressable>
-
-              <TextInput
-                ref={inputRef}
-                value={code}
-                onChangeText={handleChange}
-                keyboardType="number-pad"
-                keyboardAppearance={colors.isDark ? 'dark' : 'light'}
-                textContentType="oneTimeCode"
-                returnKeyType="done"
-                maxLength={SECURITY_CODE_LENGTH}
-                secureTextEntry
-                autoFocus
-                style={styles.hiddenInput}
-                onSubmitEditing={handleComplete}
+            <View style={styles.dotsSection}>
+              <SecurityPinDots
+                length={code.length}
+                error={Boolean(errorText)}
+                shakeX={shakeX}
               />
-
-              <View style={styles.actions}>
-                <Pressable
-                  style={[
-                    styles.buttonPrimary,
-                    { backgroundColor: primaryBtnBg },
-                    (code.length !== SECURITY_CODE_LENGTH || saving) && styles.buttonDisabled,
-                  ]}
-                  disabled={code.length !== SECURITY_CODE_LENGTH || saving}
-                  onPress={handleComplete}
-                >
-                  <Text style={[styles.buttonPrimaryText, { color: primaryBtnText }]}>
-                    {saving ? 'Сохранение...' : 'Сохранить'}
-                  </Text>
-                </Pressable>
-                <Pressable style={styles.buttonGhost} onPress={() => router.back()}>
-                  <Text style={[styles.buttonGhostText, { color: modalPalette.textPrimary }]}>
-                    Отмена
-                  </Text>
-                </Pressable>
+              <View style={styles.statusSlot}>
+                {errorText ? (
+                  <Text style={styles.errorText}>{errorText}</Text>
+                ) : null}
               </View>
             </View>
+          </Animated.View>
+
+          <View style={styles.bottomDock}>
+            <SecurityPinKeypad
+              onDigit={handleDigit}
+              onBackspace={handleBackspace}
+              showBackspace={code.length > 0}
+              digitsDisabled={saving || code.length >= SECURITY_CODE_LENGTH}
+              backspaceDisabled={saving}
+              glassActive
+            />
+
+            <View style={styles.footerSlot}>
+              {step === 'confirm' ? (
+                <Pressable
+                  onPress={handleResetToCreate}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Изменить код"
+                  style={({ pressed }) => [
+                    styles.footerButton,
+                    pressed && styles.footerButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.footerButtonText}>Изменить код</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </SafeAreaView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bg: {
+  root: {
+    flex: 1,
+    backgroundColor: '#0B0E11',
+  },
+  safeArea: {
     flex: 1,
   },
-  safe: {
+  inner: {
     flex: 1,
-  },
-  fill: {
-    flex: 1,
-  },
-  center: {
-    flex: 1,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 84,
+    paddingBottom: 20,
+    justifyContent: 'space-between',
     alignItems: 'center',
   },
-  card: {
+  topStage: {
     width: '100%',
-    maxWidth: 380,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 20,
-    borderRadius: 18,
-    gap: 16,
-    shadowColor: '#000',
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  title: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.35,
-  },
-  subtitle: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 15,
-    lineHeight: 22,
-    letterSpacing: -0.23,
-  },
-  codeWrap: {
-    marginTop: 12,
     alignItems: 'center',
   },
-  codeRow: {
-    flexDirection: 'row',
-    gap: 12,
+  dotsSection: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 30,
   },
-  codeCell: {
-    width: 62,
-    height: 62,
-    borderRadius: 14,
-    borderWidth: 1,
+  statusSlot: {
+    minHeight: 24,
+    marginTop: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  errorText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: '#FF6961',
+    textAlign: 'center',
+  },
+  bottomDock: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 18,
+    marginTop: 'auto',
+    paddingBottom: 6,
+  },
+  footerSlot: {
+    minHeight: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  codeCellText: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 26,
-    fontWeight: '700',
+  footerButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
   },
-  hiddenInput: {
-    position: 'absolute',
-    opacity: 0,
-    height: 1,
-    width: 1,
-    padding: 0,
+  footerButtonPressed: {
+    opacity: 0.65,
   },
-  actions: {
-    marginTop: 12,
-    gap: 12,
-  },
-  buttonPrimary: {
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonPrimaryText: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.31,
-  },
-  buttonGhost: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  buttonGhostText: {
+  footerButtonText: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.23,
+    lineHeight: 20,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.88)',
+    letterSpacing: -0.2,
   },
 });

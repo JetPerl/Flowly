@@ -277,5 +277,28 @@ describe('offlineOutbox & tempId', () => {
       items: [{ id: 1, sortOrder: 1 }],
     });
   });
+
+  it('coalesces consecutive user:uploadAvatar and user:deleteAvatar mutations', () => {
+    let items = coalesceEnqueue([], {
+      kind: 'user:uploadAvatar',
+      payload: null,
+      localPhotoUri: 'file:///docs/media-cache/a1.jpg',
+    }).nextItems;
+    items = coalesceEnqueue(items, {
+      kind: 'user:uploadAvatar',
+      payload: null,
+      localPhotoUri: 'file:///docs/media-cache/a2.jpg',
+    }).nextItems;
+    expect(items).toHaveLength(1);
+    expect(items[0].kind).toBe('user:uploadAvatar');
+    expect(items[0].localPhotoUri).toBe('file:///docs/media-cache/a2.jpg');
+
+    items = coalesceEnqueue(items, {
+      kind: 'user:deleteAvatar',
+      payload: null,
+    }).nextItems;
+    expect(items).toHaveLength(1);
+    expect(items[0].kind).toBe('user:deleteAvatar');
+  });
 });
 

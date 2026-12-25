@@ -240,6 +240,62 @@ public class KeycloakAuthClient {
         });
     }
 
+    public Optional<String> findUserIdByEmail(String email) {
+        return executeAdminCall(adminToken -> {
+            List<Map<String, Object>> users = keycloakRestClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path(adminUsersPath)
+                            .queryParam("email", email)
+                            .queryParam("exact", true)
+                            .build())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .retrieve()
+                    .body(new org.springframework.core.ParameterizedTypeReference<>() {});
+            if (users == null || users.isEmpty()) {
+                return Optional.empty();
+            }
+            Map<String, Object> first = users.get(0);
+            if (first == null || Boolean.FALSE.equals(first.get("enabled"))) {
+                return Optional.empty();
+            }
+            Object id = first.get("id");
+            if (id instanceof String idStr && !idStr.isBlank()) {
+                return Optional.of(idStr);
+            }
+            return Optional.empty();
+        });
+    }
+
+    public void sendResetPasswordEmail(String keycloakId) {
+        executeAdminCall(adminToken -> {
+            try {
+                keycloakRestClient.put()
+                        .uri(adminUsersPath + "/{id}/execute-actions-email", keycloakId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(java.util.List.of("UPDATE_PASSWORD"))
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (RestClientResponseException ex) {
+                int code = ex.getStatusCode().value();
+                if (code == HttpStatus.NOT_FOUND.value()) {
+                    return null;
+                }
+                if (code == HttpStatus.INTERNAL_SERVER_ERROR.value()) {
+                    log.error("Keycloak не смог отправить письмо сброса пароля (проверьте SMTP): keycloakId={}, body={}",
+                            keycloakId, ex.getResponseBodyAsString());
+                    throw new DownstreamServiceException(
+                            HttpStatus.SERVICE_UNAVAILABLE,
+                            "Сервис отправки писем временно недоступен. Попробуйте позже или обратитесь в поддержку.",
+                            ex
+                    );
+                }
+                throw ex;
+            }
+            return null;
+        });
+    }
+
     public Optional<Map<String, Object>> getUserRepresentation(String keycloakId) {
         return executeAdminCall(adminToken -> {
             try {

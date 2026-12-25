@@ -80,11 +80,14 @@ const SecurityList = () => {
   const handleFaceToggle = async (next: boolean) => {
     if (!biometricsAvailable) return;
     if (!enabled && next) {
-      router.push('/security-code');
+      router.push({
+        pathname: '/security-code',
+        params: { enableBiometrics: '1' },
+      });
       return;
     }
-    setFaceIdEnabled(next);
-    await setBiometricsEnabled(next);
+    const applied = await setBiometricsEnabled(next);
+    setFaceIdEnabled(applied);
   };
 
   const alertOptions = {

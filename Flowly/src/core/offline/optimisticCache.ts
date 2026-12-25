@@ -19,6 +19,7 @@ import type {
   OperationResponse,
 } from '@/types/operation';
 import type { TagCreateRequest, TagDto, TagUpdateRequest } from '@/types/tag';
+import { convertCurrency } from '@/utils/currency';
 import { nextTempId } from './tempId';
 
 // ============================================================================
@@ -164,6 +165,28 @@ function findAccountInCache(qc: QueryClient, id: number): AccountResponse | null
     if (found) return found;
   }
   return qc.getQueryData<AccountResponse>(queryKeys.accounts.detail(id)) ?? null;
+}
+
+function getNormalizedRatesMap(qc: QueryClient): Record<string, number> {
+  const cached = qc.getQueryData<Record<string, number>>(queryKeys.rates.all);
+  return {
+    BYN: 1,
+    ...(cached && typeof cached === 'object' ? cached : {}),
+  };
+}
+
+function convertToAccountCurrency(
+  qc: QueryClient,
+  amount: number,
+  opCurrency: string | null | undefined,
+  accountId: number,
+): number {
+  const account = findAccountInCache(qc, accountId);
+  if (!account || !opCurrency) return amount;
+  const from = opCurrency.trim().toUpperCase();
+  const to = (account.currency || '').trim().toUpperCase();
+  if (!from || !to || from === to) return amount;
+  return convertCurrency(amount, from, to, getNormalizedRatesMap(qc), 'BYN');
 }
 
 // ============================================================================
@@ -731,11 +754,14 @@ export function optimisticCreateOperation(
 
   if (payload.type === 'TRANSFER' && payload.relatedAccountId) {
     const targetAccount = findAccountInCache(qc, payload.relatedAccountId);
+    const targetCurrency = (targetAccount?.currency || baseCurrency).toUpperCase();
     const targetAmount =
       typeof payload.targetAmount === 'number' && Number.isFinite(payload.targetAmount)
         ? payload.targetAmount
-        : amount;
-    const targetCurrency = (targetAccount?.currency || baseCurrency).toUpperCase();
+        : Math.round(
+            convertCurrency(amount, baseCurrency, targetCurrency, getNormalizedRatesMap(qc), 'BYN') *
+              100,
+          ) / 100;
     const secondTempId = nextTempId();
 
     const outgoing: OperationResponse = {
@@ -831,8 +857,9 @@ export function optimisticCreateOperation(
   });
   qc.setQueryData(queryKeys.operations.detail(tempId), created);
 
-  const delta = payload.type === 'INCOME' ? amount : -amount;
-  adjustAccountBalance(qc, payload.accountId, delta);
+  const deltaSign = payload.type === 'INCOME' ? 1 : -1;
+  const convertedAmount = convertToAccountCurrency(qc, amount, baseCurrency, payload.accountId);
+  adjustAccountBalance(qc, payload.accountId, deltaSign * convertedAmount);
   return created;
 }
 
@@ -907,7 +934,13 @@ export function optimisticPatchOperation(
 
   // Regular operation: reverse old balance impact, then apply new balance impact
   const oldSign = existing.type === 'INCOME' ? 1 : -1;
-  adjustAccountBalance(qc, existing.accountId, -oldSign * existing.amount);
+  const oldConverted = convertToAccountCurrency(
+    qc,
+    existing.amount,
+    existing.currency,
+    existing.accountId,
+  );
+  adjustAccountBalance(qc, existing.accountId, -oldSign * oldConverted);
 
   const nextType = patch.type ?? existing.type;
   const nextAmount = patch.amount !== undefined ? Number(patch.amount) : existing.amount;
@@ -940,7 +973,13 @@ export function optimisticPatchOperation(
   };
 
   const newSign = nextType === 'INCOME' ? 1 : -1;
-  adjustAccountBalance(qc, nextAccountId, newSign * nextAmount);
+  const newConverted = convertToAccountCurrency(
+    qc,
+    nextAmount,
+    updated.currency,
+    nextAccountId,
+  );
+  adjustAccountBalance(qc, nextAccountId, newSign * newConverted);
 
   forEachOperationCache(qc, (items, filterAccId) => {
     const mapped = items.map(op => (op.id === updated.id ? updated : op));
@@ -958,7 +997,8 @@ export function optimisticDeleteOperation(qc: QueryClient, targetId: number): vo
   for (const op of existingGroup) {
     removedIds.add(op.id);
     const sign = op.type === 'INCOME' ? 1 : -1;
-    adjustAccountBalance(qc, op.accountId, -sign * op.amount);
+    const converted = convertToAccountCurrency(qc, op.amount, op.currency, op.accountId);
+    adjustAccountBalance(qc, op.accountId, -sign * converted);
   }
 
   forEachOperationCache(qc, items => items.filter(op => !removedIds.has(op.id)));

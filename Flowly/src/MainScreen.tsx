@@ -29,7 +29,13 @@ import {
   useResolvedColorScheme,
   useThemeColors,
 } from '@/shared/theme';
-import { SurfaceCard } from '@/shared/ui';
+import {
+  MainScreenAccountGroupsSkeleton,
+  MainScreenChartSkeleton,
+  MainScreenHeroSkeleton,
+  MainScreenOperationsSkeleton,
+  SurfaceCard,
+} from '@/shared/ui';
 import { BalanceSlider } from './screens/main/components/BalanceSlider';
 import { HeroParallaxHeader } from './screens/main/components/HeroParallaxHeader';
 import { QuickActions, type QuickActionItem } from './screens/main/components/QuickActions';
@@ -59,6 +65,9 @@ const MainScreen = () => {
     setActiveAccountId,
     refreshing,
     handleRefresh,
+    isInitialAccountsLoading,
+    isInitialOperationsLoading,
+    hasAccounts,
     historyTotals,
     monthMeta,
     monthlyExpenseTrend,
@@ -101,6 +110,7 @@ const MainScreen = () => {
   const activeSlideAccountId = sliderData[activeSlideIndex]?.accountId ?? null;
   const activeSlideAccount =
     activeSlideAccountId !== null ? (accountsById[activeSlideAccountId] ?? null) : null;
+  const showEmptyAccountsCta = !isInitialAccountsLoading && !hasAccounts;
 
   const openAllOperations = useCallback(() => {
     router.push(
@@ -299,96 +309,171 @@ const MainScreen = () => {
           }
         >
           <View style={styles.heroContent}>
-            <BalanceSlider
-              slides={sliderData}
-              activeIndex={activeSlideIndex}
-              slideProgress={slideProgress}
-              onSelectSlide={(idx, accId) => {
-                setActiveSlideIndex(idx);
-                startTransition(() => {
-                  setActiveAccountId(accId);
-                });
-              }}
-              historyTotals={historyTotals}
-              formatCurrency={formatCurrency}
-              getCurrencySymbol={getCurrencySymbol}
-              palette={palette}
-            />
+            {isInitialAccountsLoading ? (
+              <MainScreenHeroSkeleton />
+            ) : (
+              <BalanceSlider
+                slides={sliderData}
+                activeIndex={activeSlideIndex}
+                slideProgress={slideProgress}
+                onSelectSlide={(idx, accId) => {
+                  setActiveSlideIndex(idx);
+                  startTransition(() => {
+                    setActiveAccountId(accId);
+                  });
+                }}
+                historyTotals={historyTotals}
+                formatCurrency={formatCurrency}
+                getCurrencySymbol={getCurrencySymbol}
+                palette={palette}
+              />
+            )}
             <QuickActions actions={quickActions} />
           </View>
 
           <View style={styles.contentWrapper}>
-            <SurfaceCard
-              style={styles.cardSpacing}
-              contentStyle={styles.historyCardContent}
-            >
-              {latestOperations.length > 0 ? (
-                <>
-                  {latestOperations.map((item, idx) => (
-                    <OperationRow
-                      key={item.id}
-                      item={item}
-                      accountsById={accountsById}
-                      onPress={openOperationInModal}
-                      showDivider={idx < latestOperations.length - 1}
-                      dateDisplay="full"
-                    />
-                  ))}
-                  {latestOperations.length >= 5 ? (
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      style={[
-                        styles.viewAllButton,
-                        { borderTopColor: themeColors.divider },
-                      ]}
-                      onPress={openAllOperations}
-                    >
-                      <Text
-                        style={[
-                          styles.viewAllText,
-                          { color: themeColors.actionLink },
-                        ]}
-                      >
-                        Еще
-                      </Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </>
-              ) : (
-                <View style={styles.emptyRow}>
+            {showEmptyAccountsCta ? (
+              <SurfaceCard
+                style={styles.cardSpacing}
+                contentStyle={styles.emptyAccountsCard}
+              >
+                <View
+                  style={[
+                    styles.emptyAccountsIcon,
+                    { backgroundColor: themeColors.iconSurface },
+                  ]}
+                >
                   <Ionicons
-                    name="calendar-outline"
-                    size={24}
-                    color={palette.textSecondary}
+                    name="wallet-outline"
+                    size={26}
+                    color={palette.primary}
                   />
-                  <Text style={[styles.emptyTitle, { color: palette.textMain }]}>
-                    Операции отсутствуют
-                  </Text>
                 </View>
-              )}
-            </SurfaceCard>
+                <Text
+                  style={[
+                    styles.emptyAccountsTitle,
+                    { color: themeColors.textMain },
+                  ]}
+                >
+                  Создайте первый счёт
+                </Text>
+                <Text
+                  style={[
+                    styles.emptyAccountsSubtitle,
+                    { color: palette.textSecondary },
+                  ]}
+                >
+                  Добавьте карту, наличные или накопительный счёт, чтобы вести учёт операций и видеть баланс.
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={handleAddAccount}
+                  style={[
+                    styles.emptyAccountsButton,
+                    {
+                      backgroundColor: themeColors.isDark
+                        ? '#FFFFFF'
+                        : '#0B0D10',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.emptyAccountsButtonText,
+                      {
+                        color: themeColors.isDark ? '#0B0D10' : '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    Создать счёт
+                  </Text>
+                </TouchableOpacity>
+              </SurfaceCard>
+            ) : (
+              <>
+                <SurfaceCard
+                  style={styles.cardSpacing}
+                  contentStyle={styles.historyCardContent}
+                >
+                  {isInitialOperationsLoading ? (
+                    <MainScreenOperationsSkeleton count={4} />
+                  ) : latestOperations.length > 0 ? (
+                    <>
+                      {latestOperations.map((item, idx) => (
+                        <OperationRow
+                          key={item.id}
+                          item={item}
+                          accountsById={accountsById}
+                          onPress={openOperationInModal}
+                          showDivider={idx < latestOperations.length - 1}
+                          dateDisplay="full"
+                        />
+                      ))}
+                      {latestOperations.length >= 5 ? (
+                        <TouchableOpacity
+                          activeOpacity={0.7}
+                          style={[
+                            styles.viewAllButton,
+                            { borderTopColor: themeColors.divider },
+                          ]}
+                          onPress={openAllOperations}
+                        >
+                          <Text
+                            style={[
+                              styles.viewAllText,
+                              { color: themeColors.actionLink },
+                            ]}
+                          >
+                            Еще
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </>
+                  ) : (
+                    <View style={styles.emptyRow}>
+                      <Ionicons
+                        name="calendar-outline"
+                        size={24}
+                        color={palette.textSecondary}
+                      />
+                      <Text style={[styles.emptyTitle, { color: palette.textMain }]}>
+                        Операции отсутствуют
+                      </Text>
+                    </View>
+                  )}
+                </SurfaceCard>
 
-            <MonthlySpendingChart
-              monthLabel={monthMeta.label}
-              monthStartMs={monthMeta.startMs}
-              total={monthlyExpenseTrend.total}
-              points={monthlyExpenseTrend.data}
-              peak={monthlyExpenseTrend.peak}
-              labelDays={monthlyExpenseTrend.labelDays}
-              currency={mainCurrencyCode}
-              formatCurrency={formatCurrency}
-              primaryColor={palette.primary}
-              textSecondaryColor={palette.textSecondary}
-              textMainColor={palette.textMain}
-            />
+                {isInitialOperationsLoading ? (
+                  <MainScreenChartSkeleton />
+                ) : (
+                  <MonthlySpendingChart
+                    monthLabel={monthMeta.label}
+                    monthStartMs={monthMeta.startMs}
+                    total={monthlyExpenseTrend.total}
+                    points={monthlyExpenseTrend.data}
+                    peak={monthlyExpenseTrend.peak}
+                    labelDays={monthlyExpenseTrend.labelDays}
+                    currency={mainCurrencyCode}
+                    formatCurrency={formatCurrency}
+                    primaryColor={palette.primary}
+                    textSecondaryColor={palette.textSecondary}
+                    textMainColor={palette.textMain}
+                  />
+                )}
 
-            <AccountGroupsSummary
-              totalBalance={walletBalance}
-              currency={mainCurrencyCode}
-              currencySymbol={mainCurrencySymbol}
-              groups={accountGroups}
-              formatCurrency={formatCurrency}
-            />
+                {isInitialAccountsLoading ? (
+                  <MainScreenAccountGroupsSkeleton />
+                ) : (
+                  <AccountGroupsSummary
+                    totalBalance={walletBalance}
+                    currency={mainCurrencyCode}
+                    currencySymbol={mainCurrencySymbol}
+                    groups={accountGroups}
+                    formatCurrency={formatCurrency}
+                  />
+                )}
+              </>
+            )}
           </View>
         </Animated.ScrollView>
       </View>
@@ -453,6 +538,48 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     letterSpacing: -0.23,
+  },
+  emptyAccountsCard: {
+    paddingHorizontal: 22,
+    paddingVertical: 26,
+    alignItems: 'center',
+  },
+  emptyAccountsIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  emptyAccountsTitle: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: '700',
+    letterSpacing: -0.35,
+    textAlign: 'center',
+  },
+  emptyAccountsSubtitle: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 18,
+  },
+  emptyAccountsButton: {
+    width: '100%',
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyAccountsButtonText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
   },
 });
 

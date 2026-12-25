@@ -5,6 +5,7 @@ import com.flowly.auth.config.openapi.annotations.BaseErrorResponses;
 import com.flowly.auth.controller.paths.ApiPaths;
 import com.flowly.auth.model.request.ChangePasswordRequest;
 import com.flowly.auth.model.request.DeleteAccountRequest;
+import com.flowly.auth.model.request.ForgotPasswordRequest;
 import com.flowly.auth.model.request.LoginRequest;
 import com.flowly.auth.model.request.LogoutRequest;
 import com.flowly.auth.model.request.RefreshTokenRequest;
@@ -96,6 +97,20 @@ public interface AuthController {
     @BaseErrorResponses
     @PostMapping("/change-password")
     ResponseEntity<AuthResponse> changePassword(@Valid @RequestBody ChangePasswordRequest request);
+
+    @Operation(
+            summary = "Запрос на восстановление пароля",
+            description = "Отправляет письмо со ссылкой для сброса пароля через Keycloak, если аккаунт существует. Не раскрывает наличие email в системе."
+    )
+    @SecurityRequirements
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "Запрос принят в обработку"),
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
+            @ApiResponse(responseCode = "503", description = "Сервис отправки писем временно недоступен")
+    })
+    @BaseErrorResponses
+    @PostMapping("/forgot-password")
+    ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request);
 
     @Operation(
             summary = "Удаление собственного аккаунта",

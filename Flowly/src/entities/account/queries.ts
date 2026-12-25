@@ -6,13 +6,13 @@ import {
 } from '@tanstack/react-query';
 import {
   getIsOnline,
-  isOfflineOrNetworkError,
   isTempId,
   nextTempId,
   optimisticCreateAccount,
   optimisticDeleteAccount,
   optimisticReorderAccounts,
   optimisticUpdateAccount,
+  runOutboxSync,
   useOutboxStore,
 } from '@/core/offline';
 import { queryKeys } from '@/core/query/queryKeys';
@@ -23,12 +23,8 @@ import type {
   AccountUpdateRequest,
 } from '@/types/account';
 import {
-  createAccount,
-  deleteAccount,
   getAccountById,
   getAccounts,
-  reorderAccounts,
-  updateAccount,
 } from './api';
 
 export function findFreshestCachedAccount(
@@ -91,35 +87,18 @@ export function useCreateAccountMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: AccountCreateRequest): Promise<AccountResponse> => {
-      const enqueueLocal = () => {
-        const tempId = nextTempId();
-        const optimistic = optimisticCreateAccount(qc, payload, tempId);
-        useOutboxStore.getState().enqueue({
-          kind: 'account:create',
-          tempId,
-          payload,
-          label: `Новый счёт: ${payload.name}`,
-        });
-        return optimistic;
-      };
-
-      if (!getIsOnline()) {
-        return enqueueLocal();
+      const tempId = nextTempId();
+      const optimistic = optimisticCreateAccount(qc, payload, tempId);
+      useOutboxStore.getState().enqueue({
+        kind: 'account:create',
+        tempId,
+        payload,
+        label: `Новый счёт: ${payload.name}`,
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
-      try {
-        return await createAccount(payload);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return enqueueLocal();
-        }
-        throw err;
-      }
-    },
-    onSuccess: created => {
-      if (!isTempId(created.id)) {
-        qc.invalidateQueries({ queryKey: queryKeys.accounts.all });
-        qc.setQueryData(queryKeys.accounts.detail(created.id), created);
-      }
+      return optimistic;
     },
   });
 }
@@ -134,47 +113,27 @@ export function useUpdateAccountMutation() {
       id: number;
       payload: AccountUpdateRequest;
     }): Promise<AccountResponse> => {
-      const enqueueLocal = () => {
-        const updated = optimisticUpdateAccount(qc, id, payload);
-        useOutboxStore.getState().enqueue({
-          kind: 'account:update',
-          targetId: id,
-          payload,
-          label: `Изменение счёта${payload.name ? `: ${payload.name}` : ''}`,
-        });
-        return (
-          updated ?? {
-            id,
-            name: payload.name ?? 'Счёт',
-            currency: payload.currency ?? 'BYN',
-            balance: payload.balance ?? 0,
-            type: payload.type ?? 'CARD',
-            color: payload.color ?? null,
-            icon: payload.icon ?? null,
-          }
-        );
-      };
-
-      if (!getIsOnline() || isTempId(id)) {
-        return enqueueLocal();
+      const updated = optimisticUpdateAccount(qc, id, payload);
+      useOutboxStore.getState().enqueue({
+        kind: 'account:update',
+        targetId: id,
+        payload,
+        label: `Изменение счёта${payload.name ? `: ${payload.name}` : ''}`,
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
-      try {
-        return await updateAccount(id, payload);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return enqueueLocal();
+      return (
+        updated ?? {
+          id,
+          name: payload.name ?? 'Счёт',
+          currency: payload.currency ?? 'BYN',
+          balance: payload.balance ?? 0,
+          type: payload.type ?? 'CARD',
+          color: payload.color ?? null,
+          icon: payload.icon ?? null,
         }
-        throw err;
-      }
-    },
-    onSuccess: (updated, variables) => {
-      if (!isTempId(variables.id)) {
-        qc.setQueryData(queryKeys.accounts.detail(variables.id), updated);
-        if (getIsOnline()) {
-          qc.invalidateQueries({ queryKey: queryKeys.accounts.all });
-          qc.invalidateQueries({ queryKey: queryKeys.operations.all });
-        }
-      }
+      );
     },
   });
 }
@@ -185,44 +144,14 @@ export function useReorderAccountsMutation() {
     mutationFn: async (items: AccountSortOrderItem[]): Promise<void> => {
       if (!Array.isArray(items) || items.length === 0) return;
 
-      const snapshot = qc.getQueriesData<AccountResponse[] | AccountResponse | undefined>({
-        queryKey: queryKeys.accounts.all,
-      });
-
       optimisticReorderAccounts(qc, items);
-
-      const enqueueLocal = () => {
-        useOutboxStore.getState().enqueue({
-          kind: 'account:reorder',
-          payload: { items },
-          label: 'Порядок счетов',
-        });
-      };
-
-      if (!getIsOnline() || items.some(item => isTempId(item.id))) {
-        enqueueLocal();
-        return;
-      }
-
-      try {
-        await reorderAccounts(items);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          enqueueLocal();
-          return;
-        }
-        for (const [key, data] of snapshot) {
-          qc.setQueryData(key, data);
-        }
-        throw err;
-      }
-    },
-    onSuccess: () => {
-      const hasPendingReorder = useOutboxStore
-        .getState()
-        .items.some(item => item.kind === 'account:reorder');
-      if (getIsOnline() && !hasPendingReorder) {
-        qc.invalidateQueries({ queryKey: queryKeys.accounts.all });
+      useOutboxStore.getState().enqueue({
+        kind: 'account:reorder',
+        payload: { items },
+        label: 'Порядок счетов',
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
     },
   });
@@ -232,35 +161,15 @@ export function useDeleteAccountMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: number): Promise<void> => {
-      const enqueueLocal = () => {
-        optimisticDeleteAccount(qc, id);
-        useOutboxStore.getState().enqueue({
-          kind: 'account:delete',
-          targetId: id,
-          payload: null,
-          label: 'Удаление счёта',
-        });
-      };
-
-      if (!getIsOnline() || isTempId(id)) {
-        enqueueLocal();
-        return;
-      }
-      try {
-        await deleteAccount(id);
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          enqueueLocal();
-          return;
-        }
-        throw err;
-      }
-    },
-    onSuccess: (_data, id) => {
-      if (!isTempId(id) && getIsOnline()) {
-        qc.invalidateQueries({ queryKey: queryKeys.accounts.all });
-        qc.removeQueries({ queryKey: queryKeys.accounts.detail(id) });
-        qc.invalidateQueries({ queryKey: queryKeys.operations.all });
+      optimisticDeleteAccount(qc, id);
+      useOutboxStore.getState().enqueue({
+        kind: 'account:delete',
+        targetId: id,
+        payload: null,
+        label: 'Удаление счёта',
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(qc);
       }
     },
   });

@@ -56,7 +56,8 @@ public class SecurityConfig {
             ApiPaths.AUTH_REGISTER,
             ApiPaths.AUTH_LOGIN,
             ApiPaths.AUTH_REFRESH,
-            ApiPaths.AUTH_LOGOUT
+            ApiPaths.AUTH_LOGOUT,
+            ApiPaths.AUTH_FORGOT_PASSWORD
     };
 
     private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(PUBLIC_AUTH_POST_URLS);

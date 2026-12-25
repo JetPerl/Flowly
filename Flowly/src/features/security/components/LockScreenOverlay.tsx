@@ -4,396 +4,361 @@ import React, {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
 } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
+  Alert,
   Pressable,
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
-  useWindowDimensions,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  cancelAnimation,
+import Animated, {
   Easing,
-  useDerivedValue,
+  interpolate,
+  useAnimatedStyle,
   useSharedValue,
-  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import {
-  Canvas,
-  LinearGradient,
-  RadialGradient,
-  Rect,
-  vec,
-} from '@shopify/react-native-skia';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { FlowlyLogo } from '@/shared/ui';
-import {
-  buildFlowlyPalette,
-  useResolvedColorScheme,
-  useThemeColors,
-} from '@/shared/theme';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { APP_FONT_FAMILY } from '@/shared/theme';
 import { SECURITY_CODE_LENGTH, sanitizeSecurityCode } from '../constants';
+import { buildLockGreeting, type LockScreenUser } from '../lockScreenHelpers';
+import {
+  SecurityAvatarHeader,
+  SecurityBackdrop,
+  SecurityPinDots,
+  SecurityPinKeypad,
+} from './SecurityPinShared';
 
-const LINEAR_POSITIONS = [0, 0.26, 0.54, 0.8, 1];
-const RADIAL_POSITIONS = [0, 0.48, 1];
-
-const KEYPAD = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-  ['back', '0', 'face'],
-] as const;
+const REVEAL_DURATION_MS = 300;
+const MOUNT_FADE_DURATION_MS = 280;
 
 export interface LockScreenOverlayProps {
+  user: LockScreenUser;
+  avatarUri: string | null;
   onUnlock: (code: string) => Promise<boolean>;
+  onForgotCode: () => void;
   biometricsEnabled: boolean;
   onBiometricUnlock: (manual?: boolean) => Promise<boolean>;
   biometricBusy: boolean;
+  lockoutUntilMs: number | null;
 }
 
 export function LockScreenOverlay({
+  user,
+  avatarUri,
   onUnlock,
+  onForgotCode,
   biometricsEnabled,
   onBiometricUnlock,
   biometricBusy,
+  lockoutUntilMs,
 }: LockScreenOverlayProps) {
-  const colorScheme = useResolvedColorScheme();
-  const themeColors = useThemeColors();
-  const { width, height } = useWindowDimensions();
-  const palette = useMemo(() => buildFlowlyPalette('emerald', colorScheme), [colorScheme]);
+  const { height: windowHeight } = useWindowDimensions();
 
   const [code, setCode] = useState('');
   const [error, setError] = useState(false);
-  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [checking, setChecking] = useState(false);
+  const [keypadRevealed, setKeypadRevealed] = useState(!biometricsEnabled);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const driftA = useSharedValue(0);
-  const driftB = useSharedValue(0);
+  const mountedRef = useRef(true);
+  const checkingRef = useRef(false);
+  const codeRef = useRef('');
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevBiometricBusyRef = useRef(biometricBusy);
+  const mountOpacity = useSharedValue(0);
+  const revealProgress = useSharedValue(biometricsEnabled ? 0 : 1);
+  const shakeX = useSharedValue(0);
 
   useEffect(() => {
-    driftA.value = withRepeat(
-      withTiming(1, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
-      -1,
-      true,
-    );
-    driftB.value = withRepeat(
-      withTiming(1, { duration: 10500, easing: Easing.inOut(Easing.sin) }),
-      -1,
-      true,
-    );
+    mountedRef.current = true;
     return () => {
-      cancelAnimation(driftA);
-      cancelAnimation(driftB);
+      mountedRef.current = false;
+      if (clearTimerRef.current) {
+        clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = null;
+      }
     };
-  }, [driftA, driftB]);
+  }, []);
 
-  const glow1Center = useDerivedValue(() =>
-    vec(width * 0.84 - driftA.value * 36, -height * 0.03 + driftB.value * 26),
-  );
-  const glow2Center = useDerivedValue(() =>
-    vec(width * 0.1 + driftB.value * 34, height * 0.16 - driftA.value * 22),
-  );
-  const glow3Center = useDerivedValue(() =>
-    vec(
-      width * 0.5 + (driftA.value - 0.5) * 44,
-      height * 0.34 + (driftB.value - 0.5) * 28,
-    ),
-  );
+  // Smooth fade-in whenever the lock screen appears (cold start, background, or inactivity)
+  useEffect(() => {
+    mountOpacity.value = withTiming(1, {
+      duration: MOUNT_FADE_DURATION_MS,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [mountOpacity]);
+
+  const remainingLockoutSec = useMemo(() => {
+    if (!lockoutUntilMs) return 0;
+    const diff = lockoutUntilMs - nowMs;
+    return diff > 0 ? Math.ceil(diff / 1000) : 0;
+  }, [lockoutUntilMs, nowMs]);
+
+  const isLockedOut = remainingLockoutSec > 0;
 
   useEffect(() => {
-    const timer = setTimeout(() => inputRef.current?.focus(), 200);
-    return () => clearTimeout(timer);
-  }, []);
+    if (!lockoutUntilMs || lockoutUntilMs <= Date.now()) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= lockoutUntilMs) {
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lockoutUntilMs]);
 
-  const handleChange = useCallback((value: string) => {
-    setError(false);
-    setCode(sanitizeSecurityCode(value));
-  }, []);
+  useEffect(() => {
+    if (!biometricsEnabled) {
+      setKeypadRevealed(true);
+      return;
+    }
+    if (prevBiometricBusyRef.current && !biometricBusy) {
+      setKeypadRevealed(true);
+    }
+    prevBiometricBusyRef.current = biometricBusy;
+  }, [biometricBusy, biometricsEnabled]);
 
-  const handleDigit = useCallback((digit: string) => {
-    setError(false);
-    setCode(prev => sanitizeSecurityCode(prev + digit));
-  }, []);
+  // Fallback if auto-biometrics never fires or finishes unexpectedly
+  useEffect(() => {
+    if (keypadRevealed || !biometricsEnabled || biometricBusy) return;
+    const fallbackTimer = setTimeout(() => {
+      setKeypadRevealed(true);
+    }, 1400);
+    return () => clearTimeout(fallbackTimer);
+  }, [biometricBusy, biometricsEnabled, keypadRevealed]);
+
+  useEffect(() => {
+    revealProgress.value = withTiming(keypadRevealed ? 1 : 0, {
+      duration: REVEAL_DURATION_MS,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [keypadRevealed, revealProgress]);
+
+  const triggerShake = useCallback(() => {
+    shakeX.value = withSequence(
+      withTiming(-10, { duration: 48 }),
+      withTiming(10, { duration: 56 }),
+      withTiming(-7, { duration: 52 }),
+      withTiming(7, { duration: 52 }),
+      withTiming(0, { duration: 48 }),
+    );
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+      () => {},
+    );
+  }, [shakeX]);
+
+  const handleDigit = useCallback(
+    (digit: string) => {
+      if (checkingRef.current || clearTimerRef.current || isLockedOut) return;
+      if (codeRef.current.length >= SECURITY_CODE_LENGTH) return;
+      setError(false);
+      const nextCode = sanitizeSecurityCode(`${codeRef.current}${digit}`);
+      codeRef.current = nextCode;
+      setCode(nextCode);
+
+      if (nextCode.length !== SECURITY_CODE_LENGTH) return;
+
+      checkingRef.current = true;
+      setChecking(true);
+      void (async () => {
+        try {
+          const ok = await onUnlock(nextCode);
+          if (!ok && mountedRef.current) {
+            setError(true);
+            triggerShake();
+            clearTimerRef.current = setTimeout(() => {
+              clearTimerRef.current = null;
+              if (!mountedRef.current) return;
+              codeRef.current = '';
+              setCode('');
+            }, 180);
+          }
+        } finally {
+          checkingRef.current = false;
+          if (mountedRef.current) {
+            setChecking(false);
+          }
+        }
+      })();
+    },
+    [isLockedOut, onUnlock, triggerShake],
+  );
 
   const handleBackspace = useCallback(() => {
+    if (checkingRef.current || clearTimerRef.current) return;
     setError(false);
-    setCode(prev => prev.slice(0, -1));
+    const nextCode = codeRef.current.slice(0, -1);
+    codeRef.current = nextCode;
+    setCode(nextCode);
   }, []);
 
-  const handleKeyPress = useCallback(
-    ({ nativeEvent }: { nativeEvent: { key: string } }) => {
-      if (nativeEvent.key === 'Backspace') {
-        handleBackspace();
-        return;
-      }
-      if (/^\d$/.test(nativeEvent.key)) {
-        handleDigit(nativeEvent.key);
-      }
-    },
-    [handleBackspace, handleDigit],
+  const handleBiometric = useCallback(async () => {
+    if (!biometricsEnabled || biometricBusy) return;
+    setError(false);
+    const ok = await onBiometricUnlock(true);
+    if (!ok) {
+      setKeypadRevealed(true);
+    }
+  }, [biometricBusy, biometricsEnabled, onBiometricUnlock]);
+
+  const handleRevealKeypad = useCallback(() => {
+    if (!keypadRevealed) {
+      setKeypadRevealed(true);
+    }
+  }, [keypadRevealed]);
+
+  const handleForgotPress = useCallback(() => {
+    Alert.alert(
+      'Сбросить код доступа?',
+      'Чтобы сбросить код доступа, необходимо выйти из аккаунта и войти заново с помощью email и пароля.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Выйти из аккаунта',
+          style: 'destructive',
+          onPress: onForgotCode,
+        },
+      ],
+      { userInterfaceStyle: 'dark' },
+    );
+  }, [onForgotCode]);
+
+  const greetingText = useMemo(() => buildLockGreeting(user), [user]);
+  const heroCenteredOffset = useMemo(
+    () => Math.max(96, Math.min(200, Math.round(windowHeight * 0.22))),
+    [windowHeight],
   );
 
-  const handleSubmit = useCallback(async () => {
-    if (code.length !== SECURITY_CODE_LENGTH) return;
-    const ok = await onUnlock(code);
-    if (!ok) {
-      setError(true);
-      setCode('');
-      inputRef.current?.focus();
-    }
-  }, [code, onUnlock]);
+  const rootAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: mountOpacity.value,
+  }));
 
-  useEffect(() => {
-    if (code.length === SECURITY_CODE_LENGTH) {
-      handleSubmit();
-    }
-  }, [code, handleSubmit]);
+  const heroAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY: interpolate(
+          revealProgress.value,
+          [0, 1],
+          [heroCenteredOffset, 0],
+        ),
+      },
+    ],
+  }));
 
-  const handleBiometric = useCallback(async () => {
-    await onBiometricUnlock(true);
-  }, [onBiometricUnlock]);
+  const dotsAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: revealProgress.value,
+    transform: [
+      { translateY: interpolate(revealProgress.value, [0, 1], [16, 0]) },
+    ],
+  }));
 
-  const errorColor = themeColors.danger;
-  const keyPressedBg = palette.isDark
-    ? 'rgba(255, 255, 255, 0.18)'
-    : 'rgba(255, 255, 255, 0.94)';
-  const cellActiveBg = palette.isDark
-    ? 'rgba(255, 255, 255, 0.16)'
-    : 'rgba(255, 255, 255, 0.92)';
+  const keypadContainerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: interpolate(revealProgress.value, [0, 1], [32, 0]) },
+    ],
+  }));
 
   return (
-    <View style={[styles.overlay, { backgroundColor: palette.baseSurface }]}>
-      <StatusBar barStyle={palette.isDark ? 'light-content' : 'dark-content'} />
+    <Animated.View style={[styles.overlay, rootAnimatedStyle]}>
+      <StatusBar barStyle="light-content" />
+      <SecurityBackdrop />
 
-      <Canvas pointerEvents="none" style={[StyleSheet.absoluteFill, { width, height }]}>
-        <Rect x={0} y={0} width={width} height={height}>
-          <LinearGradient
-            start={vec(width * 0.12, 0)}
-            end={vec(width * 0.88, height)}
-            colors={palette.gradientColors}
-            positions={LINEAR_POSITIONS}
-          />
-        </Rect>
-        <Rect x={0} y={0} width={width} height={height}>
-          <RadialGradient
-            c={glow1Center}
-            r={width * 1.12}
-            colors={palette.glowPrimaryColors}
-            positions={RADIAL_POSITIONS}
-          />
-        </Rect>
-        <Rect x={0} y={0} width={width} height={height}>
-          <RadialGradient
-            c={glow2Center}
-            r={width * 0.92}
-            colors={palette.glowSecondaryColors}
-            positions={RADIAL_POSITIONS}
-          />
-        </Rect>
-        <Rect x={0} y={0} width={width} height={height}>
-          <RadialGradient
-            c={glow3Center}
-            r={width * 0.78}
-            colors={palette.glowAccentColors}
-            positions={RADIAL_POSITIONS}
-          />
-        </Rect>
-      </Canvas>
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.inner}>
+          {/* Upper stage: tap to reveal keypad if biometrics were dismissed */}
+          {keypadRevealed ? (
+            <View style={styles.topStage}>
+              <Animated.View style={heroAnimatedStyle}>
+                <SecurityAvatarHeader
+                  user={user}
+                  avatarUri={avatarUri}
+                  title={greetingText}
+                />
+              </Animated.View>
 
-      <SafeAreaView style={styles.fill}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.fill}
-        >
-          <View style={styles.lockCenter}>
-            <View style={styles.headerRow}>
-              <View
-                style={[
-                  styles.appIcon,
-                  {
-                    backgroundColor: palette.glassSurface,
-                    borderColor: palette.glassBorder,
-                  },
+              <Animated.View style={[styles.dotsSection, dotsAnimatedStyle]}>
+                <SecurityPinDots
+                  length={code.length}
+                  error={error}
+                  shakeX={shakeX}
+                />
+                <View style={styles.statusSlot}>
+                  {isLockedOut ? (
+                    <Text style={styles.statusText}>
+                      {`Слишком много попыток. Повторите через ${remainingLockoutSec} сек.`}
+                    </Text>
+                  ) : error ? (
+                    <Text style={[styles.statusText, styles.errorText]}>
+                      Неверный код доступа
+                    </Text>
+                  ) : null}
+                </View>
+              </Animated.View>
+            </View>
+          ) : (
+            <Pressable
+              onPress={handleRevealKeypad}
+              accessibilityLabel="Показать клавиатуру ввода кода"
+              style={styles.topStageTapArea}
+            >
+              <Animated.View style={heroAnimatedStyle}>
+                <SecurityAvatarHeader
+                  user={user}
+                  avatarUri={avatarUri}
+                  title={greetingText}
+                />
+              </Animated.View>
+            </Pressable>
+          )}
+
+          {/* Circular glass keypad without any competing outer Pressable */}
+          {keypadRevealed ? (
+            <Animated.View style={[styles.bottomDock, keypadContainerAnimatedStyle]}>
+              <SecurityPinKeypad
+                onDigit={handleDigit}
+                onBackspace={handleBackspace}
+                showBackspace={code.length > 0}
+                digitsDisabled={
+                  isLockedOut ||
+                  checking ||
+                  code.length >= SECURITY_CODE_LENGTH
+                }
+                backspaceDisabled={checking}
+                glassActive={keypadRevealed}
+                showBiometricKey={biometricsEnabled}
+                biometricDisabled={biometricBusy}
+                onBiometricPress={() => void handleBiometric()}
+              />
+
+              <Pressable
+                onPress={handleForgotPress}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Забыли пароль?"
+                style={({ pressed }) => [
+                  styles.forgotButton,
+                  pressed && styles.forgotButtonPressed,
                 ]}
               >
-                <FlowlyLogo
-                  variant="mark-transparent"
-                  tone={palette.isDark ? 'white' : 'black'}
-                  size={30}
-                />
-              </View>
-              <View>
-                <Text style={[styles.greeting, { color: palette.heroTextMain }]}>
-                  Добрый день, Илья!
-                </Text>
-                <Text style={[styles.greetingName, { color: palette.heroTextSecondary }]}>
-                  Flowly
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.codeSection}>
-              <Text style={[styles.prompt, { color: palette.heroTextSecondary }]}>
-                Введите пароль
-              </Text>
-              <Pressable style={styles.codeWrap} onPress={() => inputRef.current?.focus()}>
-                <View style={styles.codeRow}>
-                  {Array.from({ length: SECURITY_CODE_LENGTH }).map((_, idx) => {
-                    const filled = idx < code.length;
-                    const active = idx === code.length;
-                    return (
-                      <View
-                        key={idx}
-                        style={[
-                          styles.codeCell,
-                          {
-                            backgroundColor: active ? cellActiveBg : palette.glassSurface,
-                            borderColor: error
-                              ? errorColor
-                              : active
-                                ? palette.primary
-                                : palette.glassBorder,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.codeCellText, { color: palette.heroTextMain }]}>
-                          {filled ? '•' : ''}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
+                <Text style={styles.forgotText}>Забыли пароль?</Text>
               </Pressable>
-            </View>
-
-            <TextInput
-              ref={inputRef}
-              value={code}
-              onChangeText={handleChange}
-              keyboardType="number-pad"
-              onKeyPress={handleKeyPress}
-              autoFocus={false}
-              textContentType="oneTimeCode"
-              returnKeyType="done"
-              maxLength={SECURITY_CODE_LENGTH}
-              secureTextEntry
-              caretHidden
-              showSoftInputOnFocus={false}
-              editable={false}
-              focusable={false}
-              style={styles.hiddenInput}
-              onSubmitEditing={handleSubmit}
-            />
-
-            <View style={styles.keypad}>
-              {KEYPAD.map((row, rowIdx) => (
-                <View key={rowIdx} style={styles.keypadRow}>
-                  {row.map(key => {
-                    if (key === 'back') {
-                      return (
-                        <Pressable
-                          key={key}
-                          style={({ pressed }) => [
-                            styles.keyBtn,
-                            {
-                              backgroundColor: pressed ? keyPressedBg : palette.glassSurface,
-                              borderColor: palette.glassBorder,
-                            },
-                          ]}
-                          onPress={handleBackspace}
-                          disabled={code.length === 0}
-                        >
-                          <Ionicons
-                            name="backspace-outline"
-                            size={24}
-                            color={palette.heroTextMain}
-                            style={code.length === 0 ? styles.iconMuted : styles.iconActive}
-                          />
-                        </Pressable>
-                      );
-                    }
-                    if (key === 'face') {
-                      return (
-                        <Pressable
-                          key={key}
-                          style={({ pressed }) => [
-                            styles.keyBtn,
-                            {
-                              backgroundColor: pressed ? keyPressedBg : palette.glassSurface,
-                              borderColor: palette.glassBorder,
-                            },
-                            biometricBusy && styles.buttonDisabled,
-                          ]}
-                          onPress={handleBiometric}
-                          disabled={!biometricsEnabled || biometricBusy}
-                        >
-                          <Ionicons
-                            name="scan-outline"
-                            size={26}
-                            color={palette.heroTextMain}
-                            style={biometricsEnabled ? styles.iconActive : styles.iconMuted}
-                          />
-                        </Pressable>
-                      );
-                    }
-                    return (
-                      <Pressable
-                        key={key}
-                        style={({ pressed }) => [
-                          styles.keyBtn,
-                          {
-                            backgroundColor: pressed ? keyPressedBg : palette.glassSurface,
-                            borderColor: palette.glassBorder,
-                          },
-                        ]}
-                        onPress={() => handleDigit(key)}
-                        disabled={code.length >= SECURITY_CODE_LENGTH}
-                      >
-                        <Text style={[styles.keyText, { color: palette.heroTextMain }]}>
-                          {key}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-
-            {biometricsEnabled ? (
-              <Pressable
-                style={[styles.biometricBtn, biometricBusy && styles.buttonDisabled]}
-                onPress={handleBiometric}
-                disabled={biometricBusy}
-              >
-                <Text style={[styles.biometricText, { color: palette.primary }]}>
-                  {biometricBusy ? 'Проверяем...' : 'Войти по Face ID / Touch ID'}
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {error ? (
-              <Text style={[styles.errorText, { color: errorColor }]}>
-                Неверный код. Попробуйте еще раз.
-              </Text>
-            ) : null}
-          </View>
-        </KeyboardAvoidingView>
+            </Animated.View>
+          ) : null}
+        </View>
       </SafeAreaView>
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
   overlay: {
     position: 'absolute',
     top: 0,
@@ -401,115 +366,71 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 99,
+    backgroundColor: '#0B0E11',
   },
-  lockCenter: {
+  safeArea: {
     flex: 1,
-    paddingHorizontal: 20,
-    justifyContent: 'flex-start',
-    paddingTop: 48,
-    gap: 20,
   },
-  headerRow: {
-    flexDirection: 'row',
+  inner: {
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingTop: 42,
+    paddingBottom: 20,
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
-    marginTop: 12,
   },
-  appIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
+  topStage: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  topStageTapArea: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+  },
+  dotsSection: {
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 32,
   },
-  greeting: {
-    fontSize: 22,
-    fontWeight: '700',
-  },
-  greetingName: {
-    fontSize: 16,
-  },
-  codeSection: {
-    width: '100%',
-    gap: 10,
-    marginTop: 18,
-  },
-  prompt: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  codeWrap: {
-    alignItems: 'flex-start',
-  },
-  codeRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  codeCell: {
-    width: 54,
-    height: 54,
-    borderRadius: 14,
-    borderWidth: 1.5,
+  statusSlot: {
+    minHeight: 24,
+    marginTop: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 12,
   },
-  codeCellText: {
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  hiddenInput: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    opacity: 0.01,
-    height: 60,
-    width: '100%',
-    padding: 0,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  iconMuted: {
-    opacity: 0.35,
-  },
-  iconActive: {
-    opacity: 1,
-  },
-  biometricBtn: {
-    marginTop: 10,
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  biometricText: {
-    fontSize: 15,
-    fontWeight: '600',
+  statusText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.8)',
+    textAlign: 'center',
   },
   errorText: {
-    marginTop: 6,
-    textAlign: 'center',
-    fontSize: 14,
+    color: '#FF6961',
   },
-  keypad: {
+  bottomDock: {
     width: '100%',
-    marginTop: 40,
-    gap: 12,
-  },
-  keypadRow: {
-    flexDirection: 'row',
-    gap: 12,
-    justifyContent: 'space-between',
-  },
-  keyBtn: {
-    flex: 1,
-    height: 68,
-    borderRadius: 18,
-    borderWidth: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 24,
+    marginTop: 'auto',
+    paddingBottom: 6,
   },
-  keyText: {
-    fontSize: 26,
-    fontWeight: '700',
+  forgotButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  forgotButtonPressed: {
+    opacity: 0.65,
+  },
+  forgotText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.88)',
+    letterSpacing: -0.2,
   },
 });

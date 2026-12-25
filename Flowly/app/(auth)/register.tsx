@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -27,10 +29,16 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
-  const canSubmit = email.trim().length > 0 && password.length > 0 && !submitting;
+  const canSubmit =
+    email.trim().length > 0 &&
+    password.length > 0 &&
+    acceptedLegal &&
+    !submitting;
 
   const handleSubmit = async () => {
     const trimmedEmail = email.trim();
@@ -43,12 +51,15 @@ export default function RegisterScreen() {
       setError(passwordError);
       return;
     }
+    if (!acceptedLegal) {
+      setError('Примите Условия использования и Политику конфиденциальности');
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
     try {
       await register({ email: trimmedEmail, password });
-      ;
     } catch (e: any) {
       setError(e?.message || 'Не удалось зарегистрироваться');
     } finally {
@@ -80,7 +91,11 @@ export default function RegisterScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
-        <View style={styles.inner}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.header}>
             <View style={styles.logoWrap}>
               <FlowlyLogo
@@ -113,11 +128,17 @@ export default function RegisterScreen() {
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
+              textContentType="emailAddress"
+              autoComplete="email"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
               keyboardAppearance={pagePalette.isDark ? 'dark' : 'light'}
             />
 
             <View style={styles.passwordWrap}>
               <TextInput
+                ref={passwordInputRef}
                 style={[
                   styles.input,
                   styles.passwordInput,
@@ -135,12 +156,22 @@ export default function RegisterScreen() {
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
+                textContentType="newPassword"
+                autoComplete="new-password"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  if (canSubmit) {
+                    handleSubmit().catch(() => {});
+                  }
+                }}
                 keyboardAppearance={pagePalette.isDark ? 'dark' : 'light'}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(prev => !prev)}
                 style={styles.eyeBtn}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
               >
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
@@ -167,6 +198,65 @@ export default function RegisterScreen() {
           ) : null}
 
           <View style={styles.bottomBlock}>
+            <View style={styles.consentRow}>
+              <Pressable
+                onPress={() => {
+                  setAcceptedLegal(prev => !prev);
+                  if (error) setError(null);
+                }}
+                hitSlop={8}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: acceptedLegal }}
+                accessibilityLabel="Принять Условия использования и Политику конфиденциальности"
+                style={[
+                  styles.checkbox,
+                  {
+                    borderColor: acceptedLegal
+                      ? activeBtnBg
+                      : pagePalette.textSecondary,
+                    backgroundColor: acceptedLegal
+                      ? activeBtnBg
+                      : 'transparent',
+                  },
+                ]}
+              >
+                {acceptedLegal ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={15}
+                    color={activeBtnText}
+                  />
+                ) : null}
+              </Pressable>
+              <Text
+                style={[
+                  styles.consentText,
+                  { color: pagePalette.textSecondary },
+                ]}
+              >
+                {'Я принимаю '}
+                <Text
+                  style={[
+                    styles.consentLink,
+                    { color: pagePalette.textPrimary },
+                  ]}
+                  onPress={() => router.push('/terms-of-service')}
+                >
+                  Условия использования
+                </Text>
+                {' и '}
+                <Text
+                  style={[
+                    styles.consentLink,
+                    { color: pagePalette.textPrimary },
+                  ]}
+                  onPress={() => router.push('/privacy-policy')}
+                >
+                  Политику конфиденциальности
+                </Text>
+              </Text>
+            </View>
+
             <TouchableOpacity
               onPress={handleSubmit}
               disabled={!canSubmit}
@@ -190,7 +280,7 @@ export default function RegisterScreen() {
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -203,8 +293,8 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  inner: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 18,
     paddingTop: 64,
     paddingBottom: 20,
@@ -264,6 +354,32 @@ const styles = StyleSheet.create({
   bottomBlock: {
     marginTop: 'auto',
     paddingTop: 16,
+    gap: 14,
+  },
+  consentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingHorizontal: 2,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  consentText: {
+    flex: 1,
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  consentLink: {
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   continueBtn: {
     height: 54,

@@ -61,7 +61,7 @@ server {
     }
 
     # Критичные эндпоинты с проверкой/сменой пароля — жёсткий rate-limit
-    location ~ ^/api/v1/auth/(login|register|change-password|me)$ {
+    location ~ ^/api/v1/auth/(login|register|change-password|forgot-password|me)$ {
         limit_req zone=auth_strict burst=10 nodelay;
         limit_req_status 429;
 

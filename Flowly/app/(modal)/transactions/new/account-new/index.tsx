@@ -7,12 +7,12 @@ import {
   useRouter,
 } from 'expo-router';
 import {
-  ActivityIndicator,
   Alert,
   Animated as RNAnimated,
   Keyboard,
   Platform,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -63,13 +63,14 @@ import {
 import {
   BottomFeatheredBlur,
   createModalHeaderButtons,
+  CrudFormSkeleton,
   ModalPrimaryButton,
   useToast,
 } from '@/shared/ui';
 import type { AccountResponse, AccountType } from '@/types/account';
+import CountryFlagIcon from '@/components/CountryFlagIcon';
 import {
   DEFAULT_MAIN_CURRENCY,
-  getCurrencyFlag,
   getCurrencyName,
   getCurrencySymbol,
 } from '@/utils/currency';
@@ -785,7 +786,6 @@ export default function AccountFormModal() {
 
   const currencySymbol = getCurrencySymbol(currency);
   const currencyName = getCurrencyName(currency);
-  const currencyFlag = getCurrencyFlag(currency);
   const busy = saving || deleting;
 
   const canSave = !loading && !busy && name.trim().length > 0 && hasChanges;
@@ -1086,9 +1086,14 @@ export default function AccountFormModal() {
       />
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
-        </View>
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          contentInsetAdjustmentBehavior="never"
+          showsVerticalScrollIndicator={false}
+        >
+          <CrudFormSkeleton variant="account" topPadding={headerHeight} />
+        </ScrollView>
       ) : (
         <View style={styles.flex}>
           <RNAnimated.ScrollView
@@ -1259,25 +1264,17 @@ export default function AccountFormModal() {
                   },
                 ]}
               >
-                <View
-                  style={[
-                    styles.infoIconCircle,
-                    { backgroundColor: colors.iconSurface },
+                <CountryFlagIcon
+                  currencyCode={currency}
+                  size={40}
+                  backgroundColor={colors.iconSurface}
+                  fallbackText={currencySymbol}
+                  fallbackTextStyle={[
+                    styles.currencyFallbackSymbol,
+                    { color: modalPalette.textPrimary },
                   ]}
-                >
-                  {currencyFlag ? (
-                    <Text style={styles.currencyFlagEmoji}>{currencyFlag}</Text>
-                  ) : (
-                    <Text
-                      style={[
-                        styles.currencyFallbackSymbol,
-                        { color: modalPalette.textPrimary },
-                      ]}
-                    >
-                      {currencySymbol}
-                    </Text>
-                  )}
-                </View>
+                  style={styles.currencyFlagIcon}
+                />
 
                 <View style={styles.infoTextCol}>
                   <Text
@@ -1748,9 +1745,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  currencyFlagEmoji: {
-    fontSize: 22,
-    lineHeight: 26,
+  currencyFlagIcon: {
+    marginRight: 12,
   },
   currencyFallbackSymbol: {
     fontFamily: APP_FONT_FAMILY,

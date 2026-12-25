@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import type { Stack } from 'expo-router';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 type RawStackScreenOptions = Exclude<
@@ -25,6 +26,7 @@ export type ModalHeaderScreenOptions = Partial<
 export interface ModalHeaderButtonsOptions {
   tintColor: string;
   onClose: () => void;
+  onInfo?: () => void;
   onAdd?: () => void;
   onEdit?: () => void;
   isEditing?: boolean;
@@ -37,6 +39,7 @@ export interface ModalHeaderButtonsOptions {
   resetTintColor?: string;
   resetDisabled?: boolean;
   closeLabel?: string;
+  infoLabel?: string;
   addLabel?: string;
   editLabel?: string;
   doneEditingLabel?: string;
@@ -58,6 +61,7 @@ export function getModalSaveAccentColor(isDark: boolean): string {
 export function createModalHeaderButtons({
   tintColor,
   onClose,
+  onInfo,
   onAdd,
   onEdit,
   isEditing = false,
@@ -70,13 +74,14 @@ export function createModalHeaderButtons({
   resetTintColor,
   resetDisabled = false,
   closeLabel = 'Закрыть',
+  infoLabel = 'Информация',
   addLabel = 'Добавить',
   editLabel = 'Редактировать',
   doneEditingLabel = 'Готово',
   saveLabel = 'Сохранить',
 }: ModalHeaderButtonsOptions): ModalHeaderScreenOptions {
   if (Platform.OS === 'ios') {
-    const hasRightActions = Boolean(onAdd || onEdit || onSave || onReset);
+    const hasRightActions = Boolean(onInfo || onAdd || onEdit || onSave || onReset);
     return {
       unstable_headerLeftItems: () => [
         {
@@ -146,6 +151,18 @@ export function createModalHeaderButtons({
                 >
               > = [];
 
+              if (onInfo) {
+                items.push({
+                  type: 'button',
+                  label: infoLabel,
+                  icon: {
+                    type: 'sfSymbol',
+                    name: isLiquidGlassAvailable() ? 'info' : 'info.circle',
+                  },
+                  onPress: onInfo,
+                });
+              }
+
               if (onAdd) {
                 items.push({
                   type: 'button',
@@ -179,7 +196,7 @@ export function createModalHeaderButtons({
     };
   }
 
-  const hasRightActions = Boolean(onAdd || onEdit || onSave || onReset);
+  const hasRightActions = Boolean(onInfo || onAdd || onEdit || onSave || onReset);
 
   return {
     headerLeft: () => (
@@ -246,6 +263,21 @@ export function createModalHeaderButtons({
 
             return (
               <View style={styles.rightRow}>
+                {onInfo ? (
+                  <Pressable
+                    onPress={onInfo}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={infoLabel}
+                    style={styles.iconButton}
+                  >
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={24}
+                      color={tintColor}
+                    />
+                  </Pressable>
+                ) : null}
                 {onAdd ? (
                   <Pressable
                     onPress={onAdd}

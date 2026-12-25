@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Platform,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,7 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
-import { LoadingState } from '@/shared/ui';
+import { StatementImportInitSkeleton } from '@/shared/ui';
 import { ImportOperationRow } from './components/ImportOperationRow';
 import { StatementPreviewHeader } from './components/StatementPreviewHeader';
 import { StatementUploadStep } from './components/StatementUploadStep';
@@ -172,7 +173,17 @@ export default function StatementImportScreen() {
     return (
       <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
         <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
-        <LoadingState />
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Platform.OS === 'ios' ? 24 : insets.bottom + 24 },
+          ]}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          <StatementImportInitSkeleton />
+        </ScrollView>
       </View>
     );
   }

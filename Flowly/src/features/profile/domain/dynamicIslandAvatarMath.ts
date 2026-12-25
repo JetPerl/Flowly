@@ -131,12 +131,12 @@ export function computeDynamicIslandAvatarFrame(
     collapseDistance,
   } = metrics;
 
-  // Overscroll / pull-down: gently expand and pull the sharp circular avatar downward
+  // Overscroll / pull-down (scrolling up past top): keep center stationary while gently expanding radius
   if (scrollY < 0) {
     const pullRatio = clamp01(-scrollY / 140);
     return {
       progress: 0,
-      avatarCenterY: avatarRestCenterY - scrollY * 0.45,
+      avatarCenterY: avatarRestCenterY,
       avatarRadius: avatarRestRadius + pullRatio * 7,
       metaballBlur: 0,
       islandMaskOpacity: 0,

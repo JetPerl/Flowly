@@ -1,17 +1,33 @@
-import React, { useEffect } from 'react';
-import { StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import {
+  Image,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { APP_FONT_FAMILY, usePagePalette } from '@/shared/theme';
 import { FlowlyLogo } from '@/shared/ui';
 
 const startVideoSource = require('../../assets/start.mp4');
+const startPosterSource = require('../../assets/start-poster.jpg');
 
 export default function WelcomeScreen() {
   const router = useRouter();
   const pagePalette = usePagePalette();
+  const videoOpacity = useSharedValue(0);
+  const revealedRef = useRef(false);
 
   const player = useVideoPlayer(startVideoSource, p => {
     p.loop = true;
@@ -19,15 +35,42 @@ export default function WelcomeScreen() {
     p.play();
   });
 
+  const revealVideo = useCallback(() => {
+    if (revealedRef.current) return;
+    revealedRef.current = true;
+    videoOpacity.value = withTiming(1, {
+      duration: 220,
+      easing: Easing.out(Easing.quad),
+    });
+  }, [videoOpacity]);
+
   useEffect(() => {
-    try {
-      player.loop = true;
-      player.muted = true;
-      player.play();
-    } catch {
-      // Игнорируем ошибку автозапуска при переходе между экранами
-    }
-  }, [player]);
+    const fallbackTimer = setTimeout(revealVideo, 1200);
+    return () => clearTimeout(fallbackTimer);
+  }, [revealVideo]);
+
+  useFocusEffect(
+    useCallback(() => {
+      try {
+        player.loop = true;
+        player.muted = true;
+        player.play();
+      } catch {
+        // Игнорируем ошибку автозапуска при переходе между экранами
+      }
+      return () => {
+        try {
+          player.pause();
+        } catch {
+          // Игнорируем ошибку остановки при размонтировании плеера
+        }
+      };
+    }, [player]),
+  );
+
+  const videoLayerStyle = useAnimatedStyle(() => ({
+    opacity: videoOpacity.value,
+  }));
 
   const gradientColors: readonly [string, string, string] = pagePalette.isDark
     ? ['rgba(0, 0, 0, 0.35)', 'rgba(0, 0, 0, 0.25)', 'rgba(0, 0, 0, 0.78)']
@@ -45,12 +88,22 @@ export default function WelcomeScreen() {
     <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
       <StatusBar barStyle={pagePalette.isDark ? 'light-content' : 'dark-content'} />
 
-      <VideoView
-        player={player}
+      <Image
+        source={startPosterSource}
         style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        nativeControls={false}
+        resizeMode="cover"
       />
+
+      <Animated.View style={[StyleSheet.absoluteFill, videoLayerStyle]}>
+        <VideoView
+          player={player}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          nativeControls={false}
+          allowsPictureInPicture={false}
+          onFirstFrameRender={revealVideo}
+        />
+      </Animated.View>
 
       <LinearGradient
         colors={gradientColors}

@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -34,7 +34,13 @@ import {
   type ModalPalette,
   type ThemeColors,
 } from '@/shared/theme';
-import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
+import {
+  createModalHeaderButtons,
+  getModalSaveAccentColor,
+  PickerListSkeleton,
+  SearchEmptyStateCard,
+  useToast,
+} from '@/shared/ui';
 import type { TagDto } from '@/types/tag';
 
 const DEFAULT_ACCENT = '#2BAF8C';
@@ -332,9 +338,13 @@ export default function TransactionTagsScreen() {
       />
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          <PickerListSkeleton rows={6} showSubtitle={false} />
+        </ScrollView>
       ) : tagsQuery.isError && tags.length === 0 ? (
         <View style={styles.center}>
           <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
@@ -358,13 +368,15 @@ export default function TransactionTagsScreen() {
           contentContainerStyle={styles.listContent}
         >
           {filteredTags.length === 0 ? (
-            <View style={styles.emptyWrap}>
-              <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
-                {isSearching
-                  ? 'Ничего не найдено'
-                  : 'Метки отсутствуют. Нажмите «+», чтобы создать новую.'}
-              </Text>
-            </View>
+            isSearching ? (
+              <SearchEmptyStateCard query={search} variant="modal" />
+            ) : (
+              <View style={styles.emptyWrap}>
+                <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
+                  Метки отсутствуют. Нажмите «+», чтобы создать новую.
+                </Text>
+              </View>
+            )
           ) : (
             <View
               style={[

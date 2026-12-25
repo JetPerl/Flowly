@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StatusBar,
@@ -35,7 +34,11 @@ import {
   useThemeColors,
   type ThemeColors,
 } from '@/shared/theme';
-import { createModalHeaderButtons } from '@/shared/ui';
+import {
+  PickerListSkeleton,
+  SearchEmptyStateCard,
+  createModalHeaderButtons,
+} from '@/shared/ui';
 import type { CategoryDto, EditableCategoryType } from '@/types/category';
 
 const DEFAULT_ACCENT = '#2BAF8C';
@@ -512,9 +515,13 @@ export default function ParentCategoryPickerModal() {
       />
 
       {categoriesQuery.isLoading && eligibleTree.length === 0 ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          <PickerListSkeleton rows={6} showSubtitle={false} />
+        </ScrollView>
       ) : categoriesQuery.isError && !hasAnyOptions ? (
         <View style={styles.center}>
           <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
@@ -537,11 +544,15 @@ export default function ParentCategoryPickerModal() {
           indicatorStyle={colors.isDark ? 'white' : 'black'}
         >
           {!hasAnyOptions ? (
-            <View style={styles.emptyWrap}>
-              <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
-                Подходящие категории не найдены
-              </Text>
-            </View>
+            isSearching ? (
+              <SearchEmptyStateCard query={search} variant="modal" />
+            ) : (
+              <View style={styles.emptyWrap}>
+                <Text style={[styles.emptyText, { color: modalPalette.textSecondary }]}>
+                  Подходящие категории не найдены
+                </Text>
+              </View>
+            )
           ) : (
             <View
               style={[

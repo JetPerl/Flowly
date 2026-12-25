@@ -8,7 +8,12 @@ import React, {
   type ReactNode,
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getIsOnline } from '@/core/offline';
+import {
+  cacheRemoteMedia,
+  getCachedMediaUriSync,
+  getIsOnline,
+  isLocalFileUri,
+} from '@/core/offline';
 import { API_BASE_URL } from '@/services/http';
 import { useAuth } from '../auth/AuthContext';
 
@@ -81,11 +86,50 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
       }
 
       if (serverAvatarUrl) {
+        if (isLocalFileUri(serverAvatarUrl)) {
+          if (active) {
+            setAvatarUri(serverAvatarUrl);
+            setLoading(false);
+          }
+          await persist(serverAvatarUrl);
+          return;
+        }
+
+        const cachedLocal = getCachedMediaUriSync(serverAvatarUrl);
+        if (cachedLocal) {
+          if (active) {
+            setAvatarUri(cachedLocal);
+            setLoading(false);
+          }
+          await persist(cachedLocal);
+          return;
+        }
+
+        // Fall back to previously saved local file URI while offline or downloading
+        const storageKey = getUserAvatarStorageKey(userId);
+        let stored: string | null = null;
+        try {
+          stored =
+            (await AsyncStorage.getItem(storageKey)) ??
+            (await AsyncStorage.getItem(LEGACY_STORAGE_KEY));
+        } catch {
+          stored = null;
+        }
+
         if (active) {
-          setAvatarUri(serverAvatarUrl);
+          setAvatarUri(stored && isLocalFileUri(stored) ? stored : serverAvatarUrl);
           setLoading(false);
         }
-        await persist(serverAvatarUrl);
+
+        if (getIsOnline()) {
+          void cacheRemoteMedia(serverAvatarUrl).then(async downloadedUri => {
+            if (!downloadedUri) return;
+            await persist(downloadedUri);
+            if (active) {
+              setAvatarUri(downloadedUri);
+            }
+          });
+        }
         return;
       }
 

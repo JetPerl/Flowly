@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -45,7 +44,12 @@ import {
 } from '@/entities/category/queries';
 import { usePickerSessionStore, type PickedParentCategory } from '@/features/pickers';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons, getModalSaveAccentColor, useToast } from '@/shared/ui';
+import {
+  createModalHeaderButtons,
+  CrudFormSkeleton,
+  getModalSaveAccentColor,
+  useToast,
+} from '@/shared/ui';
 import type {
   CategoryDto,
   CategoryUpdateRequest,
@@ -643,9 +647,13 @@ export default function CategoryFormModal() {
       ) : null}
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={modalPalette.textSecondary} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          <CrudFormSkeleton variant="category" />
+        </ScrollView>
       ) : (
         <KeyboardAvoidingView
           style={styles.flex}

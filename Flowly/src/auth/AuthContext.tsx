@@ -11,20 +11,24 @@ import React, {
 import { AppState, DeviceEventEmitter } from 'react-native';
 import { clearQueryCache, queryClient, queryKeys } from '@/core/query';
 import {
+  AUTH_PROFILE_SYNCED_EVENT,
+  clearAllCachedMedia,
   clearAllPendingReceiptPhotos,
   clearCachedProfile,
   clearOutboxForUser,
   clearPersistedQueryCache,
   extractKeycloakIdFromToken,
   getIsOnline,
+  hasPendingUserMutations,
+  hydrateMediaCache,
   hydrateOutboxForUser,
   hydrateQueryCacheForUser,
-  isOfflineOrNetworkError,
   loadCachedProfile,
   prefetchOfflineWarmData,
   resolveStorageUserKey,
   runOutboxSync,
   saveCachedProfile,
+  saveLocalMediaCopy,
   subscribeQueryCachePersistence,
   useNetworkStore,
   useOutboxStore,
@@ -45,12 +49,10 @@ import {
   logoutUser,
   registerUser,
 } from '@/api/auth.api';
-import {
-  deleteUserAvatar,
-  fetchCurrentUser,
-  updateCurrentUser,
-  uploadUserAvatar,
-} from '@/entities/user/api';
+import { fetchCurrentUser } from '@/entities/user/api';
+import { clearCurrencyFavorites } from '@/currency/currencyStorage';
+import { setSentryUser } from '@/core/monitoring';
+import { useConverterStore } from '@/features/converter/converterStore';
 import type {
   ChangePasswordRequest,
   DeleteAccountRequest,
@@ -72,6 +74,7 @@ type AuthContextValue = {
   changePassword: (payload: ChangePasswordRequest) => Promise<void>;
   deleteAccount: (payload: DeleteAccountRequest) => Promise<void>;
   refreshProfile: () => Promise<UserProfile | null>;
+  verifySession: (force?: boolean) => Promise<void>;
   retryBootstrap: () => Promise<void>;
   updateBaseCurrency: (currency: string) => Promise<UserProfile | null>;
   updateProfile: (payload: UpdateUserProfileRequest) => Promise<UserProfile | null>;
@@ -80,6 +83,7 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const SESSION_CHECK_COOLDOWN_MS = 15_000;
 
 function isAuthRejection(err: unknown): boolean {
   return isApiError(err) && (err.kind === 'unauthorized' || err.kind === 'forbidden');
@@ -102,6 +106,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearOutboxForUser(userKey),
       clearCachedProfile(),
       clearAllPendingReceiptPhotos(),
+      clearAllCachedMedia(),
+      useConverterStore.getState().reset(),
+      clearCurrencyFavorites(),
     ]);
     clearQueryCache();
     setActiveUserKey(null);
@@ -110,8 +117,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const activateUserPersistence = useCallback(async (userKey: string | null) => {
     if (!userKey) return;
     if (activeUserKeyRef.current && activeUserKeyRef.current !== userKey) {
-      await clearPersistedQueryCache(activeUserKeyRef.current);
-      await clearOutboxForUser(activeUserKeyRef.current);
+      await Promise.allSettled([
+        clearPersistedQueryCache(activeUserKeyRef.current),
+        clearOutboxForUser(activeUserKeyRef.current),
+        useConverterStore.getState().reset(),
+        clearCurrencyFavorites(),
+      ]);
       clearQueryCache();
     }
     setActiveUserKey(userKey);
@@ -123,6 +134,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated || !activeUserKey) return;
     return subscribeQueryCachePersistence(queryClient, activeUserKey);
   }, [activeUserKey, isAuthenticated]);
+
+  // Attach opaque user ID only (no PII) to Sentry events while signed in
+  useEffect(() => {
+    setSentryUser(isAuthenticated ? user : null);
+  }, [isAuthenticated, user]);
 
   const loadProfileInternal = useCallback(
     async (knownKeycloakId?: string | null): Promise<{
@@ -139,14 +155,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : extractKeycloakIdFromToken(accessToken);
         const userKey = resolveStorageUserKey(keycloakId, profile);
 
-        setUser(profile);
+        if (!hasPendingUserMutations()) {
+          setUser(profile);
+          queryClient.setQueryData(queryKeys.user.me(), profile);
+          await saveCachedProfile(profile, keycloakId ?? undefined);
+        }
         setIsAuthenticated(true);
         setBootstrapError(null);
         if (userKey) {
           setActiveUserKey(userKey);
         }
-        queryClient.setQueryData(queryKeys.user.me(), profile);
-        await saveCachedProfile(profile, keycloakId ?? undefined);
         useNetworkStore.getState().markSynced();
         if (getIsOnline()) {
           void prefetchOfflineWarmData(queryClient);
@@ -184,11 +202,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (force = false) => {
       if (!getIsOnline() || sessionCheckInFlightRef.current) return;
       const now = Date.now();
-      if (!force && now - lastSessionCheckAtRef.current < 8_000) return;
+      if (!force && now - lastSessionCheckAtRef.current < SESSION_CHECK_COOLDOWN_MS) {
+        return;
+      }
       sessionCheckInFlightRef.current = true;
       lastSessionCheckAtRef.current = now;
       try {
-        await fetchCurrentUser();
+        const profile = await fetchCurrentUser();
+        if (!hasPendingUserMutations()) {
+          setUser(profile);
+          queryClient.setQueryData(queryKeys.user.me(), profile);
+          await saveCachedProfile(profile);
+        }
       } catch (err: unknown) {
         if (isAuthRejection(err)) {
           const prevKey = activeUserKeyRef.current;
@@ -209,17 +234,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated) return;
     const sub = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
-        void verifyActiveSession(true);
+        verifyActiveSession(true).catch(() => {});
       }
     });
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active' && getIsOnline()) {
-        void verifyActiveSession(false);
+    const unsubNetwork = useNetworkStore.subscribe((state, prevState) => {
+      if (!prevState.isOnline && state.isOnline) {
+        verifyActiveSession(false).catch(() => {});
       }
-    }, 10_000);
+    });
     return () => {
       sub.remove();
-      clearInterval(timer);
+      unsubNetwork();
     };
   }, [isAuthenticated, verifyActiveSession]);
 
@@ -235,7 +260,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const cached = await loadCachedProfile();
+      const [cached] = await Promise.all([loadCachedProfile(), hydrateMediaCache()]);
       const tokenSub = extractKeycloakIdFromToken(access);
       const userKey = resolveStorageUserKey(cached?.keycloakId ?? tokenSub, cached?.profile);
 
@@ -281,6 +306,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void runBootstrap();
   }, [runBootstrap]);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      AUTH_PROFILE_SYNCED_EVENT,
+      (updatedProfile: UserProfile | undefined) => {
+        if (!updatedProfile || hasPendingUserMutations()) return;
+        setUser(updatedProfile);
+        queryClient.setQueryData(queryKeys.user.me(), updatedProfile);
+      },
+    );
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(AUTH_SESSION_EXPIRED_EVENT, () => {
@@ -365,119 +402,108 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateBaseCurrency = useCallback(
     async (currency: string): Promise<UserProfile | null> => {
+      if (!user) return null;
       const normalized = currency.trim().toUpperCase();
-      const applyLocal = async (): Promise<UserProfile | null> => {
-        if (!user) return null;
-        const optimistic: UserProfile = { ...user, baseCurrency: normalized };
-        setUser(optimistic);
-        queryClient.setQueryData(queryKeys.user.me(), optimistic);
-        await saveCachedProfile(optimistic);
-        useOutboxStore.getState().enqueue({
-          kind: 'user:updateBaseCurrency',
-          payload: { baseCurrency: normalized },
-          label: `Основная валюта: ${normalized}`,
-        });
-        return optimistic;
-      };
-
-      if (!getIsOnline()) {
-        return applyLocal();
+      const optimistic: UserProfile = { ...user, baseCurrency: normalized };
+      setUser(optimistic);
+      queryClient.setQueryData(queryKeys.user.me(), optimistic);
+      await saveCachedProfile(optimistic);
+      useOutboxStore.getState().enqueue({
+        kind: 'user:updateBaseCurrency',
+        payload: { baseCurrency: normalized },
+        label: `Основная валюта: ${normalized}`,
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(queryClient);
       }
-
-      try {
-        const updated = await updateCurrentUser({ baseCurrency: normalized });
-        setUser(updated);
-        queryClient.setQueryData(queryKeys.user.me(), updated);
-        await saveCachedProfile(updated);
-        return updated;
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return applyLocal();
-        }
-        throw err;
-      }
+      return optimistic;
     },
     [user],
   );
 
   const updateProfile = useCallback(
     async (payload: UpdateUserProfileRequest): Promise<UserProfile | null> => {
-      const applyLocal = async (): Promise<UserProfile | null> => {
-        if (!user) return null;
-        const optimistic: UserProfile = {
-          ...user,
-          ...(payload.baseCurrency !== undefined && payload.baseCurrency !== null
-            ? { baseCurrency: payload.baseCurrency.trim().toUpperCase() }
+      if (!user) return null;
+      const optimistic: UserProfile = {
+        ...user,
+        ...(payload.baseCurrency !== undefined && payload.baseCurrency !== null
+          ? { baseCurrency: payload.baseCurrency.trim().toUpperCase() }
+          : {}),
+        ...(payload.fullName !== undefined
+          ? { fullName: payload.fullName?.trim() || null }
+          : {}),
+        ...(payload.country !== undefined
+          ? { country: payload.country?.trim() || null }
+          : {}),
+        ...(payload.clearBirthDate
+          ? { birthDate: null }
+          : payload.birthDate !== undefined
+            ? { birthDate: payload.birthDate }
             : {}),
-          ...(payload.fullName !== undefined
-            ? { fullName: payload.fullName?.trim() || null }
+        ...(payload.clearGender
+          ? { gender: null }
+          : payload.gender !== undefined
+            ? { gender: payload.gender }
             : {}),
-          ...(payload.country !== undefined
-            ? { country: payload.country?.trim() || null }
-            : {}),
-          ...(payload.clearBirthDate
-            ? { birthDate: null }
-            : payload.birthDate !== undefined
-              ? { birthDate: payload.birthDate }
-              : {}),
-          ...(payload.clearGender
-            ? { gender: null }
-            : payload.gender !== undefined
-              ? { gender: payload.gender }
-              : {}),
-        };
-        setUser(optimistic);
-        queryClient.setQueryData(queryKeys.user.me(), optimistic);
-        await saveCachedProfile(optimistic);
-        useOutboxStore.getState().enqueue({
-          kind: 'user:updateProfile',
-          payload,
-          label: 'Обновление профиля',
-        });
-        return optimistic;
       };
-
-      if (!getIsOnline()) {
-        return applyLocal();
+      setUser(optimistic);
+      queryClient.setQueryData(queryKeys.user.me(), optimistic);
+      await saveCachedProfile(optimistic);
+      useOutboxStore.getState().enqueue({
+        kind: 'user:updateProfile',
+        payload,
+        label: 'Обновление профиля',
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(queryClient);
       }
-
-      try {
-        const updated = await updateCurrentUser(payload);
-        setUser(updated);
-        queryClient.setQueryData(queryKeys.user.me(), updated);
-        await saveCachedProfile(updated);
-        return updated;
-      } catch (err) {
-        if (isOfflineOrNetworkError(err)) {
-          return applyLocal();
-        }
-        throw err;
-      }
+      return optimistic;
     },
     [user],
   );
 
-  const uploadAvatar = useCallback(async (localUri: string): Promise<UserProfile | null> => {
-    if (!getIsOnline()) {
-      throw new Error('Для смены аватара требуется подключение к интернету.');
-    }
-    const updated = await uploadUserAvatar(localUri);
-    setUser(updated);
-    queryClient.setQueryData(queryKeys.user.me(), updated);
-    await saveCachedProfile(updated);
-    return updated;
-  }, []);
+  const uploadAvatar = useCallback(
+    async (localUri: string): Promise<UserProfile | null> => {
+      const permanentUri = await saveLocalMediaCopy(localUri, 'avatar');
+      const optimistic: UserProfile | null = user
+        ? { ...user, avatarUrl: permanentUri }
+        : null;
+      if (optimistic) {
+        setUser(optimistic);
+        queryClient.setQueryData(queryKeys.user.me(), optimistic);
+        await saveCachedProfile(optimistic);
+      }
+      useOutboxStore.getState().enqueue({
+        kind: 'user:uploadAvatar',
+        payload: null,
+        localPhotoUri: permanentUri,
+        label: 'Обновление аватара',
+      });
+      if (getIsOnline()) {
+        void runOutboxSync(queryClient);
+      }
+      return optimistic;
+    },
+    [user],
+  );
 
   const removeAvatar = useCallback(async (): Promise<UserProfile | null> => {
-    if (!getIsOnline()) {
-      throw new Error('Для удаления аватара требуется подключение к интернету.');
+    const optimistic: UserProfile | null = user ? { ...user, avatarUrl: null } : null;
+    if (optimistic) {
+      setUser(optimistic);
+      queryClient.setQueryData(queryKeys.user.me(), optimistic);
+      await saveCachedProfile(optimistic);
     }
-    const updated = await deleteUserAvatar();
-    setUser(updated);
-    queryClient.setQueryData(queryKeys.user.me(), updated);
-    await saveCachedProfile(updated);
-    return updated;
-  }, []);
+    useOutboxStore.getState().enqueue({
+      kind: 'user:deleteAvatar',
+      payload: null,
+      label: 'Удаление аватара',
+    });
+    if (getIsOnline()) {
+      void runOutboxSync(queryClient);
+    }
+    return optimistic;
+  }, [user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -492,6 +518,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       changePassword,
       deleteAccount,
       refreshProfile,
+      verifySession: verifyActiveSession,
       retryBootstrap: runBootstrap,
       updateBaseCurrency,
       updateProfile,
@@ -515,6 +542,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updateProfile,
       uploadAvatar,
       user,
+      verifyActiveSession,
     ],
   );
 

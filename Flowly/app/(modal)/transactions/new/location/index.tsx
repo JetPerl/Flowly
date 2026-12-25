@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,7 +13,14 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 // @ts-ignore
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import CrossIcon from '../../../../../assets/icons/menu/cross.svg';
+import {
+  formatAddressLabel,
+  reverseGeocodeCoords,
+  searchLocations,
+  type LocationSearchResult,
+} from '@/location/geocoding';
 import {
   getCurrentLocation,
   requestLocationPermission,
@@ -22,17 +30,11 @@ import {
 import { getIsOnline } from '@/core/offline';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-import { createModalHeaderButtons, getModalSaveAccentColor } from '@/shared/ui';
-
-type LocationSearchResult = {
-  title: string;
-  subtitle: string;
-  lat: number;
-  lng: number;
-};
-
-const NOMINATIM_ENDPOINT = 'https://nominatim.openstreetmap.org';
-const NOMINATIM_USER_AGENT = 'FlowlyApp/1.0';
+import {
+  SearchEmptyStateCard,
+  createModalHeaderButtons,
+  getModalSaveAccentColor,
+} from '@/shared/ui';
 
 const defaultRegion: Region = {
   latitude: 53.9023,
@@ -40,67 +42,6 @@ const defaultRegion: Region = {
   latitudeDelta: 0.0922,
   longitudeDelta: 0.0421,
 };
-
-const runNominatimSearch = async (
-  query: string,
-  region?: Region,
-  limit = 12,
-): Promise<LocationSearchResult[]> => {
-  const params = [
-    'format=jsonv2',
-    'addressdetails=0',
-    `limit=${limit}`,
-    'accept-language=ru',
-    `q=${encodeURIComponent(query)}`,
-  ];
-
-  if (region) {
-    const latHalf = region.latitudeDelta / 2;
-    const lngHalf = region.longitudeDelta / 2;
-    const north = region.latitude + latHalf;
-    const south = region.latitude - latHalf;
-    const east = region.longitude + lngHalf;
-    const west = region.longitude - lngHalf;
-    params.push('bounded=1', `viewbox=${west},${north},${east},${south}`);
-  }
-
-  const url = `${NOMINATIM_ENDPOINT}/search?${params.join('&')}`;
-  try {
-    const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
-    if (!res.ok) {
-      console.warn('Nominatim search status', res.status);
-      return [];
-    }
-    const data = await res.json();
-    if (!Array.isArray(data)) return [];
-    return data
-      .map((item: any) => {
-        const latNum = Number(item?.lat);
-        const lngNum = Number(item?.lon);
-        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return null;
-        const display = typeof item?.display_name === 'string' ? item.display_name : '';
-        const [firstLine, ...rest] = display
-          .split(',')
-          .map((s: string) => s.trim())
-          .filter(Boolean);
-        const title = item?.name || firstLine || query;
-        const subtitle = rest.join(', ');
-        return {
-          title,
-          subtitle,
-          lat: latNum,
-          lng: lngNum,
-        };
-      })
-      .filter(Boolean) as LocationSearchResult[];
-  } catch (err) {
-    console.warn('Nominatim search error', err);
-    return [];
-  }
-};
-
-const formatAddressLabel = (title: string, subtitle?: string) =>
-  subtitle ? `${title}, ${subtitle}` : title;
 
 export default function TransactionLocationScreen() {
   const router = useRouter();
@@ -118,8 +59,18 @@ export default function TransactionLocationScreen() {
   const [locationSearch, setLocationSearch] = useState('');
   const [locationResults, setLocationResults] = useState<LocationSearchResult[]>([]);
   const [locationSearchLoading, setLocationSearchLoading] = useState(false);
+  const [searchFeedback, setSearchFeedback] = useState<string | null>(null);
   const [locationPermissionGranted, setLocationPermissionGranted] = useState(false);
   const mapRef = useRef<MapView | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const reverseGeocodeReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     requestLocationPermission()
@@ -172,6 +123,7 @@ export default function TransactionLocationScreen() {
       fullLabel: formatAddressLabel(item.title, item.subtitle),
     });
     setLocationResults([]);
+    setSearchFeedback(null);
     setLocationSearch(item.title);
     mapRef.current?.animateToRegion?.({
       latitude: item.lat,
@@ -202,14 +154,43 @@ export default function TransactionLocationScreen() {
   const handleSearch = useCallback(
     async (query: string) => {
       const normalized = query.trim();
-      if (!normalized || !getIsOnline()) {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+
+      if (!normalized) {
         setLocationResults([]);
+        setSearchFeedback(null);
+        setLocationSearchLoading(false);
         return;
       }
+      if (!getIsOnline()) {
+        setLocationResults([]);
+        setSearchFeedback('Поиск недоступен без интернета');
+        setLocationSearchLoading(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      setSearchFeedback(null);
       setLocationSearchLoading(true);
-      const results = await runNominatimSearch(normalized, mapRegion);
-      setLocationResults(results);
-      setLocationSearchLoading(false);
+      try {
+        const results = await searchLocations(normalized, mapRegion, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setLocationResults(results);
+        setSearchFeedback(results.length === 0 ? 'Ничего не найдено' : null);
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setLocationResults([]);
+        setSearchFeedback('Не удалось выполнить поиск');
+      } finally {
+        if (searchAbortRef.current === controller) {
+          searchAbortRef.current = null;
+          setLocationSearchLoading(false);
+        }
+      }
     },
     [mapRegion],
   );
@@ -243,7 +224,12 @@ export default function TransactionLocationScreen() {
           },
         ]}
       >
-        <Text style={[styles.searchIcon, { color: modalPalette.textSecondary }]}>🔍</Text>
+        <Ionicons
+          name="search"
+          size={18}
+          color={modalPalette.textSecondary}
+          style={styles.searchIcon}
+        />
         <TextInput
           style={[styles.searchInput, { color: modalPalette.textPrimary }]}
           placeholder="Выберите место или адрес"
@@ -252,6 +238,7 @@ export default function TransactionLocationScreen() {
           onChangeText={text => {
             setLocationSearch(text);
             setLocationResults([]);
+            setSearchFeedback(null);
           }}
           onSubmitEditing={e => handleSearch(e.nativeEvent.text)}
           returnKeyType="search"
@@ -266,8 +253,12 @@ export default function TransactionLocationScreen() {
         {locationSearch.length > 0 ? (
           <TouchableOpacity
             onPress={() => {
+              searchAbortRef.current?.abort();
+              searchAbortRef.current = null;
+              setLocationSearchLoading(false);
               setLocationSearch('');
               setLocationResults([]);
+              setSearchFeedback(null);
             }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
@@ -280,7 +271,8 @@ export default function TransactionLocationScreen() {
         <MapView
           ref={mapRef}
           style={styles.map}
-          provider={PROVIDER_GOOGLE}
+          provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+          userInterfaceStyle={modalPalette.isDark ? 'dark' : 'light'}
           initialRegion={mapRegion}
           onRegionChangeComplete={region => setMapRegion(region)}
           showsUserLocation
@@ -290,6 +282,11 @@ export default function TransactionLocationScreen() {
             const { latitude, longitude } = e.nativeEvent.coordinate;
             setSelectedLocation({ lat: latitude, lng: longitude });
             setSelectedAddress(null);
+            const reqId = ++reverseGeocodeReqIdRef.current;
+            void reverseGeocodeCoords(latitude, longitude).then(resolved => {
+              if (reverseGeocodeReqIdRef.current !== reqId || !resolved) return;
+              setSelectedAddress(resolved);
+            });
           }}
         >
           {selectedLocation ? (
@@ -344,10 +341,43 @@ export default function TransactionLocationScreen() {
         </View>
       ) : null}
 
+      {searchFeedback === 'Ничего не найдено' ? (
+        <SearchEmptyStateCard
+          query={locationSearch}
+          variant="modal"
+          framed
+          style={styles.emptySearchCard}
+        />
+      ) : searchFeedback ? (
+        <View
+          style={[
+            styles.feedbackBanner,
+            {
+              backgroundColor: modalPalette.block,
+              borderColor: modalPalette.blockBorder,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.feedbackText,
+              { color: modalPalette.textSecondary },
+            ]}
+          >
+            {searchFeedback}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={[styles.infoCard, { backgroundColor: modalPalette.block, borderTopColor: modalPalette.blockBorder }]}>
         {selectedAddress ? (
           <View style={styles.infoRow}>
-            <Text style={styles.infoPin}>📍</Text>
+            <Ionicons
+              name="location-outline"
+              size={20}
+              color={accentColor}
+              style={styles.infoPin}
+            />
             <View style={{ flex: 1 }}>
               <Text style={[styles.infoTitle, { color: modalPalette.textPrimary }]}>{selectedAddress.title}</Text>
               {selectedAddress.subtitle ? (
@@ -401,8 +431,27 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   searchIcon: {
-    fontSize: 16,
     marginRight: 8,
+  },
+  feedbackBanner: {
+    position: 'absolute',
+    top: 72,
+    left: 16,
+    right: 16,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  emptySearchCard: {
+    position: 'absolute',
+    top: 72,
+    left: 16,
+    right: 16,
+  },
+  feedbackText: {
+    ...MODAL_TYPOGRAPHY.secondary,
   },
   searchInput: {
     flex: 1,
@@ -459,7 +508,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   infoPin: {
-    fontSize: 18,
     marginRight: 8,
   },
   infoTitle: {

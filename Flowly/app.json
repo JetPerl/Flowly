@@ -20,8 +20,8 @@
       "supportsTablet": true,
       "userInterfaceStyle": "automatic",
       "infoPlist": {
+        "NSCameraUsageDescription": "Приложению нужен доступ к камере, чтобы фотографировать чеки и фото профиля.",
         "NSLocationWhenInUseUsageDescription": "Приложению нужен доступ к геолокации, чтобы выбирать ваше текущее местоположение на карте.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Приложению нужен доступ к геолокации даже при работе в фоновом режиме.",
         "NSPhotoLibraryUsageDescription": "Нужен доступ к вашей фотопленке, чтобы выбрать изображение профиля.",
         "NSPhotoLibraryAddUsageDescription": "Нужен доступ к фотопленке, чтобы сохранять выбранный аватар.",
         "NSFaceIDUsageDescription": "Face ID используется для входа в приложение."
@@ -31,9 +31,14 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#FFFFFF"
       },
-      "package": "com.anonymous.flowly"
+      "package": "com.anonymous.flowly",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"

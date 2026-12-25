@@ -20,10 +20,6 @@ import Reanimated, {
     type SharedValue,
 } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import {
-    IosPageControl,
-    isIosPageControlAvailable,
-} from '../../../../modules/ios-page-control';
 import { APP_FONT_FAMILY, HERO_CONTROL_SURFACE } from '@/shared/theme';
 import type { FlowlyThemePalette } from '../../../theme/backdropPalette';
 
@@ -59,9 +55,6 @@ type BalanceSliderProps = {
 const SLIDER_TEXT_COLOR = HERO_CONTROL_SURFACE.foreground;
 const IOS_PILL_HEIGHT = 28;
 const SWIPE_TOP_EXTENSION = 56;
-const IOS_PILL_MIN_WIDTH = 48;
-const IOS_PILL_MAX_WIDTH = 72;
-const IOS_INDICATOR_SCALE = 0.78;
 const MAX_VISIBLE_DOTS = 5;
 const MAX_SIDE_DOTS = 2;
 const FALLBACK_DOT_SIZE = 6;
@@ -197,75 +190,6 @@ const SlideContent: React.FC<{
             </View>
         );
     };
-
-const IosNativePageControlPill: React.FC<{
-    numberOfPages: number;
-    currentPage: number;
-    onSelectPage: (index: number) => void;
-    palette: FlowlyThemePalette;
-}> = ({ numberOfPages, currentPage, onSelectPage, palette }) => {
-    // Compact width forces UIKit's UIPageControl to natively activate its
-    // tapered scrolling dot indicator (· • • • ·) when pages overflow.
-    const pillWidth = useMemo(
-        () =>
-            Math.min(
-                IOS_PILL_MAX_WIDTH,
-                Math.max(IOS_PILL_MIN_WIDTH, numberOfPages * 11 + 22),
-            ),
-        [numberOfPages],
-    );
-
-    const handleNativePageChange = useCallback(
-        (event: { nativeEvent: { page: number } }) => {
-            const nextPage = event?.nativeEvent?.page;
-            if (typeof nextPage === 'number') {
-                onSelectPage(nextPage);
-            }
-        },
-        [onSelectPage],
-    );
-
-    const press = useSharedValue(0);
-
-    const handlePressIn = useCallback(() => {
-        press.value = withSpring(1, PILL_PRESS_IN_SPRING);
-    }, [press]);
-
-    const handlePressOut = useCallback(() => {
-        press.value = withSpring(0, PILL_PRESS_OUT_SPRING);
-    }, [press]);
-
-    const pillAnimatedStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.1]) }],
-        opacity: interpolate(press.value, [0, 1], [1, 0.72]),
-    }));
-
-    return (
-        <View style={styles.pillWrapper} pointerEvents="box-none">
-            <Reanimated.View
-                onTouchStart={handlePressIn}
-                onTouchEnd={handlePressOut}
-                onTouchCancel={handlePressOut}
-                style={[
-                    styles.iosPill,
-                    palette.isDark ? styles.pillDark : styles.pillLight,
-                    { width: pillWidth },
-                    pillAnimatedStyle,
-                ]}
-            >
-                <IosPageControl
-                    numberOfPages={numberOfPages}
-                    currentPage={currentPage}
-                    currentPageIndicatorTintColor={HERO_CONTROL_SURFACE.foreground}
-                    pageIndicatorTintColor={HERO_CONTROL_SURFACE.inactiveDot}
-                    indicatorScale={IOS_INDICATOR_SCALE}
-                    onPageChange={handleNativePageChange}
-                    style={styles.iosPageControl}
-                />
-            </Reanimated.View>
-        </View>
-    );
-};
 
 const FallbackIndicatorDot: React.FC<{
     index: number;
@@ -493,16 +417,6 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
         [itemWidth, maxSliderOffset, onSelectSlide, slides],
     );
 
-    const hasNativeIosPageControl = useMemo(() => isIosPageControlAvailable(), []);
-
-    const handleIosPageControlSelect = useCallback(
-        (nextIdx: number) => {
-            if (nextIdx < 0 || nextIdx >= slides.length || nextIdx === activeIndex) return;
-            scrollToSlide(nextIdx);
-        },
-        [activeIndex, scrollToSlide, slides.length],
-    );
-
     const scrollHandler = useAnimatedScrollHandler({
         onScroll: (event) => {
             const w = itemWidthShared.value;
@@ -580,21 +494,12 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
             />
 
             {slides.length > 1 ? (
-                hasNativeIosPageControl ? (
-                    <IosNativePageControlPill
-                        numberOfPages={slides.length}
-                        currentPage={activeIndex}
-                        onSelectPage={handleIosPageControlSelect}
-                        palette={palette}
-                    />
-                ) : (
-                    <FallbackPageControlPill
-                        slides={slides}
-                        slideProgress={slideProgress}
-                        palette={palette}
-                        onSelectIndex={scrollToSlide}
-                    />
-                )
+                <FallbackPageControlPill
+                    slides={slides}
+                    slideProgress={slideProgress}
+                    palette={palette}
+                    onSelectIndex={scrollToSlide}
+                />
             ) : null}
         </View>
     );
@@ -675,17 +580,6 @@ const styles = StyleSheet.create({
         right: 0,
         bottom: 0,
         alignItems: 'center',
-    },
-    iosPill: {
-        height: IOS_PILL_HEIGHT,
-        borderRadius: IOS_PILL_HEIGHT / 2,
-        overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    iosPageControl: {
-        width: '100%',
-        height: '100%',
     },
     fallbackPill: {
         height: IOS_PILL_HEIGHT,

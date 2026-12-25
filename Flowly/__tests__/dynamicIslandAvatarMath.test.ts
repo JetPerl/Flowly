@@ -39,10 +39,12 @@ describe('features/profile/domain/dynamicIslandAvatarMath', () => {
 
     const pulled = computeDynamicIslandAvatarFrame(-60, metrics);
     expect(pulled.progress).toBe(0);
-    expect(pulled.avatarCenterY).toBeGreaterThan(metrics.avatarRestCenterY);
+    expect(pulled.avatarCenterY).toBe(metrics.avatarRestCenterY);
     expect(pulled.avatarRadius).toBeGreaterThan(AVATAR_REST_RADIUS);
     expect(pulled.metaballBlur).toBe(0);
     expect(pulled.imageBlur).toBe(0);
+    expect(pulled.darkenOpacity).toBe(0);
+    expect(pulled.layerOpacity).toBe(1);
   });
 
   it('keeps the avatar crisp during early upward glide and engages metaball suction near Dynamic Island', () => {
