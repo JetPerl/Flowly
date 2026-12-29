@@ -128,6 +128,23 @@ describe('features/profile/domain/dynamicIslandAvatarMath', () => {
       expect(tucked.avatarCenterY + tucked.avatarRadius).toBeLessThanOrEqual(0);
       expect(tucked.layerOpacity).toBe(1);
 
+      // By progress = 0.96, the metaball bridge & anchor mask have fully disengaged
+      // so no blurred black tail protrudes below y = 0.
+      const disengaged = computeDynamicIslandAvatarFrame(
+        AVATAR_COLLAPSE_DISTANCE * 0.96,
+        metrics,
+      );
+      expect(disengaged.metaballBlur).toBe(0);
+      expect(disengaged.islandMaskOpacity).toBe(0);
+
+      // By progress = 0.99, the overlay is guaranteed fully transparent even if scrollTo
+      // rounds 1-2dp shy of collapseDistance on Android.
+      const almostDone = computeDynamicIslandAvatarFrame(
+        AVATAR_COLLAPSE_DISTANCE * 0.99,
+        metrics,
+      );
+      expect(almostDone.layerOpacity).toBe(0);
+
       const done = computeDynamicIslandAvatarFrame(AVATAR_COLLAPSE_DISTANCE, metrics);
       expect(done.avatarCenterY + done.avatarRadius).toBeLessThan(0);
       expect(done.darkenOpacity).toBe(1);

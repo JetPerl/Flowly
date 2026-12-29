@@ -120,6 +120,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   const isTransfer = draft.type === 'transfer';
   const isEditingRoute = Boolean(params?.operation || params?.operationId);
+  const isDuplicateRoute = params?.duplicate === '1';
   const mainCurrencyCode = useMemo(
     () => (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase(),
     [mainCurrency],
@@ -479,18 +480,29 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     const hydrated = parseHydratedOperationParam(opParam);
     if (!hydrated) return;
 
-    setExistingOperationId(hydrated.existingOperationId);
-    setExistingTransferOperationIds(hydrated.existingTransferOperationIds);
+    const effectiveDate = isDuplicateRoute
+      ? new Date()
+      : (hydrated.date ?? initialDateRef.current);
+    const effectivePinned = isDuplicateRoute
+      ? false
+      : (hydrated.isPinned ?? false);
+
+    setExistingOperationId(
+      isDuplicateRoute ? null : hydrated.existingOperationId,
+    );
+    setExistingTransferOperationIds(
+      isDuplicateRoute ? [] : hydrated.existingTransferOperationIds,
+    );
     if (hydrated.type) setType(hydrated.type);
     if (hydrated.amount !== undefined) setAmount(hydrated.amount);
     if (hydrated.category) setCategory(hydrated.category);
     if (hydrated.account) setAccount(hydrated.account);
     if (hydrated.targetAccount) setTargetAccount(hydrated.targetAccount);
-    setDate(hydrated.date ?? initialDateRef.current);
+    setDate(effectiveDate);
     if (hydrated.recipient) setRecipient(hydrated.recipient);
     if (hydrated.place) setPlace(hydrated.place);
     if (hydrated.note) setNote(hydrated.note);
-    if (hydrated.isPinned !== undefined) setIsPinned(hydrated.isPinned);
+    setIsPinned(effectivePinned);
     if (hydrated.photoUri) setPhotoUri(hydrated.photoUri);
     if (hydrated.tags) setTags(hydrated.tags);
     setHydratedBaseline(
@@ -500,16 +512,17 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
         accountId: hydrated.account?.id ?? null,
         targetAccountId: hydrated.targetAccount?.id ?? null,
         categoryId: hydrated.category?.id ?? null,
-        date: hydrated.date ?? initialDateRef.current,
+        date: effectiveDate,
         tags: hydrated.tags,
         recipient: hydrated.recipient ?? '',
         place: hydrated.place ?? '',
         note: hydrated.note ?? '',
-        isPinned: hydrated.isPinned ?? false,
+        isPinned: effectivePinned,
         photoUri: hydrated.photoUri ?? null,
       }),
     );
   }, [
+    isDuplicateRoute,
     params?.operation,
     params?.operationId,
     resetDraft,
@@ -532,7 +545,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     hydratedOperationIdRef.current = paramOperationId;
 
     const data = operationByIdQuery.data;
-    setExistingOperationId(Number(paramOperationId));
+    setExistingOperationId(isDuplicateRoute ? null : Number(paramOperationId));
 
     const lowerType = String(data.type || '').toLowerCase();
     const resolvedType: 'expense' | 'income' | 'transfer' =
@@ -570,13 +583,20 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
       const d = new Date(data.dateTime);
       if (!Number.isNaN(d.getTime())) {
         parsedDate = d;
-        setDate(d);
       }
+    }
+    const effectiveDate = isDuplicateRoute
+      ? new Date()
+      : (parsedDate ?? initialDateRef.current);
+    const effectivePinned = isDuplicateRoute ? false : Boolean(data.isPinned);
+
+    if (isDuplicateRoute || parsedDate) {
+      setDate(effectiveDate);
     }
     if (data.recipient !== undefined) setRecipient(data.recipient || '');
     if (data.place !== undefined) setPlace(data.place || '');
     if (data.note !== undefined) setNote(data.note || '');
-    if (data.isPinned !== undefined) setIsPinned(Boolean(data.isPinned));
+    setIsPinned(effectivePinned);
     if (data.photoUrl) setPhotoUri(data.photoUrl);
 
     setHydratedBaseline(
@@ -586,16 +606,17 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
         accountId: data.accountId ?? null,
         targetAccountId: data.relatedAccountId ?? null,
         categoryId: data.categoryId ?? null,
-        date: parsedDate ?? initialDateRef.current,
+        date: effectiveDate,
         tags: [],
         recipient: data.recipient ?? '',
         place: data.place ?? '',
         note: data.note ?? '',
-        isPinned: Boolean(data.isPinned),
+        isPinned: effectivePinned,
         photoUri: data.photoUrl ?? null,
       }),
     );
   }, [
+    isDuplicateRoute,
     operationByIdQuery.data,
     paramOperationId,
     setAccount,
@@ -610,6 +631,9 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   useEffect(() => {
     if (params?.duplicate === '1') {
+      setExistingOperationId(null);
+      setExistingTransferOperationIds([]);
+      setIsPinned(false);
       setIsDuplicated(true);
       setDate(new Date());
     }
@@ -1068,16 +1092,12 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
         setPhotoUri(result.remoteUrl);
       } else if (result.status === 'local') {
         setPhotoUri(result.localUri);
-        showToast({
-          message: 'Фото сохранено локально и загрузится при подключении к сети',
-          tone: 'info',
-        });
       }
     } catch (err: unknown) {
       console.warn('Ошибка загрузки фото на сервер:', err);
       Alert.alert('Не удалось загрузить фото', getUserFacingErrorMessage(err, 'Ошибка сети'));
     }
-  }, [showToast]);
+  }, []);
 
   const handlePickPhoto = useCallback(() => {
     handleAttachPhoto('library');

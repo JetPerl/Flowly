@@ -1,8 +1,18 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Dimensions, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import {
+    Dimensions,
+    LayoutChangeEvent,
+    StyleSheet,
+    Text,
+    View,
+    type StyleProp,
+    type ViewStyle,
+} from 'react-native';
+import type { SharedValue } from 'react-native-reanimated';
 import { CurveType, LineChart } from 'react-native-gifted-charts';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 import { SurfaceCard } from '../../../components/SurfaceCard';
+import { SlideDissolveContainer } from './SlideDissolveContainer';
 
 type TrendPoint = {
     value: number;
@@ -10,6 +20,10 @@ type TrendPoint = {
 };
 
 type MonthlySpendingChartProps = {
+    slideProgress?: SharedValue<number>;
+    activeSlideIndex?: number;
+    slideKeys?: readonly string[];
+    totalsBySlide?: readonly number[];
     monthLabel: string;
     monthStartMs: number;
     total: number;
@@ -21,6 +35,7 @@ type MonthlySpendingChartProps = {
     primaryColor?: string;
     textSecondaryColor?: string;
     textMainColor?: string;
+    style?: StyleProp<ViewStyle>;
 };
 
 function toTranslucent(color: string, alpha: number): string {
@@ -39,6 +54,10 @@ function toTranslucent(color: string, alpha: number): string {
 }
 
 export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
+    slideProgress,
+    activeSlideIndex = 0,
+    slideKeys,
+    totalsBySlide,
     monthLabel,
     monthStartMs,
     total,
@@ -50,6 +69,7 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
     primaryColor = '#2BAF8C',
     textSecondaryColor,
     textMainColor,
+    style,
 }) => {
     const colors = useThemeColors();
     const pagePalette = usePagePalette();
@@ -203,8 +223,35 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
         ],
     );
 
+    const renderTotalSlide = useCallback(
+        (index: number) => {
+            const slideTotal = totalsBySlide?.[index] ?? total;
+            return (
+                <Text
+                    style={[styles.totalValue, { color: resolvedTextMain }]}
+                    numberOfLines={1}
+                >
+                    {formatCurrency(slideTotal, true, currency)}
+                </Text>
+            );
+        },
+        [currency, formatCurrency, resolvedTextMain, total, totalsBySlide],
+    );
+
+    const totalSlideSignatures = useMemo(
+        () =>
+            slideKeys?.map((_, idx) =>
+                formatCurrency(totalsBySlide?.[idx] ?? total, true, currency),
+            ),
+        [currency, formatCurrency, slideKeys, total, totalsBySlide],
+    );
+
+    const hasSlideTotals = Boolean(
+        slideProgress && slideKeys && slideKeys.length > 0 && totalsBySlide,
+    );
+
     return (
-        <SurfaceCard style={styles.card} contentStyle={styles.cardContent}>
+        <SurfaceCard style={[styles.card, style]} contentStyle={styles.cardContent}>
             <View style={styles.header}>
                 <View style={styles.headerLeft}>
                     <Text style={[styles.eyebrow, { color: resolvedTextSecondary }]}>
@@ -221,12 +268,24 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
                     <Text style={[styles.totalLabel, { color: resolvedTextSecondary }]}>
                         Итого
                     </Text>
-                    <Text
-                        style={[styles.totalValue, { color: resolvedTextMain }]}
-                        numberOfLines={1}
-                    >
-                        {formatCurrency(total, true, currency)}
-                    </Text>
+                    {hasSlideTotals && slideProgress && slideKeys ? (
+                        <SlideDissolveContainer
+                            slideProgress={slideProgress}
+                            activeIndex={activeSlideIndex}
+                            slideKeys={slideKeys}
+                            contentSignatures={totalSlideSignatures}
+                            animateHeight={false}
+                            contentAlign="flex-end"
+                            renderSlide={renderTotalSlide}
+                        />
+                    ) : (
+                        <Text
+                            style={[styles.totalValue, { color: resolvedTextMain }]}
+                            numberOfLines={1}
+                        >
+                            {formatCurrency(total, true, currency)}
+                        </Text>
+                    )}
                 </View>
             </View>
 
@@ -267,6 +326,7 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
                     noOfSections={4}
                     maxValue={maxValue}
                     animateOnDataChange
+                    onDataChangeAnimationDuration={320}
                     disableScroll
                     pointerConfig={{
                         pointerStripHeight: 210,

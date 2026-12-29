@@ -126,5 +126,28 @@ describe('features/dashboard/domain/dashboardSelectors', () => {
       account: { id: 1, name: 'Основная карта', currency: 'BYN' },
     });
   });
+
+  it('places pinned operations strictly before newer unpinned operations', () => {
+    const sections: HistorySection[] = [
+      {
+        id: 's1',
+        dateLabel: 's1',
+        totalLabel: '',
+        items: [
+          makeHistoryItem({ id: 'newest', timestamp: 9000, isPinned: false }),
+          makeHistoryItem({ id: 'pinned-old', timestamp: 1000, isPinned: true }),
+          makeHistoryItem({ id: 'pinned-new', timestamp: 3000, isPinned: true }),
+          makeHistoryItem({ id: 'older', timestamp: 5000, isPinned: false }),
+        ],
+      },
+    ];
+
+    expect(selectLatestOperations(sections, 4).map(i => i.id)).toEqual([
+      'pinned-new',
+      'pinned-old',
+      'newest',
+      'older',
+    ]);
+  });
 });
 

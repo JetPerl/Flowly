@@ -33,7 +33,12 @@ import {
   type LegalSectionBlock,
   type LegalTableRow,
 } from '@/shared/legal/legalDocuments';
-import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 
 const NAV_ROW_HEIGHT = 44;
 const LIST_TOP_GAP = 6;
@@ -669,7 +674,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   largeTitleWrap: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingBottom: 12,
   },
   largeTitle: {
@@ -680,7 +685,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   sheetsContainer: {
-    paddingHorizontal: 10,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     gap: 12,
   },
   pdfSheet: {

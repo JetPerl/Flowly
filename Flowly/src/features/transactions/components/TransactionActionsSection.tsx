@@ -218,6 +218,7 @@ const PhotoMenuActionPill = memo(function PhotoMenuActionPillInner({
       {/* Native iOS pull-down UIMenu anchored directly to the Photo pill */}
       <Host
         colorScheme={isDark ? 'dark' : 'light'}
+        ignoreSafeArea="all"
         style={StyleSheet.absoluteFill}
       >
         <Menu

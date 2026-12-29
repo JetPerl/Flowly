@@ -5,11 +5,13 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { APP_FONT_FAMILY } from '@/shared/theme';
+import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilityStore';
 import { useThemeColors } from '../../src/theme/useThemeColors';
 
 export default function TabLayout() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
+  const tabBarHidden = useTabBarVisibilityStore(s => s.hidden);
 
   const tabTintColor = useMemo(
     () =>
@@ -36,15 +38,17 @@ export default function TabLayout() {
             headerShown: false,
             tabBarActiveTintColor: androidActiveTint,
             tabBarInactiveTintColor: colors.textSecondary,
-            tabBarStyle: {
-              backgroundColor: tabBarBg,
-              borderTopColor: colors.border,
-              borderTopWidth: StyleSheet.hairlineWidth,
-              paddingTop: 6,
-              paddingBottom: androidBottomInset,
-              height: 58 + androidBottomInset,
-              elevation: 8,
-            },
+            tabBarStyle: tabBarHidden
+              ? { display: 'none' }
+              : {
+                  backgroundColor: tabBarBg,
+                  borderTopColor: colors.border,
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  paddingTop: 6,
+                  paddingBottom: androidBottomInset,
+                  height: 58 + androidBottomInset,
+                  elevation: 8,
+                },
             tabBarLabelStyle: {
               fontFamily: APP_FONT_FAMILY,
               fontSize: 11,
@@ -53,12 +57,25 @@ export default function TabLayout() {
           }}
         >
           <Tabs.Screen
-            name="index"
+            name="(home)"
             options={{
-              title: 'Операции',
+              title: 'Главная',
               tabBarIcon: ({ focused }) => (
                 <Ionicons
                   name={focused ? 'home' : 'home-outline'}
+                  size={22}
+                  color={focused ? androidActiveTint : colors.textSecondary}
+                />
+              ),
+            }}
+          />
+          <Tabs.Screen
+            name="converter"
+            options={{
+              title: 'Конвертер',
+              tabBarIcon: ({ focused }) => (
+                <Ionicons
+                  name={focused ? 'swap-horizontal' : 'swap-horizontal-outline'}
                   size={22}
                   color={focused ? androidActiveTint : colors.textSecondary}
                 />
@@ -78,19 +95,6 @@ export default function TabLayout() {
               ),
             }}
           />
-          <Tabs.Screen
-            name="profile"
-            options={{
-              title: 'Настройки',
-              tabBarIcon: ({ focused }) => (
-                <Ionicons
-                  name={focused ? 'person' : 'person-outline'}
-                  size={22}
-                  color={focused ? androidActiveTint : colors.textSecondary}
-                />
-              ),
-            }}
-          />
         </Tabs>
       </View>
     );
@@ -98,20 +102,24 @@ export default function TabLayout() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.baseSurface }]}>
-      <NativeTabs tintColor={tabTintColor} backgroundColor={tabBarBg}>
-        <NativeTabs.Trigger name="index">
+      <NativeTabs
+        tintColor={tabTintColor}
+        backgroundColor={tabBarBg}
+        hidden={tabBarHidden}
+      >
+        <NativeTabs.Trigger name="(home)">
           <NativeTabs.Trigger.Icon sf="house.fill" />
-          <NativeTabs.Trigger.Label>Операции</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Главная</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+
+        <NativeTabs.Trigger name="converter">
+          <NativeTabs.Trigger.Icon sf="arrow.left.arrow.right" />
+          <NativeTabs.Trigger.Label>Конвертер</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
         <NativeTabs.Trigger name="report">
           <NativeTabs.Trigger.Icon sf="chart.pie.fill" />
           <NativeTabs.Trigger.Label>Отчет</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-
-        <NativeTabs.Trigger name="profile">
-          <NativeTabs.Trigger.Icon sf="person.fill" />
-          <NativeTabs.Trigger.Label>Настройки</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
     </View>

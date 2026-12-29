@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
   Extrapolation,
@@ -18,14 +19,15 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import { BlurView } from 'expo-blur';
 import Constants from 'expo-constants';
-import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { ProfileIcon } from './components/ProfileIcon';
@@ -37,22 +39,21 @@ import {
   computeDynamicIslandMetrics,
   resolveDynamicIslandSnapTarget,
 } from '@/features/profile';
+import { buildUserInitials } from '@/features/security/lockScreenHelpers';
 import {
   getAppVersionLabel,
   SUPPORT_EMAIL,
 } from '@/shared/legal/legalDocuments';
 import {
   APP_FONT_FAMILY,
-  THEME_PREFERENCE_LABELS,
+  SCREEN_HORIZONTAL_PADDING,
   usePagePalette,
   useThemeColors,
-  useThemePreference,
 } from '@/shared/theme';
 import { getIsOnline, useOutboxStore } from './core/offline';
 import { useAvatar } from './avatar/AvatarContext';
 import { useMainCurrency } from './currency/CurrencyContext';
 import { useAuth } from './auth/AuthContext';
-import { useTabScrollToTop } from '@/shared/hooks/useTabScrollToTop';
 
 const NAV_ROW_HEIGHT = 44;
 const NAME_ROW_HEIGHT = 28;
@@ -62,27 +63,44 @@ const EMAIL_MARGIN_TOP = 4;
 const COLLAPSED_NAME_SCALE = 17 / 22;
 const SF_PRO_FONT = APP_FONT_FAMILY;
 
+type StackScreenOptions = NonNullable<
+  ComponentProps<typeof Stack.Screen>['options']
+>;
+
 const ProfileScreen = () => {
   const router = useRouter();
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
-  const { preference: themePreference } = useThemePreference();
-  const insets = useSafeAreaInsets();
+  const insets = useStableSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const { avatarUri, avatarSource, setAvatar, resetAvatar } = useAvatar();
+  const { avatarUri, setAvatar, resetAvatar } = useAvatar();
   const { mainCurrency } = useMainCurrency();
   const { user, logout, logoutAll, verifySession } = useAuth();
+  const avatarInitials = useMemo(() => buildUserInitials(user), [user]);
+
+  const closingRef = useRef(false);
+  const swipeTranslateX = useSharedValue(0);
 
   useFocusEffect(
     useCallback(() => {
+      closingRef.current = false;
+      swipeTranslateX.value = 0;
       verifySession(false).catch(() => {});
-    }, [verifySession]),
+    }, [swipeTranslateX, verifySession]),
   );
   const [logoutAllLoading, setLogoutAllLoading] = useState(false);
-  const liquidGlassEnabled = useMemo(
-    () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
-    [],
+  const [scrollViewHeight, setScrollViewHeight] = useState(
+    () => windowHeight + insets.top + insets.bottom,
   );
+
+  const handleScrollViewLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextHeight = Math.ceil(event.nativeEvent.layout.height);
+    if (nextHeight > 0) {
+      setScrollViewHeight(prev =>
+        Math.abs(prev - nextHeight) <= 1 ? prev : nextHeight,
+      );
+    }
+  }, []);
 
   const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
@@ -106,8 +124,6 @@ const ProfileScreen = () => {
       snapTimerRef.current = null;
     }
   }, []);
-
-  useTabScrollToTop(scrollRef, clearPendingSnap);
 
   useEffect(() => {
     return () => {
@@ -291,6 +307,127 @@ const ProfileScreen = () => {
     Alert.alert('Аватар', 'Выберите действие', buttons);
   }, [avatarUri, handlePickAvatar, handleRemoveAvatar]);
 
+  const handleCloseProfile = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    router.back();
+  }, [router]);
+
+  const closeProfileGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(-24)
+        .failOffsetX(12)
+        .failOffsetY([-16, 16])
+        .onUpdate(e => {
+          swipeTranslateX.value = Math.min(0, e.translationX * 0.35);
+        })
+        .onEnd(e => {
+          if (
+            e.translationX < -65 ||
+            (e.translationX < -32 && e.velocityX < -450)
+          ) {
+            scheduleOnRN(handleCloseProfile);
+          } else {
+            swipeTranslateX.value = withSpring(0, {
+              damping: 22,
+              stiffness: 280,
+            });
+          }
+        })
+        .onFinalize((_e, success) => {
+          if (!success) {
+            swipeTranslateX.value = withSpring(0, {
+              damping: 22,
+              stiffness: 280,
+            });
+          }
+        }),
+    [handleCloseProfile, swipeTranslateX],
+  );
+
+  const swipeContainerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeTranslateX.value }],
+  }));
+
+  const headerOptions = useMemo<StackScreenOptions>(() => {
+    const baseOptions: StackScreenOptions = {
+      headerShown: true,
+      headerTransparent: true,
+      headerShadowVisible: false,
+      headerStyle: { backgroundColor: 'transparent' },
+      headerTitle: '',
+      headerBackVisible: false,
+      headerTintColor: colors.textMain,
+      headerUserInterfaceStyle: colors.isDark ? 'dark' : 'light',
+    };
+
+    if (Platform.OS === 'ios') {
+      return {
+        ...baseOptions,
+        scrollEdgeEffects: { top: 'hidden' },
+        unstable_headerLeftItems: () => [
+          {
+            type: 'button',
+            label: 'Закрыть',
+            icon: {
+              type: 'sfSymbol',
+              name: 'xmark',
+            },
+            onPress: handleCloseProfile,
+          },
+        ],
+        unstable_headerRightItems: () => [
+          {
+            type: 'button',
+            label: 'Действия профиля',
+            icon: {
+              type: 'sfSymbol',
+              name: 'ellipsis',
+            },
+            onPress: openAvatarAlert,
+          },
+        ],
+      };
+    }
+
+    return {
+      ...baseOptions,
+      headerLeft: () => (
+        <Pressable
+          onPress={handleCloseProfile}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Закрыть профиль"
+          style={({ pressed }) => [
+            styles.androidHeaderButton,
+            pressed && styles.androidHeaderButtonPressed,
+          ]}
+        >
+          <Ionicons name="close" size={24} color={colors.textMain} />
+        </Pressable>
+      ),
+      headerRight: () => (
+        <Pressable
+          onPress={openAvatarAlert}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Действия профиля"
+          style={({ pressed }) => [
+            styles.androidHeaderButton,
+            pressed && styles.androidHeaderButtonPressed,
+          ]}
+        >
+          <Ionicons
+            name="ellipsis-horizontal"
+            size={22}
+            color={colors.textMain}
+          />
+        </Pressable>
+      ),
+    };
+  }, [colors.isDark, colors.textMain, handleCloseProfile, openAvatarAlert]);
+
   const performLogout = useCallback(async () => {
     await logout();
     router.replace('/(auth)/welcome');
@@ -401,21 +538,30 @@ const ProfileScreen = () => {
     user?.fullName?.trim() || (user?.email ? user.email.split('@')[0] : 'Профиль');
 
   return (
-    <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
+    <GestureDetector gesture={closeProfileGesture}>
+      <Animated.View
+        style={[
+          styles.container,
+          { backgroundColor: pagePalette.background },
+          swipeContainerAnimatedStyle,
+        ]}
+      >
+      <Stack.Screen options={headerOptions} />
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
 
       <Animated.ScrollView
         ref={scrollRef}
+        onLayout={handleScrollViewLayout}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
         alwaysBounceVertical
+        contentInsetAdjustmentBehavior="never"
         contentContainerStyle={[
           styles.scrollContent,
           {
             paddingTop: islandMetrics.avatarRestTop,
-            paddingBottom:
-              Platform.OS === 'ios' ? Math.max(insets.bottom + 110, 132) : 28,
-            minHeight: windowHeight + collapseDistance,
+            paddingBottom: Math.max(insets.bottom + 24, 36),
+            minHeight: scrollViewHeight + collapseDistance + 16,
           },
         ]}
         showsVerticalScrollIndicator={false}
@@ -497,17 +643,14 @@ const ProfileScreen = () => {
         <View style={[styles.listSection, sectionCardStyle]}>
           <TouchableOpacity
             style={styles.row}
-            onPress={() => router.push('/profile/theme')}
+            onPress={() => router.push('/profile/appearance')}
             activeOpacity={0.75}
           >
             <View style={styles.iconSlot}>
               <ProfileIcon name="color-palette" size={22} color={iconTint} />
             </View>
             <Text style={[styles.rowText, { color: pagePalette.textPrimary }]}>
-              Тема
-            </Text>
-            <Text style={[styles.rowValue, { color: pagePalette.textSecondary }]}>
-              {THEME_PREFERENCE_LABELS[themePreference]}
+              Внешний вид
             </Text>
           </TouchableOpacity>
         </View>
@@ -654,64 +797,16 @@ const ProfileScreen = () => {
         </Animated.Text>
       </Animated.View>
 
-      {/* Top-right action button rendered below the Dynamic Island avatar layer */}
-      <View
-        pointerEvents="box-none"
-        style={[styles.headerActionWrap, { top: insets.top + 2 }]}
-      >
-        <Pressable
-          onPress={openAvatarAlert}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Действия профиля"
-          style={({ pressed }) => [
-            styles.headerActionOuter,
-            !liquidGlassEnabled && pressed && styles.headerActionPressed,
-          ]}
-        >
-          {liquidGlassEnabled ? (
-            <GlassView
-              key={colors.isDark ? 'profile-more-dark' : 'profile-more-light'}
-              glassEffectStyle="regular"
-              colorScheme={colors.isDark ? 'dark' : 'light'}
-              isInteractive
-              style={styles.headerActionCircle}
-            >
-              <Ionicons
-                name="ellipsis-horizontal"
-                size={20}
-                color={colors.textMain}
-              />
-            </GlassView>
-          ) : (
-            <View
-              style={[
-                styles.headerActionCircle,
-                styles.headerActionFallback,
-                {
-                  backgroundColor: pagePalette.block,
-                  borderColor: pagePalette.blockBorder,
-                },
-              ]}
-            >
-              <Ionicons
-                name="ellipsis-horizontal"
-                size={20}
-                color={colors.textMain}
-              />
-            </View>
-          )}
-        </Pressable>
-      </View>
-
       {/* Skia circular avatar with liquid metaball absorption into Dynamic Island or top screen edge */}
       <DynamicIslandAvatarOverlay
         scrollY={scrollY}
-        avatarSource={avatarSource}
+        avatarUri={avatarUri}
+        initials={avatarInitials}
         metrics={islandMetrics}
-        fallbackBgColor={colors.iconSurface}
+        isDark={colors.isDark}
       />
-    </View>
+      </Animated.View>
+    </GestureDetector>
   );
 };
 
@@ -720,7 +815,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   hero: {
     alignItems: 'center',
@@ -767,28 +862,15 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 10,
   },
-  headerActionWrap: {
-    position: 'absolute',
-    right: 16,
-    zIndex: 18,
-  },
-  headerActionOuter: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-  },
-  headerActionPressed: {
-    opacity: 0.72,
-  },
-  headerActionCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  androidHeaderButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerActionFallback: {
-    borderWidth: StyleSheet.hairlineWidth,
+  androidHeaderButtonPressed: {
+    opacity: 0.72,
   },
   blurFill: {
     position: 'absolute',

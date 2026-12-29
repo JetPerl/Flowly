@@ -35,10 +35,13 @@ export function buildUserInitials(user: LockScreenUser): string | null {
   if (fullName) {
     const words = fullName.split(/\s+/).filter(Boolean);
     if (words.length >= 2) {
-      return `${words[0][0]}${words[1][0]}`.toUpperCase();
+      const first = Array.from(words[0])[0] ?? '';
+      const second = Array.from(words[1])[0] ?? '';
+      const combined = `${first}${second}`.toUpperCase();
+      return combined || null;
     }
     if (words.length === 1) {
-      return words[0].slice(0, 2).toUpperCase();
+      return Array.from(words[0])[0]?.toUpperCase() ?? null;
     }
   }
 
@@ -46,7 +49,7 @@ export function buildUserInitials(user: LockScreenUser): string | null {
   if (email) {
     const localPart = email.split('@')[0]?.replace(/[^A-Za-zА-Яа-яЁё0-9]/g, '');
     if (localPart) {
-      return localPart.slice(0, 2).toUpperCase();
+      return Array.from(localPart)[0]?.toUpperCase() ?? null;
     }
   }
 

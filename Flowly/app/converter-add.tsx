@@ -7,7 +7,11 @@ import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { useConverterStore } from '@/features/converter';
 import { usePickerSessionStore } from '@/features/pickers';
-import { APP_FONT_FAMILY, useModalPalette } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+} from '@/shared/theme';
 
 export default function ConverterAddSheet() {
   const router = useRouter();
@@ -85,7 +89,7 @@ export default function ConverterAddSheet() {
 const styles = StyleSheet.create({
   sheet: {
     paddingTop: 32,
-    paddingHorizontal: 18,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   title: {
     fontFamily: APP_FONT_FAMILY,

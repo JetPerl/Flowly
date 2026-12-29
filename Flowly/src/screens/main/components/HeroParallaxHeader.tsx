@@ -17,10 +17,12 @@ import {
     Rect,
     vec,
 } from '@shopify/react-native-skia';
+import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilityStore';
 import type { FlowlyThemePalette } from '../../../theme/backdropPalette';
 
 type HeroParallaxHeaderProps = {
     scrollY: Animated.Value;
+    scrollOffset?: number;
     palettes: FlowlyThemePalette[];
     slideProgress: SharedValue<number>;
     height: number;
@@ -89,6 +91,7 @@ function blendColorArrays(a: string[], b: string[], t: number): string[] {
 
 export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
     scrollY,
+    scrollOffset = 0,
     palettes,
     slideProgress,
     height,
@@ -97,6 +100,8 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
     animateShimmer = true,
 }) => {
     const { width } = useWindowDimensions();
+    const isTabBarHidden = useTabBarVisibilityStore((s) => s.hidden);
+    const shouldAnimateShimmer = animateShimmer && !isTabBarHidden;
 
     const stops = useMemo(() => toBackdropStops(palettes), [palettes]);
     const signature = useMemo(
@@ -126,11 +131,9 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
     const driftB = useSharedValue(0);
 
     useEffect(() => {
-        if (!animateShimmer) {
+        if (!shouldAnimateShimmer) {
             cancelAnimation(driftA);
             cancelAnimation(driftB);
-            driftA.value = 0;
-            driftB.value = 0;
             return;
         }
 
@@ -149,7 +152,7 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
             cancelAnimation(driftA);
             cancelAnimation(driftB);
         };
-    }, [animateShimmer, driftA, driftB]);
+    }, [shouldAnimateShimmer, driftA, driftB]);
 
     const glow1Center = useDerivedValue(() =>
         vec(width * 0.84 - driftA.value * 36, -height * 0.03 + driftB.value * 26),
@@ -199,14 +202,20 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
     });
 
     // Первые 25% скролла цвет почти не тускнеет, затем плавно уходит до minOpacity
+    const baseY = -scrollOffset;
     const scrollOpacity = scrollY.interpolate({
-        inputRange: [0, fadeDistance * 0.25, fadeDistance * 0.65, fadeDistance],
+        inputRange: [
+            baseY,
+            baseY + fadeDistance * 0.25,
+            baseY + fadeDistance * 0.65,
+            baseY + fadeDistance,
+        ],
         outputRange: [1, 0.92, 0.42, minOpacity],
         extrapolate: 'clamp',
     });
 
     const scale = scrollY.interpolate({
-        inputRange: [-height, 0, fadeDistance],
+        inputRange: [baseY - height, baseY, baseY + fadeDistance],
         outputRange: [1.3, 1, 1],
         extrapolateLeft: 'extend',
         extrapolateRight: 'clamp',
@@ -214,7 +223,7 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
 
     // Ограничиваем сдвиг вверх (-90 px), чтобы остаточный оттенок не уходил за край экрана
     const translateY = scrollY.interpolate({
-        inputRange: [-height, 0, fadeDistance],
+        inputRange: [baseY - height, baseY, baseY + fadeDistance],
         outputRange: [height * 0.15, 0, -90],
         extrapolateLeft: 'extend',
         extrapolateRight: 'clamp',
@@ -279,5 +288,6 @@ const styles = StyleSheet.create({
         top: 0,
         left: 0,
         right: 0,
+        zIndex: 0,
     },
 });

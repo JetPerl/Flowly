@@ -9,7 +9,7 @@ import {
   useSegments,
 } from 'expo-router';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { initSentry, wrapRootWithSentry } from '@/core/monitoring';
@@ -139,8 +139,44 @@ function RootNavigator() {
               contentStyle: { backgroundColor: modalPalette.background },
             }}
           />
+          <Stack.Screen
+            name="accounts"
+            options={{
+              animation: 'slide_from_right',
+              headerShown: Platform.OS === 'ios',
+            }}
+          />
+          <Stack.Screen
+            name="profile"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_left',
+              gestureEnabled: false,
+            }}
+          />
           <Stack.Screen name="all-accounts" />
-          <Stack.Screen name="converter" />
+          <Stack.Screen name="statement-import" />
+          <Stack.Screen
+            name="main-screen-settings"
+            options={{
+              animation: 'slide_from_right',
+              headerShown: Platform.OS === 'ios',
+            }}
+          />
+          <Stack.Screen
+            name="main-screen-block-order"
+            options={{
+              animation: 'slide_from_right',
+              headerShown: Platform.OS === 'ios',
+            }}
+          />
+          <Stack.Screen
+            name="main-screen-operation-attributes"
+            options={{
+              animation: 'slide_from_right',
+              headerShown: Platform.OS === 'ios',
+            }}
+          />
           <Stack.Screen
             name="converter-add"
             options={{
@@ -191,7 +227,7 @@ function RootLayoutContent() {
     <GestureHandlerRootView
       style={{ flex: 1, backgroundColor: colors.baseSurface }}
     >
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <ToastProvider>
           <QueryProvider>
             <AuthProvider>

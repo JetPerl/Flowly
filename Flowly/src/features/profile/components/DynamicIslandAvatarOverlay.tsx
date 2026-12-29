@@ -1,12 +1,13 @@
 import React, { useMemo } from 'react';
 import {
-  Image,
   StyleSheet,
-  View,
   useWindowDimensions,
-  type ImageSourcePropType,
 } from 'react-native';
-import { useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  type SharedValue,
+} from 'react-native-reanimated';
 import {
   Blur,
   Canvas,
@@ -19,6 +20,8 @@ import {
   Paint,
   Rect,
   RoundedRect,
+  Text as SkiaText,
+  matchFont,
   rect,
   useImage,
   vec,
@@ -28,46 +31,84 @@ import {
   type DynamicIslandMetrics,
 } from '../domain/dynamicIslandAvatarMath';
 
-export interface DynamicIslandAvatarOverlayProps {
-  scrollY: SharedValue<number>;
-  avatarSource: { uri: string } | number;
-  metrics: DynamicIslandMetrics;
-  fallbackBgColor: string;
+export function getSymbolicAvatarGradient(isDark: boolean): [string, string] {
+  return isDark ? ['#525866', '#3A3F4B'] : ['#A3AAB8', '#868E9E'];
 }
 
-function resolveSkiaDataSource(source: { uri: string } | number): string | number | null {
-  if (typeof source === 'number') {
-    return source;
-  }
-  if (source && typeof source === 'object' && typeof source.uri === 'string' && source.uri.length > 0) {
-    return source.uri;
-  }
-  return null;
+export interface DynamicIslandAvatarOverlayProps {
+  scrollY: SharedValue<number>;
+  avatarUri: string | null;
+  initials: string | null;
+  metrics: DynamicIslandMetrics;
+  isDark: boolean;
 }
 
 export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProps> = ({
   scrollY,
-  avatarSource,
+  avatarUri,
+  initials,
   metrics,
-  fallbackBgColor,
+  isDark,
 }) => {
   const { width: screenWidth } = useWindowDimensions();
-  const skiaSource = useMemo(() => resolveSkiaDataSource(avatarSource), [avatarSource]);
-  const skiaImage = useImage(skiaSource);
+  const normalizedUri =
+    typeof avatarUri === 'string' && avatarUri.trim().length > 0
+      ? avatarUri.trim()
+      : null;
+  const skiaImage = useImage(normalizedUri);
+
+  const isMultiChar = (initials?.length ?? 0) > 1;
+  const skiaFont = useMemo(() => {
+    try {
+      return matchFont({ fontSize: isMultiChar ? 36 : 42, fontWeight: '600' });
+    } catch {
+      return null;
+    }
+  }, [isMultiChar]);
+
+  const initialsOffset = useMemo(() => {
+    if (!initials || !skiaFont) return null;
+    try {
+      const bounds = skiaFont.measureText(initials);
+      if (!Number.isFinite(bounds.width) || bounds.width <= 0) return null;
+      return {
+        x: -(bounds.x + bounds.width / 2),
+        y: -(bounds.y + bounds.height / 2),
+      };
+    } catch {
+      return null;
+    }
+  }, [initials, skiaFont]);
+
+  const symbolicGradientColors = useMemo(
+    () => getSymbolicAvatarGradient(isDark),
+    [isDark],
+  );
+  const symbolicGradStart = useMemo(
+    () => vec(0, -metrics.avatarRestRadius),
+    [metrics.avatarRestRadius],
+  );
+  const symbolicGradEnd = useMemo(
+    () => vec(0, metrics.avatarRestRadius),
+    [metrics.avatarRestRadius],
+  );
 
   const cx = screenWidth / 2;
   const maskIslandX = cx - metrics.maskIslandWidth / 2;
   const canvasHeight = Math.ceil(metrics.avatarRestCenterY + metrics.avatarRestRadius + 140);
-  // Clip at the vertical centerline of the physical Dynamic Island (18.5pt below its top lip)
-  // so the rising avatar can never peek out above the top edge on any iPhone model, while the
-  // entire lower half + suction neck below the Dynamic Island remain completely unclipped.
+  // Clip at the vertical centerline of the physical Dynamic Island on DI devices,
+  // and at y = 0 on non-DI devices (Android / notched iOS) so nothing leaks past the top edge.
   const clipBounds = useMemo(
     () =>
       metrics.hasDynamicIsland
         ? rect(0, metrics.islandCenterY, screenWidth, canvasHeight - metrics.islandCenterY)
-        : undefined,
+        : rect(0, 0, screenWidth, canvasHeight),
     [canvasHeight, metrics.hasDynamicIsland, metrics.islandCenterY, screenWidth],
   );
+
+  const overlayAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: computeDynamicIslandAvatarFrame(scrollY.value, metrics).layerOpacity,
+  }));
 
   const frame = useDerivedValue(() =>
     computeDynamicIslandAvatarFrame(scrollY.value, metrics),
@@ -104,6 +145,12 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
     () => frame.value.avatarCenterY - frame.value.avatarRadius,
   );
 
+  const symbolicTransform = useDerivedValue(() => [
+    { translateX: cx },
+    { translateY: frame.value.avatarCenterY },
+    { scale: frame.value.avatarRadius / metrics.avatarRestRadius },
+  ]);
+
   // Smooth black suction gradient from the anchor lip (Dynamic Island or top screen edge) onto the upper edge of the avatar
   const neckGradStartY = metrics.hasDynamicIsland
     ? metrics.islandTop + metrics.islandHeight - 4
@@ -132,38 +179,19 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
     [metaballBlur, metaballMatrix],
   );
 
-  // Fallback circular RN Image for the single cold frame while Skia decodes the asset
-  if (!skiaImage) {
-    return (
-      <View
-        pointerEvents="none"
-        style={[styles.overlay, { height: canvasHeight }]}
-      >
-        <View
-          style={[
-            styles.fallbackCircle,
-            {
-              top: metrics.avatarRestTop,
-              width: metrics.avatarRestSize,
-              height: metrics.avatarRestSize,
-              borderRadius: metrics.avatarRestRadius,
-              backgroundColor: fallbackBgColor,
-            },
-          ]}
-        >
-          <Image
-            source={avatarSource as ImageSourcePropType}
-            style={styles.fallbackImage}
-          />
-        </View>
-      </View>
-    );
-  }
+  const symbolicBlurPaint = useMemo(
+    () => (
+      <Paint>
+        <Blur blur={imageBlur} />
+      </Paint>
+    ),
+    [imageBlur],
+  );
 
   return (
-    <View
+    <Animated.View
       pointerEvents="none"
-      style={[styles.overlay, { height: canvasHeight }]}
+      style={[styles.overlay, { height: canvasHeight }, overlayAnimatedStyle]}
     >
       <Canvas
         pointerEvents="none"
@@ -202,17 +230,44 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
               color="#000000"
             />
 
-            {/* Unzoomed 1:1 circular avatar photo gently blurring as it is pulled upward */}
-            <SkiaImage
-              image={skiaImage}
-              x={imageX}
-              y={imageY}
-              width={imageSize}
-              height={imageSize}
-              fit="cover"
-            >
-              <Blur blur={imageBlur} />
-            </SkiaImage>
+            {skiaImage ? (
+              /* Unzoomed 1:1 circular avatar photo gently blurring as it is pulled upward */
+              <SkiaImage
+                image={skiaImage}
+                x={imageX}
+                y={imageY}
+                width={imageSize}
+                height={imageSize}
+                fit="cover"
+              >
+                <Blur blur={imageBlur} />
+              </SkiaImage>
+            ) : (
+              /* Symbolic initials avatar always animated inside the Skia metaball mask */
+              <Group transform={symbolicTransform} layer={symbolicBlurPaint}>
+                <Circle cx={0} cy={0} r={metrics.avatarRestRadius}>
+                  <LinearGradient
+                    start={symbolicGradStart}
+                    end={symbolicGradEnd}
+                    colors={symbolicGradientColors}
+                  />
+                </Circle>
+                {initials && skiaFont && initialsOffset ? (
+                  <SkiaText
+                    x={initialsOffset.x}
+                    y={initialsOffset.y}
+                    text={initials}
+                    font={skiaFont}
+                    color="#FFFFFF"
+                  />
+                ) : (
+                  <Group>
+                    <Circle cx={0} cy={-11} r={13} color="#FFFFFF" />
+                    <Circle cx={0} cy={35} r={26} color="#FFFFFF" />
+                  </Group>
+                )}
+              </Group>
+            )}
 
             {/* Black suction bridge smoothly blending from Dynamic Island or top edge into the colorful avatar */}
             <Rect
@@ -246,7 +301,7 @@ export const DynamicIslandAvatarOverlay: React.FC<DynamicIslandAvatarOverlayProp
           </Mask>
         </Group>
       </Canvas>
-    </View>
+    </Animated.View>
   );
 };
 
@@ -257,14 +312,5 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 20,
-  },
-  fallbackCircle: {
-    position: 'absolute',
-    alignSelf: 'center',
-    overflow: 'hidden',
-  },
-  fallbackImage: {
-    width: '100%',
-    height: '100%',
   },
 });

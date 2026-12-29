@@ -16,6 +16,7 @@ import {
   APP_FONT_FAMILY,
   MODAL_PALETTE_DARK,
   MODAL_PALETTE_LIGHT,
+  SCREEN_HORIZONTAL_PADDING,
   MODAL_TYPOGRAPHY,
   useModalPalette,
   useThemeColors,
@@ -338,7 +339,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 14,
     paddingBottom: 12,
   },
@@ -372,7 +373,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.23,
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 24,
   },
   sectionTitle: {
@@ -458,7 +459,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
   },
 });

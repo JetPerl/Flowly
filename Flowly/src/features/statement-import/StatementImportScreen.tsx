@@ -13,7 +13,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 import { StatementImportInitSkeleton } from '@/shared/ui';
 import { ImportOperationRow } from './components/ImportOperationRow';
 import { StatementPreviewHeader } from './components/StatementPreviewHeader';
@@ -240,7 +245,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
   },
   cardSpacing: {

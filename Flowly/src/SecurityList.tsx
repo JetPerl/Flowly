@@ -26,6 +26,7 @@ import {
   usePagePalette,
   useThemeColors,
 } from './theme/useThemeColors';
+import { SCREEN_HORIZONTAL_PADDING } from '@/shared/theme';
 
 const SecurityList = () => {
   const router = useRouter();
@@ -680,7 +681,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
     paddingBottom: 32,
   },

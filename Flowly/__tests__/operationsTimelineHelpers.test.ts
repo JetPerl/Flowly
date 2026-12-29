@@ -1,4 +1,6 @@
 import {
+  PINNED_MONTH_KEY,
+  PINNED_SECTION_ID,
   buildMonthTabsFromSections,
   computeSectionTopOffset,
   formatDayHeaderRu,
@@ -121,6 +123,25 @@ describe('features/operations/domain/operationsTimelineHelpers', () => {
     ];
     expect(resolveActiveMonthAtScrollOffset(sections, {}, 200, 350)).toBeNull();
     expect(computeSectionTopOffset(sections, {}, 200, 1)).toBeNull();
+  });
+
+  it('skips pinned section in month tabs and resolves first real month while viewing pinned', () => {
+    const sections: DayFeedSection[] = [
+      { id: PINNED_SECTION_ID, monthKey: PINNED_MONTH_KEY, dateLabel: 'Закреплённые', totalLabel: '', items: [] },
+      { id: '2026-06-22', monthKey: '2026-06', dateLabel: '22 июня', totalLabel: '', items: [] },
+      { id: '2026-04-04', monthKey: '2026-04', dateLabel: '4 апреля', totalLabel: '', items: [] },
+    ];
+    const heights: Record<string, number> = {
+      [PINNED_SECTION_ID]: 100,
+      '2026-06-22': 120,
+      '2026-04-04': 140,
+    };
+
+    expect(buildMonthTabsFromSections(sections, 2026)).toEqual([
+      { monthKey: '2026-04', label: 'Апрель', firstSectionIndex: 2 },
+      { monthKey: '2026-06', label: 'Июнь', firstSectionIndex: 1 },
+    ]);
+    expect(resolveActiveMonthAtScrollOffset(sections, heights, 200, 220)).toBe('2026-06');
   });
 });
 

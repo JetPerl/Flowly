@@ -20,6 +20,7 @@ import {
 import {
   APP_FONT_FAMILY,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
@@ -246,7 +247,7 @@ const styles = StyleSheet.create({
   },
   confirmButtonWrap: {
     position: 'relative',
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 6,
     paddingBottom: 6,
   },

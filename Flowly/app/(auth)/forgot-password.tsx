@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -38,6 +39,7 @@ export default function ForgotPasswordScreen() {
   const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const emailInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -63,6 +65,8 @@ export default function ForgotPasswordScreen() {
       return;
     }
 
+    emailInputRef.current?.blur();
+    Keyboard.dismiss();
     setSubmitting(true);
     setError(null);
     try {
@@ -248,6 +252,8 @@ export default function ForgotPasswordScreen() {
 
               <View style={styles.form}>
                 <TextInput
+                  ref={emailInputRef}
+                  editable={!submitting}
                   style={[
                     styles.input,
                     {

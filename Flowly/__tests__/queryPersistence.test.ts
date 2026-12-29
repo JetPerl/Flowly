@@ -131,5 +131,50 @@ describe('queryPersistence', () => {
     expect(restoredInf?.pages).toHaveLength(50);
     expect(restoredInf?.pageParams).toHaveLength(50);
   });
+
+  it('persists cached data even when query status became error after a failed offline refetch', async () => {
+    const qc1 = new QueryClient();
+    const accounts: AccountResponse[] = [
+      { id: 1, name: 'Main', currency: 'BYN', balance: 500, type: 'CARD', color: '#000', icon: 'card' },
+    ];
+    qc1.setQueryData(queryKeys.accounts.all, accounts);
+
+    const query = qc1.getQueryCache().find({ queryKey: queryKeys.accounts.all });
+    expect(query).toBeDefined();
+    query?.setState({
+      status: 'error',
+      error: new Error('Network request failed'),
+      fetchStatus: 'idle',
+    });
+
+    await persistQueryCacheNow(qc1, 'kc-user-offline');
+
+    const qc2 = new QueryClient();
+    const res = await hydrateQueryCacheForUser(qc2, 'kc-user-offline');
+    expect(res.hydrated).toBe(true);
+    expect(qc2.getQueryData(queryKeys.accounts.all)).toEqual(accounts);
+
+    const restoredQuery = qc2.getQueryCache().find({ queryKey: queryKeys.accounts.all });
+    expect(restoredQuery?.state.status).toBe('success');
+    expect(restoredQuery?.state.error).toBeNull();
+    expect(restoredQuery?.state.fetchStatus).toBe('idle');
+  });
+
+  it('does not overwrite an existing persisted cache when persisting an empty QueryClient', async () => {
+    const qc1 = new QueryClient();
+    const accounts: AccountResponse[] = [
+      { id: 2, name: 'Savings', currency: 'USD', balance: 1000, type: 'CARD', color: '#111', icon: 'card' },
+    ];
+    qc1.setQueryData(queryKeys.accounts.all, accounts);
+    await persistQueryCacheNow(qc1, 'kc-user-keep');
+
+    const emptyQc = new QueryClient();
+    await persistQueryCacheNow(emptyQc, 'kc-user-keep');
+
+    const qc2 = new QueryClient();
+    const res = await hydrateQueryCacheForUser(qc2, 'kc-user-keep');
+    expect(res.hydrated).toBe(true);
+    expect(qc2.getQueryData(queryKeys.accounts.all)).toEqual(accounts);
+  });
 });
 

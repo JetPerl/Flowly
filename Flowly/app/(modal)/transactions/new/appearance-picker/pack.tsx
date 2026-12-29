@@ -18,7 +18,11 @@ import {
   type AppearanceEntity,
 } from '@/components/crud/entityConstants';
 import { usePickerSessionStore } from '@/features/pickers';
-import { APP_FONT_FAMILY, useModalPalette } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+} from '@/shared/theme';
 
 const SUBTITLE_BY_ENTITY: Record<AppearanceEntity, string> = {
   account:
@@ -208,7 +212,7 @@ export default function IconPackDetailSheet() {
 const styles = StyleSheet.create({
   sheet: {
     paddingTop: 48,
-    paddingHorizontal: 18,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   heroIconWrap: {
     alignSelf: 'center',

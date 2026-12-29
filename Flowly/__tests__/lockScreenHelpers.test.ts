@@ -46,15 +46,24 @@ describe('lockScreenHelpers', () => {
   });
 
   describe('buildUserInitials', () => {
-    it('extracts two-letter uppercase initials from fullName or email', () => {
+    it('extracts two uppercase letters for multi-word names and one letter otherwise', () => {
       expect(
         buildUserInitials({ fullName: 'Aliaksei Burnos', email: 'a@b.com' }),
       ).toBe('AB');
+      expect(
+        buildUserInitials({ fullName: 'Илья Бурнос', email: 'i@b.com' }),
+      ).toBe('ИБ');
+      expect(
+        buildUserInitials({
+          fullName: 'Иван Петрович Сидоров',
+          email: 'i@b.com',
+        }),
+      ).toBe('ИП');
       expect(buildUserInitials({ fullName: 'Илья', email: 'i@b.com' })).toBe(
-        'ИЛ',
+        'И',
       );
       expect(buildUserInitials({ fullName: null, email: 'alex@b.com' })).toBe(
-        'AL',
+        'A',
       );
       expect(buildUserInitials(null)).toBeNull();
     });

@@ -12,6 +12,7 @@ export {
   clearAllCachedMedia,
   getCachedMediaUriSync,
   hydrateMediaCache,
+  localFileExists,
   normalizeMediaCacheKey,
   registerCachedMediaMapping,
   resolveMediaUriSync,

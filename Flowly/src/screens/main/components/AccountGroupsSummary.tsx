@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
 import { SurfaceCard } from '../../../components/SurfaceCard';
@@ -21,6 +21,7 @@ type AccountGroupsSummaryProps = {
   currencySymbol: string;
   groups: AccountGroupSummaryItem[];
   formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
+  style?: StyleProp<ViewStyle>;
 };
 
 export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
@@ -29,6 +30,7 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
   currencySymbol,
   groups,
   formatCurrency,
+  style,
 }) => {
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
@@ -40,7 +42,7 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
     : colors.divider;
 
   return (
-    <SurfaceCard contentStyle={styles.cardContent}>
+    <SurfaceCard style={style} contentStyle={styles.cardContent}>
       <Text style={[styles.label, { color: pagePalette.textSecondary }]}>
         Общее состояние
       </Text>

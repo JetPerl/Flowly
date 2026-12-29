@@ -4,6 +4,10 @@ import type { AccountResponse } from '@/types/account';
 import { convertCurrency, getRateToMain, inferCurrencyCodeFromLabel } from '@/utils/currency';
 import { sanitizeNumericInput } from '@/utils/formatters';
 import type { HistoryItem, HistorySection } from '@/utils/operationHelpers';
+import {
+  getSliderStatsPeriodBounds,
+  type SliderStatsPeriod,
+} from './mainScreenSettings';
 
 export interface TotalsSummary {
   income: number;
@@ -93,14 +97,36 @@ export function computeHistoryTotals(
   sections: readonly HistorySection[],
   ratesMap: Record<string, number>,
   mainCurrency: string,
+  period: SliderStatsPeriod = 'all',
+  referenceDate: Date = new Date(),
+  accountIds?: readonly number[],
 ): HistoryTotalsResult {
   const perAccount: Record<number, TotalsSummary> = {};
+  if (Array.isArray(accountIds)) {
+    accountIds.forEach(id => {
+      if (typeof id === 'number' && Number.isFinite(id)) {
+        perAccount[id] = { income: 0, expense: 0, currency: mainCurrency };
+      }
+    });
+  }
+
+  const bounds = getSliderStatsPeriodBounds(period, referenceDate);
   let allIncome = 0;
   let allExpense = 0;
 
   sections.forEach(section => {
     section.items.forEach(item => {
       if (item.transferId || item.type === 'transfer') return;
+
+      if (bounds !== null) {
+        const ts =
+          typeof item.timestamp === 'number' && Number.isFinite(item.timestamp)
+            ? item.timestamp
+            : new Date(item.dateTime).getTime();
+        if (!Number.isFinite(ts) || ts < bounds.startMs || ts > bounds.endMs) {
+          return;
+        }
+      }
 
       const rawAmount =
         typeof item.amountValue === 'number'
@@ -296,6 +322,23 @@ export function computeAccountGroups(
     .sort((a, b) => a.order - b.order);
 }
 
+function getOperationTimestampMs(item: HistoryItem): number {
+  if (typeof item.timestamp === 'number' && Number.isFinite(item.timestamp)) {
+    return item.timestamp;
+  }
+  const parsed = new Date(item.dateTime).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function compareOperationsPinnedFirst(a: HistoryItem, b: HistoryItem): number {
+  const aPinned = Boolean(a.isPinned);
+  const bPinned = Boolean(b.isPinned);
+  if (aPinned !== bPinned) {
+    return aPinned ? -1 : 1;
+  }
+  return getOperationTimestampMs(b) - getOperationTimestampMs(a);
+}
+
 export function selectLatestOperations(
   sections: readonly HistorySection[],
   limit = 5,
@@ -303,14 +346,6 @@ export function selectLatestOperations(
   const flat = sections.flatMap(section => section.items);
   if (flat.length === 0) return [];
 
-  const getTimestamp = (item: HistoryItem) => {
-    if (typeof item.timestamp === 'number' && Number.isFinite(item.timestamp)) {
-      return item.timestamp;
-    }
-    const parsed = new Date(item.dateTime).getTime();
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-
-  return [...flat].sort((a, b) => getTimestamp(b) - getTimestamp(a)).slice(0, limit);
+  return [...flat].sort(compareOperationsPinnedFirst).slice(0, limit);
 }
 

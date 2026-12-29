@@ -1,7 +1,12 @@
 import React from 'react';
 import { StyleSheet, View, type DimensionValue } from 'react-native';
 import { SurfaceCard } from '@/components/SurfaceCard';
-import { useModalPalette, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 import { Skeleton, SkeletonGroup } from './Skeleton';
 
 const PICKER_TITLE_WIDTHS: DimensionValue[] = [
@@ -44,12 +49,12 @@ export function OperationRowSkeleton({
           { paddingHorizontal: horizontalPadding },
         ]}
       >
-        <Skeleton height={40} circle />
+        <Skeleton height={44} circle />
         <View style={styles.opMiddle}>
-          <Skeleton width={titleWidth} height={15} borderRadius={6} />
-          <Skeleton width={metaWidth} height={12} borderRadius={5} />
+          <Skeleton width={titleWidth} height={16} borderRadius={6} />
+          <Skeleton width={metaWidth} height={13} borderRadius={5} />
         </View>
-        <Skeleton width={68} height={15} borderRadius={6} />
+        <Skeleton width={68} height={16} borderRadius={6} />
       </View>
       {showDivider ? (
         <View
@@ -66,24 +71,27 @@ export function OperationRowSkeleton({
 export function MainScreenHeroSkeleton() {
   return (
     <SkeletonGroup tone="hero" style={styles.heroWrap}>
-      <Skeleton width={104} height={14} borderRadius={7} />
+      <Skeleton width={116} height={18} borderRadius={9} />
       <Skeleton
-        width={186}
-        height={40}
+        width={196}
+        height={44}
         borderRadius={12}
         style={styles.heroBalanceGap}
       />
       <View style={styles.heroStatsRow}>
-        <Skeleton width={76} height={14} borderRadius={7} />
-        <Skeleton width={6} height={6} circle />
-        <Skeleton width={76} height={14} borderRadius={7} />
+        <View style={styles.heroStatItem}>
+          <Skeleton height={24} circle />
+          <Skeleton width={56} height={14} borderRadius={7} />
+        </View>
+        <Skeleton width={4} height={4} circle />
+        <View style={styles.heroStatItem}>
+          <Skeleton height={24} circle />
+          <Skeleton width={56} height={14} borderRadius={7} />
+        </View>
       </View>
-      <Skeleton
-        width={56}
-        height={26}
-        borderRadius={13}
-        style={styles.heroPillGap}
-      />
+      <View style={styles.heroPillWrap}>
+        <Skeleton width={84} height={36} borderRadius={18} />
+      </View>
     </SkeletonGroup>
   );
 }
@@ -114,22 +122,34 @@ export function MainScreenChartSkeleton() {
   return (
     <SurfaceCard style={styles.cardSpacing} contentStyle={styles.chartCard}>
       <SkeletonGroup tone="surface">
-        <Skeleton width={112} height={13} borderRadius={6} />
-        <Skeleton
-          width={152}
-          height={26}
-          borderRadius={8}
-          style={styles.chartTotalGap}
-        />
+        <View style={styles.chartHeaderRow}>
+          <View>
+            <Skeleton width={116} height={14} borderRadius={6} />
+            <Skeleton
+              width={132}
+              height={22}
+              borderRadius={7}
+              style={styles.chartSubGap}
+            />
+          </View>
+          <View style={styles.chartHeaderRight}>
+            <Skeleton width={40} height={14} borderRadius={6} />
+            <Skeleton
+              width={92}
+              height={24}
+              borderRadius={7}
+              style={styles.chartSubGap}
+            />
+          </View>
+        </View>
         <Skeleton
           width="100%"
-          height={136}
+          height={192}
           borderRadius={14}
-          style={styles.chartPlotGap}
         />
         <View style={styles.chartAxisRow}>
-          {Array.from({ length: 5 }).map((_, idx) => (
-            <Skeleton key={idx} width={22} height={10} borderRadius={4} />
+          {Array.from({ length: 7 }).map((_, idx) => (
+            <Skeleton key={idx} width={18} height={10} borderRadius={4} />
           ))}
         </View>
       </SkeletonGroup>
@@ -146,10 +166,10 @@ export function MainScreenAccountGroupsSkeleton() {
   return (
     <SurfaceCard contentStyle={styles.groupsCard}>
       <SkeletonGroup tone="surface">
-        <Skeleton width={118} height={13} borderRadius={6} />
+        <Skeleton width={118} height={14} borderRadius={6} />
         <Skeleton
           width={164}
-          height={28}
+          height={30}
           borderRadius={8}
           style={styles.groupsTotalGap}
         />
@@ -158,20 +178,20 @@ export function MainScreenAccountGroupsSkeleton() {
         >
           {[0, 1].map(idx => (
             <View key={idx} style={styles.groupRow}>
-              <Skeleton height={38} circle />
+              <Skeleton height={40} circle />
               <View style={styles.groupMeta}>
                 <Skeleton
                   width={idx === 0 ? 110 : 94}
-                  height={14}
+                  height={15}
                   borderRadius={6}
                 />
                 <Skeleton
                   width={idx === 0 ? 82 : 68}
-                  height={11}
+                  height={12}
                   borderRadius={5}
                 />
               </View>
-              <Skeleton width={76} height={15} borderRadius={6} />
+              <Skeleton width={76} height={16} borderRadius={6} />
             </View>
           ))}
         </View>
@@ -618,22 +638,36 @@ export function StatementParsingSkeleton() {
 
 const styles = StyleSheet.create({
   heroWrap: {
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 144,
-    paddingVertical: 6,
+    paddingHorizontal: 24,
+    paddingTop: 92,
+    paddingBottom: 138,
+    position: 'relative',
   },
   heroBalanceGap: {
-    marginTop: 10,
+    marginTop: 5,
   },
   heroStatsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginTop: 12,
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 8,
+    height: 24,
   },
-  heroPillGap: {
-    marginTop: 14,
+  heroStatItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  heroPillWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
   },
   cardSpacing: {
     marginBottom: 14,
@@ -641,26 +675,35 @@ const styles = StyleSheet.create({
   opRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 11,
+    gap: 14,
+    paddingVertical: 14,
   },
   opMiddle: {
     flex: 1,
-    gap: 7,
+    gap: 6,
   },
   opDivider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 68,
+    marginLeft: 74,
     marginRight: 16,
   },
   chartCard: {
-    padding: 18,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 20,
   },
-  chartTotalGap: {
-    marginTop: 8,
+  chartHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 16,
   },
-  chartPlotGap: {
-    marginTop: 18,
+  chartHeaderRight: {
+    alignItems: 'flex-end',
+  },
+  chartSubGap: {
+    marginTop: 6,
   },
   chartAxisRow: {
     flexDirection: 'row',
@@ -668,28 +711,30 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   groupsCard: {
-    padding: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
   },
   groupsTotalGap: {
-    marginTop: 8,
+    marginTop: 6,
   },
   groupsList: {
-    marginTop: 16,
+    marginTop: 14,
     paddingTop: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 14,
+    gap: 12,
   },
   groupRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    paddingVertical: 2,
   },
   groupMeta: {
     flex: 1,
     gap: 6,
   },
   opsListWrap: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 4,
   },
   opsGroupSpacing: {
@@ -703,7 +748,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   opsFooterWrap: {
-    marginHorizontal: 16,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING,
     marginVertical: 8,
   },
   blockCard: {
@@ -741,7 +786,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   accountFormBody: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   formCardGap: {
     marginTop: 14,

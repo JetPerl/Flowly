@@ -2,8 +2,6 @@ import { QueryClient } from '@tanstack/react-query';
 import { getIsOnline } from '@/core/offline/networkMonitor';
 import { isApiError } from '@/services/http/ApiError';
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60_000;
-
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (!getIsOnline()) {
     return false;
@@ -19,7 +17,7 @@ export function createAppQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
-        gcTime: SEVEN_DAYS_MS,
+        gcTime: Infinity,
         networkMode: 'offlineFirst',
         retry: shouldRetryQuery,
         refetchOnReconnect: true,

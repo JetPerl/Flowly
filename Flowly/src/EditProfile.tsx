@@ -34,9 +34,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Button as SwiftUIButton, Capsule, Host, Menu } from '@expo/ui/swift-ui';
 import { contentShape, frame, opacity, shapes } from '@expo/ui/swift-ui/modifiers';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { getSymbolicAvatarGradient } from '@/features/profile';
+import { buildUserInitials } from '@/features/security/lockScreenHelpers';
 import { useAuth } from './auth/AuthContext';
 import { useAvatar } from './avatar/AvatarContext';
 import { usePickerSessionStore } from './features/pickers/pickerSessionStore';
@@ -47,7 +50,8 @@ import {
   usePagePalette,
   useThemeColors,
 } from './theme/useThemeColors';
-import { getModalSaveAccentColor, useToast } from '@/shared/ui';
+import { SCREEN_HORIZONTAL_PADDING } from '@/shared/theme';
+import { getModalSaveAccentColor } from '@/shared/ui';
 import type { UpdateUserProfileRequest, UserGender } from '@/types/auth';
 
 const MIN_BIRTH_DATE = new Date(Date.UTC(1900, 0, 1, 0, 0, 0));
@@ -247,10 +251,20 @@ const EditProfile = () => {
   }, []);
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
-  const { showToast } = useToast();
   const { user, updateProfile } = useAuth();
-  const { avatarUri, avatarSource, setAvatar, resetAvatar, uploading: avatarUploading } =
+  const { avatarUri, setAvatar, resetAvatar, uploading: avatarUploading } =
     useAvatar();
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [avatarUri]);
+
+  const avatarInitials = useMemo(() => buildUserInitials(user), [user]);
+  const avatarGradientColors = useMemo(
+    () => getSymbolicAvatarGradient(colors.isDark),
+    [colors.isDark],
+  );
 
   const [fullName, setFullName] = useState(user?.fullName ?? '');
   const [birthDate, setBirthDate] = useState<string | null>(user?.birthDate ?? null);
@@ -490,7 +504,6 @@ const EditProfile = () => {
         }
         if (picked.status === 'ready') {
           await setAvatar(picked.uri);
-          showToast({ message: 'Аватар обновлён', tone: 'success' });
         }
       } catch (err: unknown) {
         Alert.alert(
@@ -499,20 +512,19 @@ const EditProfile = () => {
         );
       }
     },
-    [setAvatar, showToast],
+    [setAvatar],
   );
 
   const handleRemoveAvatar = useCallback(async () => {
     try {
       await resetAvatar();
-      showToast({ message: 'Аватар удалён', tone: 'success' });
     } catch (err: unknown) {
       Alert.alert(
         'Аватар',
         getUserFacingErrorMessage(err, 'Не удалось удалить аватар. Попробуйте снова.'),
       );
     }
-  }, [resetAvatar, showToast]);
+  }, [resetAvatar]);
 
   const handleAndroidAvatarPress = useCallback(() => {
     const buttons: Array<{
@@ -759,10 +771,33 @@ const EditProfile = () => {
         {/* Avatar picker */}
         <View style={styles.avatarSection}>
           <View style={styles.avatarHost}>
-            <Image
-              source={avatarSource}
-              style={[styles.avatar, { backgroundColor: colors.iconSurface }]}
-            />
+            <View style={styles.avatar}>
+              <LinearGradient
+                colors={avatarGradientColors}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              {avatarInitials ? (
+                <Text
+                  style={[
+                    styles.avatarInitials,
+                    avatarInitials.length > 1 && styles.avatarInitialsMulti,
+                  ]}
+                >
+                  {avatarInitials}
+                </Text>
+              ) : (
+                <Ionicons name="person" size={44} color="#FFFFFF" />
+              )}
+              {avatarUri && !avatarLoadFailed ? (
+                <Image
+                  source={{ uri: avatarUri }}
+                  onError={() => setAvatarLoadFailed(true)}
+                  style={[StyleSheet.absoluteFill, styles.avatarImage]}
+                />
+              ) : null}
+            </View>
             {avatarUploading ? (
               <View style={styles.avatarOverlay}>
                 <ActivityIndicator size="small" color="#FFFFFF" />
@@ -788,6 +823,7 @@ const EditProfile = () => {
             {Platform.OS === 'ios' ? (
               <Host
                 colorScheme={colors.isDark ? 'dark' : 'light'}
+                ignoreSafeArea="all"
                 style={StyleSheet.absoluteFill}
               >
                 <Menu
@@ -1018,6 +1054,7 @@ const EditProfile = () => {
             {Platform.OS === 'ios' ? (
               <Host
                 colorScheme={colors.isDark ? 'dark' : 'light'}
+                ignoreSafeArea="all"
                 style={StyleSheet.absoluteFill}
               >
                 <Menu
@@ -1130,7 +1167,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   avatarSection: {
     alignItems: 'center',
@@ -1146,6 +1183,24 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarImage: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+  },
+  avatarInitials: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 42,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    letterSpacing: -0.5,
+  },
+  avatarInitialsMulti: {
+    fontSize: 36,
   },
   avatarOverlay: {
     ...StyleSheet.absoluteFill,

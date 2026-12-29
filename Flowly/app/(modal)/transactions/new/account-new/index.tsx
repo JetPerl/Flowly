@@ -57,6 +57,7 @@ import {
   APP_FONT_FAMILY,
   HERO_CONTROL_SURFACE,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
@@ -65,7 +66,6 @@ import {
   createModalHeaderButtons,
   CrudFormSkeleton,
   ModalPrimaryButton,
-  useToast,
 } from '@/shared/ui';
 import type { AccountResponse, AccountType } from '@/types/account';
 import CountryFlagIcon from '@/components/CountryFlagIcon';
@@ -75,7 +75,7 @@ import {
   getCurrencySymbol,
 } from '@/utils/currency';
 
-const DEFAULT_ACCOUNT_COLOR = '#1AB78D';
+const DEFAULT_ACCOUNT_COLOR = '#22252A';
 const HERO_BACKDROP_HEIGHT = 680;
 const NAV_ROW_HEIGHT = 44;
 const LIST_TOP_GAP = 16;
@@ -289,7 +289,6 @@ export default function AccountFormModal() {
   const scrollY = useRef(new RNAnimated.Value(0)).current;
   const { mainCurrency } = useMainCurrency();
   const { draft, setAccount, setTargetAccount } = useTransactionDraft();
-  const { showToast } = useToast();
 
   const registerAppearancePicker = usePickerSessionStore(s => s.registerAppearancePicker);
   const registerCurrencyPicker = usePickerSessionStore(s => s.registerCurrencyPicker);
@@ -694,7 +693,6 @@ export default function AccountFormModal() {
         if (draft.targetAccount?.id === updated.id) {
           setTargetAccount(draftSync);
         }
-        showToast({ message: 'Счёт обновлён', tone: 'success' });
       } else {
         await createAccountMutation.mutateAsync({
           name: name.trim(),
@@ -704,7 +702,6 @@ export default function AccountFormModal() {
           color,
           icon,
         });
-        showToast({ message: 'Счёт создан', tone: 'success' });
       }
       setAllowCloseWithoutPrompt(true);
       disableClosePrevention();
@@ -730,7 +727,6 @@ export default function AccountFormModal() {
     router,
     setAccount,
     setTargetAccount,
-    showToast,
     type,
     updateAccountMutation,
   ]);
@@ -756,7 +752,6 @@ export default function AccountFormModal() {
               if (draft.targetAccount?.id === editId) {
                 setTargetAccount(undefined);
               }
-              showToast({ message: 'Счёт удалён', tone: 'success' });
               setAllowCloseWithoutPrompt(true);
               disableClosePrevention();
               router.back();
@@ -781,7 +776,6 @@ export default function AccountFormModal() {
     router,
     setAccount,
     setTargetAccount,
-    showToast,
   ]);
 
   const currencySymbol = getCurrencySymbol(currency);
@@ -1560,7 +1554,7 @@ const styles = StyleSheet.create({
   },
   heroContainer: {
     width: '100%',
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     position: 'relative',
   },
   headerIconBtn: {
@@ -1621,7 +1615,7 @@ const styles = StyleSheet.create({
   },
   paletteAnchor: {
     position: 'absolute',
-    right: 16,
+    right: SCREEN_HORIZONTAL_PADDING,
     bottom: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1637,7 +1631,7 @@ const styles = StyleSheet.create({
   },
   bodySection: {
     flexGrow: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 18,
   },
   nameCard: {
@@ -1790,7 +1784,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
   },
   buttonBusy: {
