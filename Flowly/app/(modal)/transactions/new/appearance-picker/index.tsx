@@ -19,7 +19,12 @@ import {
   type IconPackDefinition,
 } from '@/components/crud/entityConstants';
 import { usePickerSessionStore } from '@/features/pickers';
-import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
+import {
+  MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 import { createModalHeaderButtons, getModalSaveAccentColor } from '@/shared/ui';
 
 type PickerMode = 'icon' | 'color' | 'both';
@@ -353,7 +358,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
     paddingBottom: 36,
   },

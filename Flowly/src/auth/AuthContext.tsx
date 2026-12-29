@@ -12,6 +12,8 @@ import { AppState, DeviceEventEmitter } from 'react-native';
 import { clearQueryCache, queryClient, queryKeys } from '@/core/query';
 import {
   AUTH_PROFILE_SYNCED_EVENT,
+  cacheRemoteMedia,
+  checkConnectivityNow,
   clearAllCachedMedia,
   clearAllPendingReceiptPhotos,
   clearCachedProfile,
@@ -167,6 +169,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         useNetworkStore.getState().markSynced();
         if (getIsOnline()) {
+          if (profile.avatarUrl) {
+            void cacheRemoteMedia(profile.avatarUrl);
+          }
           void prefetchOfflineWarmData(queryClient);
         }
         return { profile, rejected: false, transientError: null };
@@ -260,7 +265,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const [cached] = await Promise.all([loadCachedProfile(), hydrateMediaCache()]);
+      const [cached] = await Promise.all([
+        loadCachedProfile(),
+        hydrateMediaCache(),
+        checkConnectivityNow(),
+      ]);
       const tokenSub = extractKeycloakIdFromToken(access);
       const userKey = resolveStorageUserKey(cached?.keycloakId ?? tokenSub, cached?.profile);
 

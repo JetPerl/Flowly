@@ -78,19 +78,23 @@ export function buildPersistedQueryState(queryClient: QueryClient): DehydratedSt
   const dehydrated = dehydrate(queryClient, {
     shouldDehydrateMutation: () => false,
     shouldDehydrateQuery: query => {
-      if (query.state.status !== 'success') return false;
+      if (query.state.data === undefined) return false;
       const rootKey = query.queryKey?.[0];
       return typeof rootKey === 'string' && PERSISTABLE_ROOT_KEYS.has(rootKey);
     },
   });
 
   const queries = dehydrated.queries.map(q => {
-    if (q.queryKey?.[0] !== 'operations') return q;
+    const normalizedData =
+      q.queryKey?.[0] === 'operations' ? capOperationsData(q.state.data) : q.state.data;
     return {
       ...q,
       state: {
         ...q.state,
-        data: capOperationsData(q.state.data),
+        status: 'success' as const,
+        error: null,
+        fetchStatus: 'idle' as const,
+        data: normalizedData,
       },
     };
   });
@@ -107,11 +111,15 @@ export async function persistQueryCacheNow(
 ): Promise<void> {
   if (!userKey) return;
   try {
+    const state = buildPersistedQueryState(queryClient);
+    if (state.queries.length === 0) {
+      return;
+    }
     const envelope: PersistedEnvelope = {
       version: CACHE_SCHEMA_VERSION,
       userKey,
       savedAt: Date.now(),
-      state: buildPersistedQueryState(queryClient),
+      state,
     };
     await AsyncStorage.setItem(getQueryCacheStorageKey(userKey), JSON.stringify(envelope));
   } catch {
@@ -136,9 +144,25 @@ export async function hydrateQueryCacheForUser(
     ) {
       return { hydrated: false, savedAt: null };
     }
-    hydrate(queryClient, envelope.state);
+    const normalizedState: DehydratedState = {
+      mutations: [],
+      queries: envelope.state.queries.map(q =>
+        q.state?.data !== undefined
+          ? {
+              ...q,
+              state: {
+                ...q.state,
+                status: 'success' as const,
+                error: null,
+                fetchStatus: 'idle' as const,
+              },
+            }
+          : q,
+      ),
+    };
+    hydrate(queryClient, normalizedState);
     return {
-      hydrated: envelope.state.queries.length > 0,
+      hydrated: normalizedState.queries.length > 0,
       savedAt: typeof envelope.savedAt === 'number' ? envelope.savedAt : null,
     };
   } catch {
@@ -164,13 +188,7 @@ export function subscribeQueryCachePersistence(
   const unsubscribeCache = queryClient.getQueryCache().subscribe(event => {
     if (
       event.type === 'updated' &&
-      event.query.state.status === 'success' &&
-      typeof event.query.queryKey?.[0] === 'string' &&
-      PERSISTABLE_ROOT_KEYS.has(event.query.queryKey[0])
-    ) {
-      schedulePersist();
-    } else if (
-      event.type === 'removed' &&
+      event.query.state.data !== undefined &&
       typeof event.query.queryKey?.[0] === 'string' &&
       PERSISTABLE_ROOT_KEYS.has(event.query.queryKey[0])
     ) {

@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Platform,
@@ -148,12 +148,21 @@ export const SecurityAvatarHeader: React.FC<SecurityAvatarHeaderProps> = ({
   subtitle,
 }) => {
   const initials = useMemo(() => buildUserInitials(user), [user]);
+  const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+  }, [avatarUri]);
 
   return (
     <View style={styles.heroBlock}>
       <View style={styles.avatarCircle}>
-        {avatarUri ? (
-          <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
+        {avatarUri && !imageError ? (
+          <Image
+            source={{ uri: avatarUri }}
+            onError={() => setImageError(true)}
+            style={styles.avatarImage}
+          />
         ) : initials ? (
           <Text style={styles.avatarInitials}>{initials}</Text>
         ) : (

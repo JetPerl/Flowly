@@ -19,6 +19,8 @@ import {
   type HistoryItem,
 } from '@/utils';
 import {
+  PINNED_MONTH_KEY,
+  PINNED_SECTION_ID,
   buildMonthTabsFromSections,
   extractMonthKey,
   formatDayHeaderRu,
@@ -132,8 +134,19 @@ export function useOperationsFeed(
     if (!rawItems.length) return [];
     const currentYear = new Date().getFullYear();
 
-    return groupOperationsIntoSections(rawItems)
-      .map(({ id: dateKey, items: groupOps }) => {
+    const getTimestamp = (item: HistoryItem): number => {
+      const ts =
+        typeof item.timestamp === 'number' && !Number.isNaN(item.timestamp)
+          ? item.timestamp
+          : new Date(item.dateTime).getTime();
+      return Number.isFinite(ts) ? ts : 0;
+    };
+
+    const pinnedItems: HistoryItem[] = [];
+    const daySections: DayFeedSection[] = [];
+
+    groupOperationsIntoSections(rawItems).forEach(
+      ({ id: dateKey, items: groupOps }) => {
         const mappedItems = groupOps.map(op =>
           mapApiOperationToHistoryItem(op, accountsById, DEFAULT_ACCENT),
         );
@@ -142,38 +155,56 @@ export function useOperationsFeed(
           .filter(item => {
             if (!selectedAccountSet) return true;
             const fromMatch =
-              typeof item.accountId === 'number' && selectedAccountSet.has(item.accountId);
+              typeof item.accountId === 'number' &&
+              selectedAccountSet.has(item.accountId);
             const toMatch =
               typeof item.relatedAccountId === 'number' &&
               selectedAccountSet.has(item.relatedAccountId);
             return fromMatch || toMatch;
           })
-          .sort((x, y) => {
-            const ax =
-              typeof x.timestamp === 'number' && !Number.isNaN(x.timestamp)
-                ? x.timestamp
-                : new Date(x.dateTime).getTime();
-            const ay =
-              typeof y.timestamp === 'number' && !Number.isNaN(y.timestamp)
-                ? y.timestamp
-                : new Date(y.dateTime).getTime();
-            return (Number.isFinite(ay) ? ay : 0) - (Number.isFinite(ax) ? ax : 0);
-          });
+          .sort((x, y) => getTimestamp(y) - getTimestamp(x));
 
-        return {
-          id: dateKey,
-          monthKey: extractMonthKey(dateKey),
-          dateLabel: formatDayHeaderRu(dateKey, currentYear),
-          totalLabel: computeSectionTotalLabel(
-            mergedItems,
-            ratesMap,
-            mainCurrencyCode,
-            mainCurrencySymbol,
-          ),
-          items: mergedItems,
-        };
-      })
-      .filter(sec => sec.items.length > 0);
+        const regularItems: HistoryItem[] = [];
+        for (const item of mergedItems) {
+          if (item.isPinned) {
+            pinnedItems.push(item);
+          } else {
+            regularItems.push(item);
+          }
+        }
+
+        if (regularItems.length > 0) {
+          daySections.push({
+            id: dateKey,
+            monthKey: extractMonthKey(dateKey),
+            dateLabel: formatDayHeaderRu(dateKey, currentYear),
+            totalLabel: computeSectionTotalLabel(
+              regularItems,
+              ratesMap,
+              mainCurrencyCode,
+              mainCurrencySymbol,
+            ),
+            items: regularItems,
+          });
+        }
+      },
+    );
+
+    if (pinnedItems.length > 0) {
+      pinnedItems.sort((x, y) => getTimestamp(y) - getTimestamp(x));
+      return [
+        {
+          id: PINNED_SECTION_ID,
+          monthKey: PINNED_MONTH_KEY,
+          dateLabel: 'Закреплённые',
+          totalLabel: '',
+          items: pinnedItems,
+        },
+        ...daySections,
+      ];
+    }
+
+    return daySections;
   }, [
     accountsById,
     mainCurrencyCode,

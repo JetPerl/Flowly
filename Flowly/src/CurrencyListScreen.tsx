@@ -6,8 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
+  Platform,
 } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
+import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { CURRENCY_FAVORITES_STORAGE_KEY } from '@/currency/currencyStorage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -17,6 +19,7 @@ import CountryFlagIcon from '@/components/CountryFlagIcon';
 import {
   APP_FONT_FAMILY,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   usePagePalette,
   useThemeColors,
@@ -101,6 +104,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
 }) => {
   const router = useRouter();
   const navigation = useNavigation();
+  const insets = useStableSafeAreaInsets();
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const modalPalette = useModalPalette();
@@ -109,7 +113,6 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
   const screenBg = activePalette.background;
   const blockBg = activePalette.block;
   const blockBorder = activePalette.blockBorder;
-  const searchBarTint = activePalette.blockElevated;
   const primaryTextColor = activePalette.textPrimary;
   const secondaryTextColor = activePalette.textSecondary;
   const { mainCurrency, setMainCurrency } = useMainCurrency();
@@ -130,19 +133,23 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     navigation.setOptions({
       headerSearchBarOptions: {
         placeholder: 'Поиск',
-        placement: 'stacked',
-        hideWhenScrolling: false,
-        barTintColor: searchBarTint,
-        tintColor: primaryTextColor,
+        ...(Platform.OS === 'ios'
+          ? {
+              placement: 'stacked' as const,
+              hideWhenScrolling: false,
+              tintColor: primaryTextColor,
+            }
+          : {}),
         textColor: primaryTextColor,
         headerIconColor: secondaryTextColor,
         hintTextColor: secondaryTextColor,
         onChangeText: ({ nativeEvent }: { nativeEvent: { text: string } }) =>
           setQuery((nativeEvent.text ?? '').toString()),
         onCancelButtonPress: () => setQuery(''),
+        onClose: () => setQuery(''),
       },
     });
-  }, [navigation, primaryTextColor, searchBarTint, secondaryTextColor]);
+  }, [navigation, primaryTextColor, secondaryTextColor]);
 
   // Load favorites on mount without racing a mount-time write
   useEffect(() => {
@@ -311,7 +318,13 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
       <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
       <ScrollView
         style={[styles.scroll, { backgroundColor: screenBg }]}
-        contentContainerStyle={[styles.contentContainer, { backgroundColor: screenBg }]}
+        contentContainerStyle={[
+          styles.contentContainer,
+          {
+            backgroundColor: screenBg,
+            paddingBottom: Math.max(insets.bottom + 24, 44),
+          },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         indicatorStyle={colors.isDark ? 'white' : 'black'}
@@ -365,20 +378,20 @@ const styles = StyleSheet.create({
     ...MODAL_TYPOGRAPHY.secondary,
     fontFamily: APP_FONT_FAMILY,
     letterSpacing: -0.15,
-    marginHorizontal: 20,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING + 4,
     marginBottom: 10,
   },
   sectionTitleOffset: {
     marginTop: 24,
   },
   sectionCard: {
-    marginHorizontal: 16,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING,
     borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   searchEmptyCard: {
-    marginHorizontal: 16,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   row: {
     flexDirection: 'row',

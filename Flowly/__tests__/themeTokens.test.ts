@@ -71,7 +71,7 @@ describe('shared/theme unification', () => {
     expect(light.background).toBe('#F5F6FA');
     expect(light.block).toBe('#FFFFFF');
     expect(light.textPrimary).toBe('#212121');
-    expect(light.textSecondary).toBe('#A3A3A5');
+    expect(light.textSecondary).toBe('#5F5B69');
 
     expect(APP_FONT_FAMILY === 'System' || APP_FONT_FAMILY === undefined).toBe(true);
   });

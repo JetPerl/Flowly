@@ -1,6 +1,7 @@
 import React, { useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -29,6 +30,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const emailInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const canSubmit = email.trim().length > 0 && password.length > 0 && !submitting;
@@ -39,13 +41,15 @@ export default function LoginScreen() {
       setError('Введите email и пароль');
       return;
     }
+    emailInputRef.current?.blur();
+    passwordInputRef.current?.blur();
+    Keyboard.dismiss();
     setSubmitting(true);
     setError(null);
     try {
       await login({ email: trimmedEmail, password });
     } catch (e: any) {
       setError(e?.message || 'Не удалось выполнить вход');
-    } finally {
       setSubmitting(false);
     }
   };
@@ -95,6 +99,8 @@ export default function LoginScreen() {
 
           <View style={styles.form}>
             <TextInput
+              ref={emailInputRef}
+              editable={!submitting}
               style={[
                 styles.input,
                 {
@@ -122,6 +128,7 @@ export default function LoginScreen() {
             <View style={styles.passwordWrap}>
               <TextInput
                 ref={passwordInputRef}
+                editable={!submitting}
                 style={[
                   styles.input,
                   styles.passwordInput,
@@ -142,6 +149,7 @@ export default function LoginScreen() {
                 textContentType="password"
                 autoComplete="current-password"
                 returnKeyType="done"
+                submitBehavior="blurAndSubmit"
                 onSubmitEditing={() => {
                   if (canSubmit) {
                     handleSubmit().catch(() => {});

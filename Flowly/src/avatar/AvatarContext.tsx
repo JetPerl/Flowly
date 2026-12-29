@@ -11,27 +11,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   cacheRemoteMedia,
   getCachedMediaUriSync,
-  getIsOnline,
   isLocalFileUri,
+  localFileExists,
+  useNetworkStore,
 } from '@/core/offline';
 import { API_BASE_URL } from '@/services/http';
 import { useAuth } from '../auth/AuthContext';
+import { pickImmediateAvatarUri, resolveAvatarUrl } from './avatarResolution';
 
 const LEGACY_STORAGE_KEY = 'flowly:avatarUri';
 const getUserAvatarStorageKey = (userId: number) => `flowly:avatarUri:${userId}`;
 const DEFAULT_AVATAR = require('../../assets/icon.png');
-
-function resolveAvatarUrl(avatarUrl: string | null | undefined): string | null {
-  if (!avatarUrl || typeof avatarUrl !== 'string') return null;
-  const trimmed = avatarUrl.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed) || /^file:\/\//i.test(trimmed)) {
-    return trimmed;
-  }
-  const normalizedBase = API_BASE_URL.replace(/\/+$/, '');
-  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  return `${normalizedBase}${normalizedPath}`;
-}
 
 type AvatarContextValue = {
   avatarUri: string | null;
@@ -46,10 +36,14 @@ const AvatarContext = createContext<AvatarContextValue | undefined>(undefined);
 
 export const AvatarProvider = ({ children }: { children: ReactNode }) => {
   const { user, isAuthenticated, uploadAvatar, removeAvatar } = useAuth();
+  const isOnline = useNetworkStore(s => s.isOnline);
   const userId = isAuthenticated && user?.id ? user.id : null;
   const serverAvatarUrl = useMemo(
-    () => resolveAvatarUrl(user?.avatarUrl),
+    () => resolveAvatarUrl(user?.avatarUrl, API_BASE_URL),
     [user?.avatarUrl],
+  );
+  const hasExplicitNullAvatar = Boolean(
+    user && 'avatarUrl' in user && user.avatarUrl === null,
   );
 
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
@@ -85,56 +79,8 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
         return;
       }
 
-      if (serverAvatarUrl) {
-        if (isLocalFileUri(serverAvatarUrl)) {
-          if (active) {
-            setAvatarUri(serverAvatarUrl);
-            setLoading(false);
-          }
-          await persist(serverAvatarUrl);
-          return;
-        }
-
-        const cachedLocal = getCachedMediaUriSync(serverAvatarUrl);
-        if (cachedLocal) {
-          if (active) {
-            setAvatarUri(cachedLocal);
-            setLoading(false);
-          }
-          await persist(cachedLocal);
-          return;
-        }
-
-        // Fall back to previously saved local file URI while offline or downloading
-        const storageKey = getUserAvatarStorageKey(userId);
-        let stored: string | null = null;
-        try {
-          stored =
-            (await AsyncStorage.getItem(storageKey)) ??
-            (await AsyncStorage.getItem(LEGACY_STORAGE_KEY));
-        } catch {
-          stored = null;
-        }
-
-        if (active) {
-          setAvatarUri(stored && isLocalFileUri(stored) ? stored : serverAvatarUrl);
-          setLoading(false);
-        }
-
-        if (getIsOnline()) {
-          void cacheRemoteMedia(serverAvatarUrl).then(async downloadedUri => {
-            if (!downloadedUri) return;
-            await persist(downloadedUri);
-            if (active) {
-              setAvatarUri(downloadedUri);
-            }
-          });
-        }
-        return;
-      }
-
       // If server explicitly has no avatar and we're online, clear any stale local cache
-      if (getIsOnline() && user && 'avatarUrl' in user && user.avatarUrl === null) {
+      if (!serverAvatarUrl && isOnline && hasExplicitNullAvatar) {
         if (active) {
           setAvatarUri(null);
           setLoading(false);
@@ -143,23 +89,59 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
         return;
       }
 
-      const storageKey = getUserAvatarStorageKey(userId);
-      try {
-        const stored =
-          (await AsyncStorage.getItem(storageKey)) ??
-          (await AsyncStorage.getItem(LEGACY_STORAGE_KEY));
-        if (active) {
-          setAvatarUri(stored ?? null);
+      const cachedLocal =
+        serverAvatarUrl && !isLocalFileUri(serverAvatarUrl)
+          ? getCachedMediaUriSync(serverAvatarUrl)
+          : null;
+
+      let stored: string | null = null;
+      if (!cachedLocal && (!serverAvatarUrl || !isLocalFileUri(serverAvatarUrl))) {
+        const storageKey = getUserAvatarStorageKey(userId);
+        try {
+          stored =
+            (await AsyncStorage.getItem(storageKey)) ??
+            (await AsyncStorage.getItem(LEGACY_STORAGE_KEY));
+        } catch (e) {
+          console.warn('Avatar load error', e);
+          stored = null;
         }
-      } catch (e) {
-        console.warn('Avatar load error', e);
-        if (active) {
-          setAvatarUri(null);
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
+      }
+
+      const resolution = pickImmediateAvatarUri({
+        serverAvatarUrl,
+        cachedLocalUri: cachedLocal,
+        storedUri: stored,
+        isLocalUri: isLocalFileUri,
+        fileExists: localFileExists,
+      });
+
+      if (resolution.shouldPruneStored) {
+        await persist(null);
+      }
+
+      if (active) {
+        setAvatarUri(resolution.immediateUri);
+        setLoading(false);
+      }
+
+      if (
+        serverAvatarUrl &&
+        isLocalFileUri(serverAvatarUrl) &&
+        resolution.immediateUri === serverAvatarUrl
+      ) {
+        await persist(serverAvatarUrl);
+      } else if (cachedLocal && resolution.immediateUri === cachedLocal) {
+        await persist(cachedLocal);
+      }
+
+      if (resolution.needsRemoteDownload && serverAvatarUrl && isOnline) {
+        void cacheRemoteMedia(serverAvatarUrl).then(async downloadedUri => {
+          if (!downloadedUri || !localFileExists(downloadedUri)) return;
+          await persist(downloadedUri);
+          if (active) {
+            setAvatarUri(downloadedUri);
+          }
+        });
       }
     };
 
@@ -167,7 +149,7 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
     return () => {
       active = false;
     };
-  }, [persist, serverAvatarUrl, user, userId]);
+  }, [hasExplicitNullAvatar, isOnline, persist, serverAvatarUrl, userId]);
 
   const setAvatar = useCallback(
     async (localUri: string | null) => {
@@ -183,7 +165,7 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
       setUploading(true);
       try {
         const updated = await uploadAvatar(localUri);
-        const remoteUri = resolveAvatarUrl(updated?.avatarUrl) ?? localUri;
+        const remoteUri = resolveAvatarUrl(updated?.avatarUrl, API_BASE_URL) ?? localUri;
         setAvatarUri(remoteUri);
         await persist(remoteUri);
       } catch (err) {

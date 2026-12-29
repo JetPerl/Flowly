@@ -43,12 +43,16 @@ import {
   useUpdateCategoryMutation,
 } from '@/entities/category/queries';
 import { usePickerSessionStore, type PickedParentCategory } from '@/features/pickers';
-import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
+import {
+  MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   createModalHeaderButtons,
   CrudFormSkeleton,
   getModalSaveAccentColor,
-  useToast,
 } from '@/shared/ui';
 import type {
   CategoryDto,
@@ -90,7 +94,6 @@ export default function CategoryFormModal() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { draft, setCategory } = useTransactionDraft();
-  const { showToast } = useToast();
 
   const registerAppearancePicker = usePickerSessionStore(s => s.registerAppearancePicker);
   const registerParentCategoryPicker = usePickerSessionStore(
@@ -431,17 +434,6 @@ export default function CategoryFormModal() {
             parentName: selectedParent?.name ?? draft.category.parentName,
           });
         }
-
-        const onlyVisibilityChanged =
-          changedKeys.length === 1 && changedKeys[0] === 'isHidden';
-        showToast({
-          message: onlyVisibilityChanged
-            ? updated.isHidden
-              ? 'Категория скрыта'
-              : 'Категория снова видна'
-            : 'Категория обновлена',
-          tone: 'success',
-        });
       } else {
         await createCategoryMutation.mutateAsync({
           name: name.trim(),
@@ -450,7 +442,6 @@ export default function CategoryFormModal() {
           icon,
           color,
         });
-        showToast({ message: 'Категория создана', tone: 'success' });
       }
       router.back();
     } catch (e: unknown) {
@@ -478,7 +469,6 @@ export default function CategoryFormModal() {
     router,
     selectedParent?.name,
     setCategory,
-    showToast,
     type,
     updateCategoryMutation,
   ]);
@@ -505,7 +495,6 @@ export default function CategoryFormModal() {
                   parentName: null,
                 });
               }
-              showToast({ message: 'Категория сброшена к стандарту', tone: 'success' });
               router.back();
             } catch (e: unknown) {
               const msg =
@@ -526,7 +515,6 @@ export default function CategoryFormModal() {
     resetCategoryMutation,
     router,
     setCategory,
-    showToast,
   ]);
 
   const handleDelete = useCallback(() => {
@@ -546,7 +534,6 @@ export default function CategoryFormModal() {
               if (draft.category?.id === editId) {
                 setCategory(undefined);
               }
-              showToast({ message: 'Категория удалена', tone: 'success' });
               router.back();
             } catch (e: unknown) {
               const msg =
@@ -567,7 +554,6 @@ export default function CategoryFormModal() {
     isSystem,
     router,
     setCategory,
-    showToast,
   ]);
 
   const accentColor = colors.income;
@@ -861,7 +847,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
     paddingBottom: 36,
   },

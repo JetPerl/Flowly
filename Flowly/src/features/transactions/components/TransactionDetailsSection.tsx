@@ -1,6 +1,14 @@
-import React, { useEffect, useState, type ComponentRef, type RefObject } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
 import {
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -67,6 +75,22 @@ export function TransactionDetailsSection({
   const datePickerAccentColor = colors.isDark ? '#FFFFFF' : '#000000';
   const [measuredPickerHeight, setMeasuredPickerHeight] = useState(DEFAULT_INLINE_PICKER_HEIGHT);
   const pickerProgress = useSharedValue(datePickerVisible ? 1 : 0);
+  const recipientInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const handleRecipientChange = useCallback(
+    (value: string) => {
+      onRecipientChange(value.replace(/\r?\n/g, ' '));
+    },
+    [onRecipientChange],
+  );
+
+  const handleFocusRecipient = useCallback(() => {
+    recipientInputRef.current?.focus();
+  }, []);
+
+  const handleFocusNote = useCallback(() => {
+    noteInputRef.current?.focus();
+  }, [noteInputRef]);
 
   useEffect(() => {
     pickerProgress.value = withTiming(datePickerVisible ? 1 : 0, {
@@ -263,26 +287,36 @@ export function TransactionDetailsSection({
       </TouchableOpacity>
 
       {!isTransfer ? (
-        <View style={[styles.operationFieldRow, { borderBottomColor: colors.divider }]}>
-          <Text style={[styles.operationFieldLabel, { color: secondaryTextColor }]}>
+        <Pressable
+          onPress={handleFocusRecipient}
+          style={[styles.operationInputRow, { borderBottomColor: colors.divider }]}
+        >
+          <Text style={[styles.operationInputLabel, { color: secondaryTextColor }]}>
             Получатель
           </Text>
           <TextInput
+            ref={recipientInputRef}
             style={[styles.operationFieldInput, { color: colors.textMain }]}
             placeholder="Добавьте получателя"
             placeholderTextColor={mutedTextColor}
             keyboardAppearance={colors.isDark ? 'dark' : 'light'}
-            value={draft.recipient}
-            onChangeText={onRecipientChange}
+            value={draft.recipient ?? ''}
+            onChangeText={handleRecipientChange}
             onFocus={onRecipientFocus}
+            multiline
+            scrollEnabled={false}
+            submitBehavior="blurAndSubmit"
             returnKeyType="done"
             autoCorrect={false}
           />
-        </View>
+        </Pressable>
       ) : null}
 
-      <View style={[styles.operationFieldRow, { borderBottomColor: colors.divider }]}>
-        <Text style={[styles.operationFieldLabel, { color: secondaryTextColor }]}>
+      <Pressable
+        onPress={handleFocusNote}
+        style={[styles.operationInputRow, { borderBottomColor: colors.divider }]}
+      >
+        <Text style={[styles.operationInputLabel, { color: secondaryTextColor }]}>
           Примечание
         </Text>
         <TextInput
@@ -291,13 +325,16 @@ export function TransactionDetailsSection({
           placeholder="Добавьте примечание"
           placeholderTextColor={mutedTextColor}
           keyboardAppearance={colors.isDark ? 'dark' : 'light'}
-          value={draft.note}
+          value={draft.note ?? ''}
           onChangeText={onNoteChange}
           onFocus={onNoteFocus}
+          multiline
+          scrollEnabled={false}
+          submitBehavior="blurAndSubmit"
           returnKeyType="done"
           autoCorrect={false}
         />
-      </View>
+      </Pressable>
     </View>
   );
 }
@@ -367,10 +404,25 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  operationInputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 16,
+    paddingVertical: 14,
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   operationFieldLabel: {
     ...MODAL_TYPOGRAPHY.rowTitle,
     fontSize: 17,
     lineHeight: 23,
+  },
+  operationInputLabel: {
+    ...MODAL_TYPOGRAPHY.rowTitle,
+    fontSize: 17,
+    lineHeight: 23,
+    flexShrink: 0,
   },
   operationFieldValue: {
     ...MODAL_TYPOGRAPHY.rowTitle,
@@ -396,12 +448,16 @@ const styles = StyleSheet.create({
   },
   operationFieldInput: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 23,
     ...MODAL_TYPOGRAPHY.rowTitle,
     fontSize: 17,
     lineHeight: 23,
     textAlign: 'right',
-    minWidth: 120,
-    paddingVertical: 4,
+    textAlignVertical: 'top',
+    paddingTop: 0,
+    paddingBottom: 0,
+    paddingHorizontal: 0,
   },
   tagsInlineList: {
     flexDirection: 'row',

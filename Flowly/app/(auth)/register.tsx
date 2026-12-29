@@ -1,6 +1,7 @@
 import React, { useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -32,6 +33,7 @@ export default function RegisterScreen() {
   const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const emailInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const canSubmit =
@@ -56,13 +58,15 @@ export default function RegisterScreen() {
       return;
     }
 
+    emailInputRef.current?.blur();
+    passwordInputRef.current?.blur();
+    Keyboard.dismiss();
     setSubmitting(true);
     setError(null);
     try {
       await register({ email: trimmedEmail, password });
     } catch (e: any) {
       setError(e?.message || 'Не удалось зарегистрироваться');
-    } finally {
       setSubmitting(false);
     }
   };
@@ -112,6 +116,8 @@ export default function RegisterScreen() {
 
           <View style={styles.form}>
             <TextInput
+              ref={emailInputRef}
+              editable={!submitting}
               style={[
                 styles.input,
                 {
@@ -139,6 +145,7 @@ export default function RegisterScreen() {
             <View style={styles.passwordWrap}>
               <TextInput
                 ref={passwordInputRef}
+                editable={!submitting}
                 style={[
                   styles.input,
                   styles.passwordInput,
@@ -159,6 +166,7 @@ export default function RegisterScreen() {
                 textContentType="newPassword"
                 autoComplete="new-password"
                 returnKeyType="done"
+                submitBehavior="blurAndSubmit"
                 onSubmitEditing={() => {
                   if (canSubmit) {
                     handleSubmit().catch(() => {});

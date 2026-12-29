@@ -29,6 +29,7 @@ import {
   MODAL_PALETTE_DARK,
   MODAL_PALETTE_LIGHT,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
   type ModalPalette,
@@ -448,7 +449,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 10,
     paddingBottom: 28,
   },

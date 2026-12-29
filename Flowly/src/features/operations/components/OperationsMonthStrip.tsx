@@ -24,7 +24,12 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 import type { MonthTabItem } from '../domain/operationsTimelineHelpers';
 
 export const MONTH_BAR_HEIGHT = 48;
@@ -409,7 +414,7 @@ const styles = StyleSheet.create({
   },
   content: {
     minHeight: MONTH_BAR_HEIGHT,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     alignItems: 'center',
     gap: 4,
     position: 'relative',

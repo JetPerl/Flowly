@@ -21,7 +21,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import Sortable, {
   type SortableGridDragEndCallback,
   type SortableGridRenderItem,
@@ -29,7 +29,8 @@ import Sortable, {
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilityStore';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { useRatesQuery } from '@/entities/rates/queries';
@@ -49,7 +50,12 @@ import {
   expressionHasOperator,
   type KeypadKey,
 } from '@/features/transactions/domain/amountCalculator';
-import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   ConverterRowsSkeleton,
   getModalSaveAccentColor,
@@ -62,7 +68,7 @@ import {
   getCurrencySymbol,
 } from '@/utils/currency';
 
-const NAV_ROW_HEIGHT = 44;
+const NAV_ROW_HEIGHT = Platform.OS === 'ios' ? 44 : 56;
 const LIST_TOP_GAP = 6;
 const LARGE_TITLE_FADE_START = 16;
 const LARGE_TITLE_FADE_END = 48;
@@ -241,7 +247,7 @@ const ConverterScreen = () => {
   const router = useRouter();
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
-  const insets = useSafeAreaInsets();
+  const insets = useStableSafeAreaInsets();
   const { mainCurrency } = useMainCurrency();
   const ratesQuery = useRatesQuery();
 
@@ -278,6 +284,23 @@ const ConverterScreen = () => {
   const [expression, setExpression] = useState<string>('');
   const [keypadVisible, setKeypadVisible] = useState<boolean>(false);
   const [isEditing, setIsEditing] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+
+  useEffect(() => {
+    useTabBarVisibilityStore.getState().setHidden(keypadVisible);
+    return () => {
+      useTabBarVisibilityStore.getState().setHidden(false);
+    };
+  }, [keypadVisible]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setKeypadVisible(false);
+        useTabBarVisibilityStore.getState().setHidden(false);
+      };
+    }, []),
+  );
 
   const expressionRef = useRef<string>(expression);
   expressionRef.current = expression;
@@ -416,9 +439,9 @@ const ConverterScreen = () => {
     [activeCurrency, isEditing, ratesMap],
   );
 
-  const handleLongPressRow = useCallback(
+  const confirmRemoveCurrency = useCallback(
     (code: string) => {
-      if (isEditing || currencies.length <= 1) return;
+      if (currencies.length <= 1) return;
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       const name = getCurrencyName(code) || code;
       Alert.alert(
@@ -439,14 +462,22 @@ const ConverterScreen = () => {
         },
       );
     },
-    [colors.isDark, currencies.length, isEditing, removeCurrency],
+    [colors.isDark, currencies.length, removeCurrency],
+  );
+
+  const handleLongPressRow = useCallback(
+    (code: string) => {
+      if (isEditing) return;
+      confirmRemoveCurrency(code);
+    },
+    [confirmRemoveCurrency, isEditing],
   );
 
   const handleDeleteRow = useCallback(
     (code: string) => {
-      removeCurrency(code);
+      confirmRemoveCurrency(code);
     },
-    [removeCurrency],
+    [confirmRemoveCurrency],
   );
 
   const handleReorder = useCallback<SortableGridDragEndCallback<string>>(
@@ -489,8 +520,13 @@ const ConverterScreen = () => {
     }
   }, []);
 
-  const handleRefresh = useCallback(() => {
-    void ratesQuery.refetch();
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await ratesQuery.refetch();
+    } finally {
+      setRefreshing(false);
+    }
   }, [ratesQuery]);
 
   const activeAmount = useMemo(() => {
@@ -539,114 +575,53 @@ const ConverterScreen = () => {
   const underlineActiveColor = colors.isDark ? '#3B82F6' : '#2563EB';
 
   const headerRightOptions = useMemo(() => {
-    if (Platform.OS === 'ios') {
-      if (isEditing) {
-        return {
-          unstable_headerRightItems: () => [
-            {
-              type: 'button' as const,
-              label: 'Готово',
-              icon: {
-                type: 'sfSymbol' as const,
-                name: 'checkmark' as const,
-              },
-              variant: 'prominent' as const,
-              tintColor: saveAccentColor,
-              onPress: handleToggleEdit,
-            },
-          ],
-        };
-      }
+    if (Platform.OS !== 'ios') {
+      return { headerShown: false };
+    }
 
+    if (isEditing) {
       return {
         unstable_headerRightItems: () => [
           {
             type: 'button' as const,
-            label: 'Фильтры',
+            label: 'Готово',
             icon: {
               type: 'sfSymbol' as const,
-              name: 'line.3.horizontal.decrease' as const,
-            },
-            onPress: handleToggleEdit,
-          },
-          {
-            type: 'button' as const,
-            label: 'Добавить',
-            icon: {
-              type: 'sfSymbol' as const,
-              name: 'plus' as const,
+              name: 'checkmark' as const,
             },
             variant: 'prominent' as const,
-            tintColor: pillBg,
-            onPress: handleOpenAddSheet,
+            tintColor: saveAccentColor,
+            onPress: handleToggleEdit,
           },
         ],
       };
     }
 
-    if (isEditing) {
-      return {
-        headerRight: () => (
-          <Pressable
-            onPress={handleToggleEdit}
-            accessibilityRole="button"
-            accessibilityLabel="Готово"
-            style={({ pressed }) => [
-              styles.androidIconCircle,
-              { backgroundColor: saveAccentColor },
-              pressed && styles.pressedFallback,
-            ]}
-          >
-            <Ionicons name="checkmark" size={20} color="#FFFFFF" />
-          </Pressable>
-        ),
-      };
-    }
-
     return {
-      headerRight: () => (
-        <View style={styles.androidHeaderRightRow}>
-          <Pressable
-            onPress={handleToggleEdit}
-            accessibilityRole="button"
-            accessibilityLabel="Изменить порядок и удалить валюты"
-            style={({ pressed }) => [
-              styles.androidIconCircle,
-              {
-                backgroundColor: colors.isDark
-                  ? 'rgba(255, 255, 255, 0.14)'
-                  : 'rgba(15, 23, 42, 0.08)',
-              },
-              pressed && styles.pressedFallback,
-            ]}
-          >
-            <Ionicons name="filter" size={18} color={colors.textMain} />
-          </Pressable>
-          <Pressable
-            onPress={handleOpenAddSheet}
-            accessibilityRole="button"
-            accessibilityLabel="Добавить валюту"
-            style={({ pressed }) => [
-              styles.androidIconCircle,
-              { backgroundColor: pillBg },
-              pressed && styles.pressedFallback,
-            ]}
-          >
-            <Ionicons name="add" size={22} color={pillFg} />
-          </Pressable>
-        </View>
-      ),
+      unstable_headerRightItems: () => [
+        {
+          type: 'button' as const,
+          label: 'Фильтры',
+          icon: {
+            type: 'sfSymbol' as const,
+            name: 'line.3.horizontal.decrease' as const,
+          },
+          onPress: handleToggleEdit,
+        },
+        {
+          type: 'button' as const,
+          label: 'Добавить',
+          icon: {
+            type: 'sfSymbol' as const,
+            name: 'plus' as const,
+          },
+          variant: 'prominent' as const,
+          tintColor: pillBg,
+          onPress: handleOpenAddSheet,
+        },
+      ],
     };
-  }, [
-    colors.isDark,
-    colors.textMain,
-    handleOpenAddSheet,
-    handleToggleEdit,
-    isEditing,
-    pillBg,
-    pillFg,
-    saveAccentColor,
-  ]);
+  }, [handleOpenAddSheet, handleToggleEdit, isEditing, pillBg, saveAccentColor]);
 
   const progressiveBlurBands = useMemo(
     () => [
@@ -759,7 +734,9 @@ const ConverterScreen = () => {
 
   const scrollBottomPadding = keypadVisible
     ? AMOUNT_KEYPAD_HEIGHT + bottomSafePadding + 24
-    : Math.max(insets.bottom, 24);
+    : Platform.OS === 'ios'
+      ? Math.max(insets.bottom + 110, 132)
+      : Math.max(insets.bottom, 24);
 
   return (
     <View style={[styles.container, { backgroundColor: screenBg }]}>
@@ -777,6 +754,8 @@ const ConverterScreen = () => {
           },
         ]}
         indicatorStyle={colors.isDark ? 'white' : 'black'}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
         scrollIndicatorInsets={{ top: headerHeight, bottom: insets.bottom }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
@@ -784,8 +763,10 @@ const ConverterScreen = () => {
         refreshControl={
           isEditing ? undefined : (
             <RefreshControl
-              refreshing={ratesQuery.isRefetching}
-              onRefresh={handleRefresh}
+              refreshing={refreshing}
+              onRefresh={() => {
+                void handleRefresh();
+              }}
               progressViewOffset={headerHeight}
               tintColor={secondaryTextColor}
               colors={[pagePalette.textPrimary]}
@@ -930,6 +911,65 @@ const ConverterScreen = () => {
         </View>
       </Animated.View>
 
+      {Platform.OS !== 'ios' ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.androidHeaderBar,
+            { top: insets.top, height: NAV_ROW_HEIGHT },
+          ]}
+        >
+          {isEditing ? (
+            <Pressable
+              onPress={handleToggleEdit}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Готово"
+              style={({ pressed }) => [
+                styles.androidIconCircle,
+                { backgroundColor: saveAccentColor },
+                pressed && styles.pressedFallback,
+              ]}
+            >
+              <Ionicons name="checkmark" size={20} color="#FFFFFF" />
+            </Pressable>
+          ) : (
+            <View style={styles.androidHeaderRightRow}>
+              <Pressable
+                onPress={handleToggleEdit}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Изменить порядок и удалить валюты"
+                style={({ pressed }) => [
+                  styles.androidIconCircle,
+                  {
+                    backgroundColor: colors.isDark
+                      ? 'rgba(255, 255, 255, 0.14)'
+                      : 'rgba(15, 23, 42, 0.08)',
+                  },
+                  pressed && styles.pressedFallback,
+                ]}
+              >
+                <Ionicons name="filter" size={18} color={colors.textMain} />
+              </Pressable>
+              <Pressable
+                onPress={handleOpenAddSheet}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Добавить валюту"
+                style={({ pressed }) => [
+                  styles.androidIconCircle,
+                  { backgroundColor: pillBg },
+                  pressed && styles.pressedFallback,
+                ]}
+              >
+                <Ionicons name="add" size={22} color={pillFg} />
+              </Pressable>
+            </View>
+          )}
+        </View>
+      ) : null}
+
       {/* Docked custom calculator keypad from the operations modal */}
       <View
         pointerEvents={keypadVisible ? 'box-none' : 'none'}
@@ -951,7 +991,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   dismissArea: {
     flexGrow: 1,
@@ -1060,6 +1100,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+    zIndex: 10,
   },
   blurFill: {
     position: 'absolute',
@@ -1070,6 +1111,7 @@ const styles = StyleSheet.create({
   compactNavRow: {
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: Platform.OS === 'ios' ? 0 : 104,
   },
   compactTitle: {
     fontFamily: APP_FONT_FAMILY,
@@ -1077,6 +1119,16 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: '600',
     letterSpacing: -0.41,
+  },
+  androidHeaderBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
   },
   androidHeaderRightRow: {
     flexDirection: 'row',

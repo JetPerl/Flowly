@@ -89,6 +89,13 @@ function fileExistsSafe(uri: string): boolean {
   }
 }
 
+export function localFileExists(uri: string | null | undefined): boolean {
+  if (!uri || typeof uri !== 'string') return false;
+  const trimmed = uri.trim();
+  if (!trimmed.startsWith('file://')) return false;
+  return fileExistsSafe(trimmed);
+}
+
 async function persistMediaCacheIndex(): Promise<void> {
   try {
     const obj: Record<string, string> = {};
@@ -245,7 +252,7 @@ export async function cacheRemoteMedia(
         idempotent: true,
         ...(headers ? { headers } : {}),
       });
-      if (!downloaded?.uri) return null;
+      if (!downloaded?.uri || !fileExistsSafe(downloaded.uri)) return null;
       mediaCacheMap.set(key, downloaded.uri);
       await persistMediaCacheIndex();
       return downloaded.uri;

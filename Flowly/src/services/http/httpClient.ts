@@ -14,7 +14,12 @@ export { API_BASE_URL, API_PREFIX };
 const DEFAULT_TIMEOUT_MS = 10_000;
 export const MULTIPART_TIMEOUT_MS = 130_000;
 
-let refreshInFlightPromise: Promise<string | null> | null = null;
+type TokenRefreshResult =
+  | { status: 'refreshed'; token: string }
+  | { status: 'rejected' }
+  | { status: 'transient_error'; cause?: unknown };
+
+let refreshInFlightPromise: Promise<TokenRefreshResult> | null = null;
 
 function isAuthEndpoint(path: string): boolean {
   return (
@@ -38,52 +43,72 @@ function buildApiPath(endpoint: string): string {
     : `${API_PREFIX}${cleanEndpoint}`;
 }
 
-async function performTokenRefresh(): Promise<string | null> {
+async function performTokenRefresh(): Promise<TokenRefreshResult> {
   const currentRefresh = await getRefreshToken();
   if (!currentRefresh) {
     await clearSessionTokens(true);
-    return null;
+    return { status: 'rejected' };
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
   try {
+    if (controller) {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+      }, DEFAULT_TIMEOUT_MS);
+    }
+
     const response = await fetch(`${API_BASE_URL}${API_PREFIX}/auth/refresh`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ refreshToken: currentRefresh }),
+      ...(controller ? { signal: controller.signal } : {}),
     });
 
     if (!response.ok) {
       if (response.status === 400 || response.status === 401 || response.status === 403) {
         await clearSessionTokens(true);
+        return { status: 'rejected' };
       }
-      return null;
+      return { status: 'transient_error' };
     }
 
     const data = (await response.json()) as Partial<AuthResponse>;
     if (!data?.token) {
       await clearSessionTokens(true);
-      return null;
+      return { status: 'rejected' };
     }
 
     await setAuthToken(data.token);
     if (data.refreshToken) {
       await setRefreshToken(data.refreshToken);
     }
-    return data.token;
-  } catch {
-    return null;
+    return { status: 'refreshed', token: data.token };
+  } catch (err: unknown) {
+    return { status: 'transient_error', cause: err };
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 
-export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+async function refreshAccessTokenResultSingleFlight(): Promise<TokenRefreshResult> {
   if (!refreshInFlightPromise) {
     refreshInFlightPromise = performTokenRefresh().finally(() => {
       refreshInFlightPromise = null;
     });
   }
   return refreshInFlightPromise;
+}
+
+export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  const result = await refreshAccessTokenResultSingleFlight();
+  return result.status === 'refreshed' ? result.token : null;
 }
 
 export interface HttpRequestOptions extends Omit<RequestInit, 'body'> {
@@ -203,9 +228,17 @@ async function executeHttpRequest<T>(
     (!refreshOnlyOnBearerChallenge || hasBearerAuthChallenge(response));
 
   if (shouldRefresh) {
-    const nextToken = await refreshAccessTokenSingleFlight();
-    if (nextToken) {
-      return executeHttpRequest<T>(endpoint, options, true, nextToken);
+    const refreshResult = await refreshAccessTokenResultSingleFlight();
+    if (refreshResult.status === 'refreshed') {
+      return executeHttpRequest<T>(endpoint, options, true, refreshResult.token);
+    }
+    if (refreshResult.status === 'transient_error') {
+      throw new ApiError({
+        kind: 'network',
+        message: networkErrorMessage,
+        retryable: true,
+        cause: refreshResult.cause,
+      });
     }
   }
 

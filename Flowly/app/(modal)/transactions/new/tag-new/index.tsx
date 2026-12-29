@@ -40,12 +40,16 @@ import {
   useUpdateTagMutation,
 } from '@/entities/tag/queries';
 import { usePickerSessionStore } from '@/features/pickers';
-import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
+import {
+  MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   createModalHeaderButtons,
   CrudFormSkeleton,
   getModalSaveAccentColor,
-  useToast,
 } from '@/shared/ui';
 import type { TagDto, TagUpdateRequest } from '@/types/tag';
 
@@ -71,7 +75,6 @@ export default function TagFormModal() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { draft, setTags } = useTransactionDraft();
-  const { showToast } = useToast();
   const registerAppearancePicker = usePickerSessionStore(s => s.registerAppearancePicker);
 
   const editId =
@@ -262,24 +265,12 @@ export default function TagFormModal() {
             ),
           );
         }
-
-        const onlyVisibilityChanged =
-          changedKeys.length === 1 && changedKeys[0] === 'isHidden';
-        showToast({
-          message: onlyVisibilityChanged
-            ? updated.isHidden
-              ? 'Метка скрыта'
-              : 'Метка снова видна'
-            : 'Метка обновлена',
-          tone: 'success',
-        });
       } else {
         await createTagMutation.mutateAsync({
           name: name.trim(),
           color,
           icon,
         });
-        showToast({ message: 'Метка создана', tone: 'success' });
       }
       router.back();
     } catch (e: unknown) {
@@ -303,7 +294,6 @@ export default function TagFormModal() {
     name,
     router,
     setTags,
-    showToast,
     updateTagMutation,
   ]);
 
@@ -334,7 +324,6 @@ export default function TagFormModal() {
                   ),
                 );
               }
-              showToast({ message: 'Метка сброшена к стандарту', tone: 'success' });
               router.back();
             } catch (e: unknown) {
               const msg =
@@ -347,7 +336,7 @@ export default function TagFormModal() {
         },
       ],
     );
-  }, [draft.tags, editId, isEdit, isSystem, resetTagMutation, router, setTags, showToast]);
+  }, [draft.tags, editId, isEdit, isSystem, resetTagMutation, router, setTags]);
 
   const handleDelete = useCallback(() => {
     if (!isEdit || !editId || isSystem) return;
@@ -366,7 +355,6 @@ export default function TagFormModal() {
               if (draft.tags.some(t => t.id === editId)) {
                 setTags(draft.tags.filter(t => t.id !== editId));
               }
-              showToast({ message: 'Метка удалена', tone: 'success' });
               router.back();
             } catch (e: unknown) {
               const msg =
@@ -379,7 +367,7 @@ export default function TagFormModal() {
         },
       ],
     );
-  }, [deleteTagMutation, draft.tags, editId, isEdit, isSystem, router, setTags, showToast]);
+  }, [deleteTagMutation, draft.tags, editId, isEdit, isSystem, router, setTags]);
 
   const accentColor = colors.income;
   const hasChanges =
@@ -606,7 +594,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
     paddingBottom: 36,
   },

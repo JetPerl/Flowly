@@ -44,6 +44,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {
   APP_FONT_FAMILY,
   HERO_CONTROL_SURFACE,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
@@ -194,6 +195,7 @@ const QuickActionMenuCircleButton = memo(function QuickActionMenuCircleButtonInn
     <Host
       colorScheme={isDark ? 'dark' : 'light'}
       alignment="top"
+      ignoreSafeArea="all"
       style={[styles.item, styles.menuHost]}
     >
       <Menu
@@ -441,7 +443,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
     marginTop: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 4,
     paddingBottom: 6,
   },
@@ -481,7 +483,7 @@ const styles = StyleSheet.create({
   sheetContainer: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 10,
   },
   sheetHandle: {

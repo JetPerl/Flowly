@@ -31,6 +31,7 @@ import {
   MODAL_PALETTE_DARK,
   MODAL_PALETTE_LIGHT,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
   type ThemeColors,
@@ -555,7 +556,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 10,
     paddingBottom: 28,
   },

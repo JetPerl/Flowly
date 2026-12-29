@@ -147,6 +147,24 @@ describe('httpRequest', () => {
     expect(mockEmit).toHaveBeenCalledWith('auth:session-expired');
   });
 
+  it('keeps tokens and throws retryable network error when refresh fails due to network outage', async () => {
+    mockSecureStore.set('flowly_access_token', 'expired-token');
+    mockSecureStore.set('flowly_refresh_token', 'valid-refresh');
+
+    (globalThis.fetch as jest.Mock)
+      .mockResolvedValueOnce(makeResponse(401, { message: 'Unauthorized' }))
+      .mockRejectedValueOnce(new TypeError('Network request failed'));
+
+    await expect(httpRequest('/accounts')).rejects.toMatchObject({
+      name: 'ApiError',
+      kind: 'network',
+      retryable: true,
+    });
+    expect(mockSecureStore.get('flowly_access_token')).toBe('expired-token');
+    expect(mockSecureStore.get('flowly_refresh_token')).toBe('valid-refresh');
+    expect(mockEmit).not.toHaveBeenCalledWith('auth:session-expired');
+  });
+
   it('wraps network failures in retryable ApiError(network)', async () => {
     (globalThis.fetch as jest.Mock).mockRejectedValueOnce(new TypeError('Network request failed'));
 

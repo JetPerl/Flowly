@@ -29,7 +29,12 @@ import {
 } from '@/location/locationService';
 import { getIsOnline } from '@/core/offline';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
-import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
+import {
+  MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
+  useModalPalette,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   SearchEmptyStateCard,
   createModalHeaderButtons,
@@ -423,7 +428,7 @@ const styles = StyleSheet.create({
   searchWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 16,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 14,
@@ -436,8 +441,8 @@ const styles = StyleSheet.create({
   feedbackBanner: {
     position: 'absolute',
     top: 72,
-    left: 16,
-    right: 16,
+    left: SCREEN_HORIZONTAL_PADDING,
+    right: SCREEN_HORIZONTAL_PADDING,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
@@ -498,7 +503,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   infoCard: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: 10,

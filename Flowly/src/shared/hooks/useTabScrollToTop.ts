@@ -27,18 +27,21 @@ type TabAwareNavigator = {
  * Scrolls a ScrollView, FlatList, or Animated wrapper back to the top.
  * Returns `true` if a scroll method was invoked.
  */
-export function scrollNodeToTop(node: ScrollableTarget | null | undefined): boolean {
+export function scrollNodeToTop(
+  node: ScrollableTarget | null | undefined,
+  topOffset = 0,
+): boolean {
   if (!node) return false;
   const target = typeof node.getNode === 'function' ? node.getNode() : node;
   if (!target) return false;
 
   if (typeof target.scrollToOffset === 'function') {
-    target.scrollToOffset({ offset: 0, animated: true });
+    target.scrollToOffset({ offset: topOffset, animated: true });
     return true;
   }
 
   if (typeof target.scrollTo === 'function') {
-    target.scrollTo({ y: 0, animated: true });
+    target.scrollTo({ y: topOffset, animated: true });
     return true;
   }
 
@@ -52,10 +55,13 @@ export function scrollNodeToTop(node: ScrollableTarget | null | undefined): bool
 export function useTabScrollToTop<T extends ScrollableTarget>(
   scrollRef: RefObject<T | null>,
   onBeforeScrollToTop?: () => void,
+  topOffset = 0,
 ): void {
   const navigation = useNavigation();
   const onBeforeRef = useRef(onBeforeScrollToTop);
   onBeforeRef.current = onBeforeScrollToTop;
+  const topOffsetRef = useRef(topOffset);
+  topOffsetRef.current = topOffset;
 
   useEffect(() => {
     const current = navigation as unknown as TabAwareNavigator | undefined;
@@ -72,7 +78,7 @@ export function useTabScrollToTop<T extends ScrollableTarget>(
             return;
           }
           onBeforeRef.current?.();
-          scrollNodeToTop(scrollRef.current);
+          scrollNodeToTop(scrollRef.current, topOffsetRef.current);
         });
         unsubscribers.push(unsubscribe);
       }

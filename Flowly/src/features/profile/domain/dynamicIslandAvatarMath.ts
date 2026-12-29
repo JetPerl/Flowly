@@ -148,8 +148,8 @@ export function computeDynamicIslandAvatarFrame(
 
   const progress = clamp01(scrollY / collapseDistance);
 
-  // Target Y: center of the Dynamic Island on DI devices, or tucked above the top screen edge (y = 0) otherwise
-  const targetCenterY = hasDynamicIsland ? islandCenterY : -22;
+  // Target Y: center of the Dynamic Island on DI devices, or tucked deeply above the top screen edge (y = 0) otherwise
+  const targetCenterY = hasDynamicIsland ? islandCenterY : -36;
   // Keep target diameter (20pt) strictly smaller than the 37pt Dynamic Island height / top anchor
   // so the avatar physically tucks completely past the anchor edge before fading out.
   const targetRadius = 10;
@@ -169,18 +169,25 @@ export function computeDynamicIslandAvatarFrame(
   // 0 when far (> 30pt below anchor), smoothly ramps to 1 as gap closes down to ~6pt
   const proximity = 1 - smoothstep(6, 30, gapToAnchor);
   const maskProximity = 1 - smoothstep(14, 36, gapToAnchor);
-  const disengage = 1 - smoothstep(0.95, 1, progress);
+  const disengage = hasDynamicIsland
+    ? 1 - smoothstep(0.95, 1, progress)
+    : 1 - smoothstep(0.84, 0.96, progress);
 
   const metaballBlur = 13.5 * proximity * disengage;
-  const islandMaskOpacity = maskProximity * (1 - smoothstep(0.96, 1, progress));
+  const islandMaskOpacity =
+    maskProximity *
+    (hasDynamicIsland
+      ? 1 - smoothstep(0.96, 1, progress)
+      : 1 - smoothstep(0.84, 0.96, progress));
 
   // Keep the avatar photo crisp & colorful while rising through the open space;
   // soften as the suction bridge grabs it and melt into pure black during the final tuck.
   const imageBlur = smoothstep(0.32, 0.82, progress) * 11;
   const darkenOpacity = smoothstep(0.58, 0.9, progress);
 
-  // Hide the overlay only after the avatar is completely tucked past the anchor edge
-  const layerOpacity = 1 - smoothstep(0.96, 1, progress);
+  // Hide the overlay only after the avatar is completely tucked past the anchor edge,
+  // reaching 0 slightly before 1.0 so integer-pixel scrollTo rounding on Android never leaves remnants.
+  const layerOpacity = 1 - smoothstep(0.955, 0.99, progress);
 
   return {
     progress,

@@ -1,27 +1,46 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+    forwardRef,
+    memo,
+    useCallback,
+    useEffect,
+    useImperativeHandle,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import {
     Dimensions,
     FlatList,
     LayoutChangeEvent,
     NativeScrollEvent,
     NativeSyntheticEvent,
+    Pressable,
     StyleSheet,
     Text,
     TouchableOpacity,
     View,
 } from 'react-native';
 import Reanimated, {
+    Easing,
     Extrapolation,
     interpolate,
     useAnimatedScrollHandler,
     useAnimatedStyle,
     useSharedValue,
     withSpring,
+    withTiming,
     type SharedValue,
 } from 'react-native-reanimated';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { APP_FONT_FAMILY, HERO_CONTROL_SURFACE } from '@/shared/theme';
 import type { FlowlyThemePalette } from '../../../theme/backdropPalette';
+import {
+    ANIMATED_NUMBER_DURATION_MS,
+    buildSlideAnimationResetKey,
+    hasFractionalCents,
+} from '../domain/animatedNumberMath';
+import type { SliderStatsPeriod } from '@/features/dashboard/domain/mainScreenSettings';
+import { useAnimatedNumber } from '../hooks/useAnimatedNumber';
 
 export type BalanceSlide = {
     key: string;
@@ -47,13 +66,19 @@ type BalanceSliderProps = {
         all: Totals;
         perAccount: Record<number, Totals>;
     };
+    showStats?: boolean;
+    statsPeriod?: SliderStatsPeriod;
+    isTotalsLoading?: boolean;
+    hasRatesLoaded?: boolean;
+    isFocused?: boolean;
     formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
     getCurrencySymbol: (code?: string | null) => string;
     palette: FlowlyThemePalette;
+    onOpenAccounts?: () => void;
 };
 
 const SLIDER_TEXT_COLOR = HERO_CONTROL_SURFACE.foreground;
-const IOS_PILL_HEIGHT = 28;
+const IOS_PILL_HEIGHT = 36;
 const SWIPE_TOP_EXTENSION = 56;
 const MAX_VISIBLE_DOTS = 5;
 const MAX_SIDE_DOTS = 2;
@@ -62,6 +87,10 @@ const FALLBACK_DOT_GAP = 6;
 const FALLBACK_DOT_STEP = FALLBACK_DOT_SIZE + FALLBACK_DOT_GAP;
 const PILL_PRESS_IN_SPRING = { damping: 15, stiffness: 340, mass: 0.52 };
 const PILL_PRESS_OUT_SPRING = { damping: 16, stiffness: 260, mass: 0.58 };
+const SLIDER_IDLE_DELAY_MS = 2000;
+const PILL_MORPH_DURATION_MS = 260;
+const PILL_MORPH_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const ACCOUNTS_PILL_WIDTH = 84;
 
 type SplitBalance = {
     whole: string;
@@ -91,38 +120,153 @@ function formatCompactTotal(
     currency: string,
     formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string,
     getCurrencySymbol: (code?: string | null) => string,
+    preserveDecimals?: boolean,
 ): string {
     const absVal = Math.abs(value);
-    const isWhole = Math.abs(absVal - Math.round(absVal)) < 0.005;
-    if (isWhole) {
+    const shouldShowWhole =
+        preserveDecimals === undefined
+            ? Math.abs(absVal - Math.round(absVal)) < 0.005
+            : !preserveDecimals;
+    if (shouldShowWhole) {
         const wholeStr = Math.round(absVal).toLocaleString('ru-RU');
         return `${wholeStr} ${getCurrencySymbol(currency)}`;
     }
     return formatCurrency(absVal, true, currency);
 }
 
+const StatArrowButton = memo(function StatArrowButtonInner({
+    name,
+    backgroundColor,
+    accessibilityLabel,
+}: {
+    name: 'trending-up' | 'trending-down';
+    backgroundColor: string;
+    accessibilityLabel: string;
+}) {
+    const press = useSharedValue(0);
+
+    const handlePressIn = useCallback(() => {
+        press.value = withSpring(1, PILL_PRESS_IN_SPRING);
+    }, [press]);
+
+    const handlePressOut = useCallback(() => {
+        press.value = withSpring(0, PILL_PRESS_OUT_SPRING);
+    }, [press]);
+
+    const circleAnimatedStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.1]) }],
+        opacity: interpolate(press.value, [0, 1], [1, 0.72]),
+    }));
+
+    const iconAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(press.value, [0, 1], [1, 0.42]),
+    }));
+
+    return (
+        <Pressable
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
+            hitSlop={6}
+            accessibilityRole="image"
+            accessibilityLabel={accessibilityLabel}
+        >
+            <Reanimated.View
+                style={[
+                    styles.statIconButton,
+                    { backgroundColor },
+                    circleAnimatedStyle,
+                ]}
+            >
+                <Reanimated.View style={iconAnimatedStyle}>
+                    <MaterialIcons name={name} size={14} color={SLIDER_TEXT_COLOR} />
+                </Reanimated.View>
+            </Reanimated.View>
+        </Pressable>
+    );
+});
+
 const SlideContent: React.FC<{
     item: BalanceSlide;
     totals: Totals | null;
+    showStats: boolean;
+    isDark: boolean;
+    hasRatesLoaded: boolean;
+    isFocused: boolean;
     formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
     getCurrencySymbol: (code?: string | null) => string;
 }> = ({
     item,
     totals,
+    showStats,
+    isDark,
+    hasRatesLoaded,
+    isFocused,
     formatCurrency,
     getCurrencySymbol,
 }) => {
         const symbol = getCurrencySymbol(item.currency);
-        const hasBalance =
-            item.balance !== null && item.balance !== undefined && Number.isFinite(item.balance);
-        const split = hasBalance ? splitFormattedBalance(item.balance as number) : null;
+        const buttonBg = isDark
+            ? HERO_CONTROL_SURFACE.backgroundDark
+            : HERO_CONTROL_SURFACE.backgroundLight;
+        const rawBalance =
+            item.balance !== null && item.balance !== undefined && Number.isFinite(item.balance)
+                ? item.balance
+                : null;
+        const rawIncome = totals && Number.isFinite(totals.income) ? totals.income : null;
+        const rawExpense = totals && Number.isFinite(totals.expense) ? totals.expense : null;
 
-        const incomeText = totals
-            ? `+${formatCompactTotal(totals.income, totals.currency, formatCurrency, getCurrencySymbol)}`
-            : '—';
-        const expenseText = totals
-            ? `−${formatCompactTotal(totals.expense, totals.currency, formatCurrency, getCurrencySymbol)}`
-            : '—';
+        const balanceResetKey = buildSlideAnimationResetKey(
+            item.key,
+            item.currency,
+            hasRatesLoaded,
+        );
+        const totalsResetKey = buildSlideAnimationResetKey(
+            item.key,
+            totals?.currency ?? '',
+            hasRatesLoaded,
+        );
+
+        const animatedBalance = useAnimatedNumber(
+            rawBalance,
+            balanceResetKey,
+            ANIMATED_NUMBER_DURATION_MS,
+            isFocused,
+        );
+        const animatedIncome = useAnimatedNumber(
+            rawIncome,
+            totalsResetKey,
+            ANIMATED_NUMBER_DURATION_MS,
+            isFocused,
+        );
+        const animatedExpense = useAnimatedNumber(
+            rawExpense,
+            totalsResetKey,
+            ANIMATED_NUMBER_DURATION_MS,
+            isFocused,
+        );
+
+        const split = animatedBalance !== null ? splitFormattedBalance(animatedBalance) : null;
+
+        const incomeText =
+            totals && animatedIncome !== null
+                ? `+${formatCompactTotal(
+                      animatedIncome,
+                      totals.currency,
+                      formatCurrency,
+                      getCurrencySymbol,
+                      hasFractionalCents(rawIncome ?? 0),
+                  )}`
+                : '—';
+        const expenseText =
+            totals && animatedExpense !== null
+                ? `−${formatCompactTotal(
+                      animatedExpense,
+                      totals.currency,
+                      formatCurrency,
+                      getCurrencySymbol,
+                      hasFractionalCents(rawExpense ?? 0),
+                  )}`
+                : '—';
 
         return (
             <View style={styles.slideContainer}>
@@ -154,39 +298,39 @@ const SlideContent: React.FC<{
                     </Text>
                 )}
 
-                <View style={styles.statsRow}>
-                    <View style={styles.statItem}>
-                        <Ionicons
-                            name="arrow-up"
-                            size={14}
-                            color={SLIDER_TEXT_COLOR}
-                            style={styles.statIcon}
-                        />
-                        <Text
-                            style={[styles.statText, { color: SLIDER_TEXT_COLOR }]}
-                            numberOfLines={1}
-                        >
-                            {incomeText}
-                        </Text>
-                    </View>
+                {showStats ? (
+                    <View style={styles.statsRow}>
+                        <View style={styles.statItem}>
+                            <StatArrowButton
+                                name="trending-up"
+                                backgroundColor={buttonBg}
+                                accessibilityLabel="Доходы"
+                            />
+                            <Text
+                                style={[styles.statText, { color: SLIDER_TEXT_COLOR }]}
+                                numberOfLines={1}
+                            >
+                                {incomeText}
+                            </Text>
+                        </View>
 
-                    <Text style={[styles.statDot, { color: SLIDER_TEXT_COLOR }]}>·</Text>
+                        <Text style={[styles.statDot, { color: SLIDER_TEXT_COLOR }]}>·</Text>
 
-                    <View style={styles.statItem}>
-                        <Ionicons
-                            name="arrow-down"
-                            size={14}
-                            color={SLIDER_TEXT_COLOR}
-                            style={styles.statIcon}
-                        />
-                        <Text
-                            style={[styles.statText, { color: SLIDER_TEXT_COLOR }]}
-                            numberOfLines={1}
-                        >
-                            {expenseText}
-                        </Text>
+                        <View style={styles.statItem}>
+                            <StatArrowButton
+                                name="trending-down"
+                                backgroundColor={buttonBg}
+                                accessibilityLabel="Расходы"
+                            />
+                            <Text
+                                style={[styles.statText, { color: SLIDER_TEXT_COLOR }]}
+                                numberOfLines={1}
+                            >
+                                {expenseText}
+                            </Text>
+                        </View>
                     </View>
-                </View>
+                ) : null}
             </View>
         );
     };
@@ -249,18 +393,40 @@ const FallbackIndicatorDot: React.FC<{
     );
 };
 
-const FallbackPageControlPill: React.FC<{
+const MorphingPageControlPill: React.FC<{
     slides: BalanceSlide[];
     slideProgress: SharedValue<number>;
     palette: FlowlyThemePalette;
+    showDots: boolean;
     onSelectIndex: (index: number) => void;
-}> = ({ slides, slideProgress, palette, onSelectIndex }) => {
+    onOpenAccounts?: () => void;
+}> = ({
+    slides,
+    slideProgress,
+    palette,
+    showDots,
+    onSelectIndex,
+    onOpenAccounts,
+}) => {
     const total = slides.length;
+    const hasMultipleSlides = total > 1;
     const visibleCount = Math.min(total, MAX_VISIBLE_DOTS);
     const viewportWidth =
         visibleCount * FALLBACK_DOT_SIZE + Math.max(visibleCount - 1, 0) * FALLBACK_DOT_GAP;
+    const dotsPillWidth = viewportWidth + 22;
+    const pillWidth = Math.max(ACCOUNTS_PILL_WIDTH, dotsPillWidth);
     const trackWidth =
         total * FALLBACK_DOT_SIZE + Math.max(total - 1, 0) * FALLBACK_DOT_GAP;
+
+    const effectiveShowDots = hasMultipleSlides && showDots;
+    const morphProgress = useSharedValue(effectiveShowDots ? 1 : 0);
+
+    useEffect(() => {
+        morphProgress.value = withTiming(effectiveShowDots ? 1 : 0, {
+            duration: PILL_MORPH_DURATION_MS,
+            easing: PILL_MORPH_EASING,
+        });
+    }, [effectiveShowDots, morphProgress]);
 
     // Continuously translate the full dot track on the UI thread so middle-page
     // transitions glide smoothly without mounting/unmounting dots.
@@ -285,61 +451,178 @@ const FallbackPageControlPill: React.FC<{
         press.value = withSpring(0, PILL_PRESS_OUT_SPRING);
     }, [press]);
 
+    const handleAccountsPress = useCallback(() => {
+        if (!onOpenAccounts) return;
+        onOpenAccounts();
+    }, [onOpenAccounts]);
+
     const pillAnimatedStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.1]) }],
+        transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.08]) }],
         opacity: interpolate(press.value, [0, 1], [1, 0.72]),
+    }));
+
+    const accountsLayerStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(
+            morphProgress.value,
+            [0, 0.55],
+            [1, 0],
+            Extrapolation.CLAMP,
+        ),
+        transform: [
+            {
+                scale: interpolate(
+                    morphProgress.value,
+                    [0, 0.6],
+                    [1, 0.88],
+                    Extrapolation.CLAMP,
+                ),
+            },
+        ],
+    }));
+
+    const dotsLayerStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(
+            morphProgress.value,
+            [0.45, 1],
+            [0, 1],
+            Extrapolation.CLAMP,
+        ),
+        transform: [
+            {
+                scale: interpolate(
+                    morphProgress.value,
+                    [0.4, 1],
+                    [0.88, 1],
+                    Extrapolation.CLAMP,
+                ),
+            },
+        ],
     }));
 
     return (
         <View style={styles.pillWrapper} pointerEvents="box-none">
-            <Reanimated.View
-                onTouchStart={handlePressIn}
-                onTouchEnd={handlePressOut}
-                onTouchCancel={handlePressOut}
-                style={[
-                    styles.fallbackPill,
-                    palette.isDark ? styles.pillDark : styles.pillLight,
-                    pillAnimatedStyle,
-                ]}
-            >
-                <View style={[styles.fallbackDotsViewport, { width: viewportWidth }]}>
-                    <Reanimated.View
-                        style={[
-                            styles.fallbackDotsTrack,
-                            { width: trackWidth },
-                            trackAnimatedStyle,
-                        ]}
-                    >
-                        {slides.map((slide, idx) => (
-                            <FallbackIndicatorDot
-                                key={slide.key}
-                                index={idx}
-                                total={total}
-                                slideProgress={slideProgress}
-                                color={HERO_CONTROL_SURFACE.foreground}
-                                onPress={() => onSelectIndex(idx)}
-                            />
-                        ))}
-                    </Reanimated.View>
-                </View>
-            </Reanimated.View>
+            <View collapsable={false}>
+                <Reanimated.View
+                    onTouchStart={handlePressIn}
+                    onTouchEnd={handlePressOut}
+                    onTouchCancel={handlePressOut}
+                    style={[
+                        styles.fallbackPill,
+                        { width: pillWidth },
+                        palette.isDark ? styles.pillDark : styles.pillLight,
+                        pillAnimatedStyle,
+                    ]}
+                >
+                    {onOpenAccounts ? (
+                        <Reanimated.View
+                            pointerEvents={effectiveShowDots ? 'none' : 'auto'}
+                            style={[styles.pillLayer, accountsLayerStyle]}
+                        >
+                            <Pressable
+                                onPress={handleAccountsPress}
+                                onPressIn={handlePressIn}
+                                onPressOut={handlePressOut}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel="Счета"
+                                style={styles.accountsHitArea}
+                            >
+                                <Text style={styles.accountsPillText}>Счета</Text>
+                            </Pressable>
+                        </Reanimated.View>
+                    ) : null}
+
+                    {hasMultipleSlides ? (
+                        <Reanimated.View
+                            pointerEvents={effectiveShowDots ? 'auto' : 'none'}
+                            style={[styles.pillLayer, dotsLayerStyle]}
+                        >
+                            <View style={[styles.fallbackDotsViewport, { width: viewportWidth }]}>
+                                <Reanimated.View
+                                    style={[
+                                        styles.fallbackDotsTrack,
+                                        { width: trackWidth },
+                                        trackAnimatedStyle,
+                                    ]}
+                                >
+                                    {slides.map((slide, idx) => (
+                                        <FallbackIndicatorDot
+                                            key={slide.key}
+                                            index={idx}
+                                            total={total}
+                                            slideProgress={slideProgress}
+                                            color={HERO_CONTROL_SURFACE.foreground}
+                                            onPress={() => onSelectIndex(idx)}
+                                        />
+                                    ))}
+                                </Reanimated.View>
+                            </View>
+                        </Reanimated.View>
+                    ) : null}
+                </Reanimated.View>
+            </View>
         </View>
     );
 };
 
-export const BalanceSlider: React.FC<BalanceSliderProps> = ({
+export interface BalanceSliderHandle {
+    scrollToIndex: (index: number, animated?: boolean) => void;
+}
+
+export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>(({
     slides,
     activeIndex,
     slideProgress,
     onSelectSlide,
     historyTotals,
+    showStats = true,
+    statsPeriod = 'all',
+    isTotalsLoading = false,
+    hasRatesLoaded = true,
+    isFocused = true,
     formatCurrency,
     getCurrencySymbol,
     palette,
-}) => {
+    onOpenAccounts,
+}, ref) => {
     const [sliderWidth, setSliderWidth] = useState(Dimensions.get('window').width);
+    const [showDots, setShowDots] = useState(slides.length > 1);
     const sliderRef = useRef<FlatList<BalanceSlide>>(null);
     const programmaticTargetRef = useRef<number | null>(null);
+    const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearIdleTimer = useCallback(() => {
+        if (idleTimerRef.current) {
+            clearTimeout(idleTimerRef.current);
+            idleTimerRef.current = null;
+        }
+    }, []);
+
+    const scheduleIdleToAccounts = useCallback(() => {
+        clearIdleTimer();
+        if (!onOpenAccounts) return;
+        idleTimerRef.current = setTimeout(() => {
+            idleTimerRef.current = null;
+            setShowDots(false);
+        }, SLIDER_IDLE_DELAY_MS);
+    }, [clearIdleTimer, onOpenAccounts]);
+
+    const activateDots = useCallback(() => {
+        if (slides.length <= 1) return;
+        clearIdleTimer();
+        setShowDots(true);
+    }, [clearIdleTimer, slides.length]);
+
+    useEffect(() => {
+        if (slides.length > 1) {
+            setShowDots(true);
+            scheduleIdleToAccounts();
+        } else {
+            clearIdleTimer();
+            setShowDots(false);
+        }
+        return clearIdleTimer;
+    }, [clearIdleTimer, scheduleIdleToAccounts, slides.length]);
 
     const itemWidth = useMemo(() => Math.max(sliderWidth, 1), [sliderWidth]);
     const itemWidthShared = useSharedValue(itemWidth);
@@ -407,14 +690,31 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
     );
 
     const scrollToSlide = useCallback(
-        (index: number) => {
+        (index: number, animated: boolean = true) => {
+            if (!slides.length) return;
             const bounded = Math.max(0, Math.min(index, slides.length - 1));
             const clamped = Math.max(0, Math.min(bounded * itemWidth, maxSliderOffset));
-            programmaticTargetRef.current = bounded;
+            programmaticTargetRef.current = animated ? bounded : null;
             onSelectSlide(bounded, slides[bounded]?.accountId ?? null);
-            sliderRef.current?.scrollToOffset({ offset: clamped, animated: true });
+            sliderRef.current?.scrollToOffset({ offset: clamped, animated });
+            if (!animated) {
+                slideProgress.value = bounded;
+            } else if (slides.length > 1) {
+                activateDots();
+                scheduleIdleToAccounts();
+            }
         },
-        [itemWidth, maxSliderOffset, onSelectSlide, slides],
+        [activateDots, itemWidth, maxSliderOffset, onSelectSlide, scheduleIdleToAccounts, slideProgress, slides],
+    );
+
+    useImperativeHandle(
+        ref,
+        () => ({
+            scrollToIndex: (index: number, animated: boolean = true) => {
+                scrollToSlide(index, animated);
+            },
+        }),
+        [scrollToSlide],
     );
 
     const scrollHandler = useAnimatedScrollHandler({
@@ -428,7 +728,16 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
 
     const handleScrollBeginDrag = useCallback(() => {
         programmaticTargetRef.current = null;
-    }, []);
+        activateDots();
+    }, [activateDots]);
+
+    const handleMomentumScrollBegin = useCallback(() => {
+        activateDots();
+    }, [activateDots]);
+
+    const handleScrollEndDrag = useCallback(() => {
+        scheduleIdleToAccounts();
+    }, [scheduleIdleToAccounts]);
 
     const handleMomentumScrollEnd = useCallback(
         (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -440,16 +749,40 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
             if (bounded !== activeIndex) {
                 onSelectSlide(bounded, slides[bounded]?.accountId ?? null);
             }
+            scheduleIdleToAccounts();
         },
-        [activeIndex, itemWidth, onSelectSlide, slides],
+        [activeIndex, itemWidth, onSelectSlide, scheduleIdleToAccounts, slides],
     );
 
     const getTotalsForSlide = useCallback(
-        (item: BalanceSlide): Totals | null =>
-            item.accountId === null
+        (item: BalanceSlide): Totals | null => {
+            if (isTotalsLoading) return null;
+            return item.accountId === null
                 ? historyTotals.all
-                : historyTotals.perAccount[item.accountId] || null,
-        [historyTotals],
+                : historyTotals.perAccount[item.accountId] || null;
+        },
+        [historyTotals, isTotalsLoading],
+    );
+
+    const flatListExtraData = useMemo(
+        () => ({
+            palette,
+            historyTotals,
+            showStats,
+            statsPeriod,
+            isTotalsLoading,
+            hasRatesLoaded,
+            isFocused,
+        }),
+        [
+            palette,
+            historyTotals,
+            showStats,
+            statsPeriod,
+            isTotalsLoading,
+            hasRatesLoaded,
+            isFocused,
+        ],
     );
 
     const renderSlide = useCallback(
@@ -458,12 +791,25 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
                 <SlideContent
                     item={item}
                     totals={getTotalsForSlide(item)}
+                    showStats={showStats}
+                    isDark={palette.isDark}
+                    hasRatesLoaded={hasRatesLoaded}
+                    isFocused={isFocused}
                     formatCurrency={formatCurrency}
                     getCurrencySymbol={getCurrencySymbol}
                 />
             </View>
         ),
-        [formatCurrency, getCurrencySymbol, getTotalsForSlide, itemWidth],
+        [
+            formatCurrency,
+            getCurrencySymbol,
+            getTotalsForSlide,
+            hasRatesLoaded,
+            isFocused,
+            itemWidth,
+            palette.isDark,
+            showStats,
+        ],
     );
 
     return (
@@ -471,7 +817,7 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
             <Reanimated.FlatList
                 ref={sliderRef}
                 data={slides}
-                extraData={palette}
+                extraData={flatListExtraData}
                 horizontal
                 scrollsToTop={false}
                 scrollEventThrottle={16}
@@ -488,22 +834,28 @@ export const BalanceSlider: React.FC<BalanceSliderProps> = ({
                 removeClippedSubviews={false}
                 onScroll={scrollHandler}
                 onScrollBeginDrag={handleScrollBeginDrag}
+                onScrollEndDrag={handleScrollEndDrag}
+                onMomentumScrollBegin={handleMomentumScrollBegin}
                 onMomentumScrollEnd={handleMomentumScrollEnd}
                 viewabilityConfig={viewabilityConfig}
                 onViewableItemsChanged={onViewableItemsChanged}
             />
 
-            {slides.length > 1 ? (
-                <FallbackPageControlPill
+            {slides.length > 1 || onOpenAccounts ? (
+                <MorphingPageControlPill
                     slides={slides}
                     slideProgress={slideProgress}
                     palette={palette}
+                    showDots={showDots}
                     onSelectIndex={scrollToSlide}
+                    onOpenAccounts={onOpenAccounts}
                 />
             ) : null}
         </View>
     );
-};
+});
+
+BalanceSlider.displayName = 'BalanceSlider';
 
 const styles = StyleSheet.create({
     wrapper: {
@@ -515,8 +867,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         paddingHorizontal: 24,
-        paddingTop: 64 + 12 + SWIPE_TOP_EXTENSION,
-        paddingBottom: 10 + 72 + IOS_PILL_HEIGHT + 4,
+        paddingTop: 64 + 28 + SWIPE_TOP_EXTENSION,
+        paddingBottom: 10 + 88 + IOS_PILL_HEIGHT + 4,
     },
     slideSubtitle: {
         fontFamily: APP_FONT_FAMILY,
@@ -552,15 +904,20 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         marginTop: 8,
-        gap: 6,
+        gap: 8,
     },
     statItem: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 3,
+        gap: 6,
     },
-    statIcon: {
-        marginTop: 0.5,
+    statIconButton: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
     },
     statText: {
         fontFamily: APP_FONT_FAMILY,
@@ -581,10 +938,29 @@ const styles = StyleSheet.create({
         bottom: 0,
         alignItems: 'center',
     },
+    pillLayer: {
+        ...StyleSheet.absoluteFill,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    accountsHitArea: {
+        width: '100%',
+        height: '100%',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    accountsPillText: {
+        fontFamily: APP_FONT_FAMILY,
+        fontSize: 14,
+        lineHeight: 18,
+        fontWeight: '600',
+        letterSpacing: -0.15,
+        color: SLIDER_TEXT_COLOR,
+    },
     fallbackPill: {
         height: IOS_PILL_HEIGHT,
-        paddingHorizontal: 11,
         borderRadius: IOS_PILL_HEIGHT / 2,
+        overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
     },

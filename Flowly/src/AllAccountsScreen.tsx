@@ -20,7 +20,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
@@ -32,6 +32,7 @@ import { encodeOperationModalParam } from '@/entities/operation/navigationPayloa
 import {
   MONTH_BAR_HEIGHT,
   OperationsMonthStrip,
+  PINNED_MONTH_KEY,
   computeSectionTopOffset,
   formatOperationOrgAndNote,
   formatOperationTimeHHMM,
@@ -41,7 +42,12 @@ import {
   type DayFeedSection,
   type MonthTabItem,
 } from '@/features/operations';
-import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   OperationsListFooterSkeleton,
   OperationsListSkeleton,
@@ -83,7 +89,7 @@ const AllAccountsScreen = () => {
   }, [params.accountId]);
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
-  const insets = useSafeAreaInsets();
+  const insets = useStableSafeAreaInsets();
   const liquidGlassEnabled = useMemo(
     () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
     [],
@@ -170,7 +176,7 @@ const AllAccountsScreen = () => {
     }
     const validKeys = new Set(monthTabs.map(t => t.monthKey));
     if (!activeMonthKeyRef.current || !validKeys.has(activeMonthKeyRef.current)) {
-      const newestKey = sections[0].monthKey;
+      const newestKey = monthTabs[monthTabs.length - 1]?.monthKey ?? null;
       activeMonthKeyRef.current = newestKey;
       setActiveMonthKey(newestKey);
     }
@@ -189,6 +195,7 @@ const AllAccountsScreen = () => {
       if (
         section.monthKey &&
         section.monthKey !== 'unknown' &&
+        section.monthKey !== PINNED_MONTH_KEY &&
         section.monthKey !== activeMonthKeyRef.current
       ) {
         activeMonthKeyRef.current = section.monthKey;
@@ -355,6 +362,7 @@ const AllAccountsScreen = () => {
       if (
         topMonthKey &&
         topMonthKey !== 'unknown' &&
+        topMonthKey !== PINNED_MONTH_KEY &&
         topMonthKey !== activeMonthKeyRef.current
       ) {
         activeMonthKeyRef.current = topMonthKey;
@@ -1071,7 +1079,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   listHeaderWrap: {
     paddingBottom: 24,

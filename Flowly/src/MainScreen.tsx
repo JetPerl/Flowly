@@ -1,13 +1,16 @@
 import React, {
   startTransition,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
+  useState,
   type ComponentRef,
 } from 'react';
 import {
   Alert,
   Animated,
+  Keyboard,
   Platform,
   RefreshControl,
   StatusBar,
@@ -15,16 +18,36 @@ import {
   Text,
   TouchableOpacity,
   View,
+  type LayoutChangeEvent,
 } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Reanimated, {
+  LayoutAnimationConfig,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import type { SearchBarCommands } from 'react-native-screens';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useDeleteAccountMutation } from '@/entities/account/queries';
+import {
+  useDeleteOperationMutation,
+  usePatchOperationMutation,
+} from '@/entities/operation/queries';
 import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
-import { useDashboardData } from '@/features/dashboard';
+import {
+  useDashboardData,
+  useMainScreenSettingsStore,
+} from '@/features/dashboard';
 import { useTabScrollToTop } from '@/shared/hooks/useTabScrollToTop';
+import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilityStore';
+import { useMainAccountSelectionStore } from '@/shared/navigation/mainAccountSelectionStore';
 import {
   APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
   buildFlowlyPalette,
   useResolvedColorScheme,
   useThemeColors,
@@ -36,29 +59,199 @@ import {
   MainScreenOperationsSkeleton,
   SurfaceCard,
 } from '@/shared/ui';
-import { BalanceSlider } from './screens/main/components/BalanceSlider';
+import {
+  BalanceSlider,
+  type BalanceSliderHandle,
+} from './screens/main/components/BalanceSlider';
 import { HeroParallaxHeader } from './screens/main/components/HeroParallaxHeader';
-import { QuickActions, type QuickActionItem } from './screens/main/components/QuickActions';
+import {
+  MAIN_HEADER_BOTTOM_PADDING,
+  MAIN_HEADER_ROW_HEIGHT,
+  MAIN_HEADER_TOP_PADDING,
+  MAIN_SEARCH_ACTIVE_HEIGHT,
+  MainHeaderBar,
+} from './screens/main/components/MainHeaderBar';
+import { MainSearchOverlay } from './screens/main/components/MainSearchOverlay';
+import {
+  QuickActions,
+  type QuickActionItem,
+} from './screens/main/components/QuickActions';
 import { MonthlySpendingChart } from './screens/main/components/MonthlySpendingChart';
 import { AccountGroupsSummary } from './screens/main/components/AccountGroupsSummary';
-import { OperationRow } from './components/operations';
+import { MainWidgetContextMenu } from './screens/main/components/MainWidgetContextMenu';
+import {
+  MainOperationContextMenu,
+  OPERATION_ROW_ENTERING,
+  OPERATION_ROW_EXITING,
+  OPERATION_ROW_LAYOUT,
+} from './screens/main/components/MainOperationContextMenu';
+import { SlideDissolveContainer } from './screens/main/components/SlideDissolveContainer';
+import type { AccountResponse } from './types/account';
 import type { HistoryItem } from './utils/operationHelpers';
 import { formatCurrency, getCurrencySymbol } from './utils/currency';
 
 const HERO_HEIGHT = 1000;
-const REFRESH_OFFSET = Platform.OS === 'ios' ? 64 : 0;
 const DEFAULT_MAIN_BACKDROP_COLOR = '#22252A';
+
+type MainSearchChromeProps = {
+  searchOverlayTopOffset: number;
+  accounts: readonly AccountResponse[];
+  operations: readonly HistoryItem[];
+  accountsById: Record<number, AccountResponse>;
+  formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
+  onOpenProfile: () => void;
+  onImportStatement: () => void;
+  onOpenScreenSettings: () => void;
+  onSelectAccount: (account: AccountResponse) => void;
+  onSelectOperation: (item: HistoryItem) => void;
+  onOpenAllOperations: () => void;
+  onSearchActiveChange?: (active: boolean) => void;
+};
+
+const MainSearchChrome = React.memo(function MainSearchChrome({
+  searchOverlayTopOffset,
+  accounts,
+  operations,
+  accountsById,
+  formatCurrency: formatCurrencyFn,
+  onOpenProfile,
+  onImportStatement,
+  onOpenScreenSettings,
+  onSelectAccount,
+  onSelectOperation,
+  onOpenAllOperations,
+  onSearchActiveChange,
+}: MainSearchChromeProps) {
+  const [isSearchActive, setIsSearchActive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchBarRef = useRef<SearchBarCommands | null>(null);
+  const refocusingAfterSubmitRef = useRef(false);
+
+  useEffect(() => {
+    onSearchActiveChange?.(isSearchActive);
+    useTabBarVisibilityStore.getState().setHidden(isSearchActive);
+    return () => {
+      onSearchActiveChange?.(false);
+      useTabBarVisibilityStore.getState().setHidden(false);
+    };
+  }, [isSearchActive, onSearchActiveChange]);
+
+  const handleOpenSearch = useCallback(() => {
+    refocusingAfterSubmitRef.current = false;
+    setIsSearchActive(true);
+  }, []);
+
+  const handleSearchSubmit = useCallback(() => {
+    refocusingAfterSubmitRef.current = true;
+  }, []);
+
+  const handleSearchBlur = useCallback(() => {
+    if (refocusingAfterSubmitRef.current) {
+      refocusingAfterSubmitRef.current = false;
+      searchBarRef.current?.focus();
+      return;
+    }
+    setIsSearchActive(false);
+    setSearchQuery('');
+  }, []);
+
+  const handleCloseFromNative = useCallback(() => {
+    refocusingAfterSubmitRef.current = false;
+    setIsSearchActive(false);
+    setSearchQuery('');
+  }, []);
+
+  const handleProgrammaticClose = useCallback(() => {
+    refocusingAfterSubmitRef.current = false;
+    if (Platform.OS === 'ios') {
+      searchBarRef.current?.cancelSearch();
+    }
+    Keyboard.dismiss();
+    setIsSearchActive(false);
+    setSearchQuery('');
+  }, []);
+
+  const handleSelectAccount = useCallback(
+    (account: AccountResponse) => {
+      handleProgrammaticClose();
+      onSelectAccount(account);
+    },
+    [handleProgrammaticClose, onSelectAccount],
+  );
+
+  const handleSelectOperation = useCallback(
+    (item: HistoryItem) => {
+      handleProgrammaticClose();
+      onSelectOperation(item);
+    },
+    [handleProgrammaticClose, onSelectOperation],
+  );
+
+  const handleOpenAllOperations = useCallback(() => {
+    handleProgrammaticClose();
+    onOpenAllOperations();
+  }, [handleProgrammaticClose, onOpenAllOperations]);
+
+  return (
+    <>
+      <MainHeaderBar
+        searchBarRef={searchBarRef}
+        isSearchActive={isSearchActive}
+        searchQuery={searchQuery}
+        onChangeSearchQuery={setSearchQuery}
+        onOpenSearch={handleOpenSearch}
+        onCloseSearch={handleCloseFromNative}
+        onSearchBlur={handleSearchBlur}
+        onSearchSubmit={handleSearchSubmit}
+        onOpenProfile={onOpenProfile}
+        onImportStatement={onImportStatement}
+        onOpenScreenSettings={onOpenScreenSettings}
+      />
+
+      <MainSearchOverlay
+        visible={isSearchActive}
+        topOffset={searchOverlayTopOffset}
+        query={searchQuery}
+        accounts={accounts}
+        operations={operations}
+        accountsById={accountsById}
+        formatCurrency={formatCurrencyFn}
+        onSelectAccount={handleSelectAccount}
+        onSelectOperation={handleSelectOperation}
+        onOpenAllOperations={handleOpenAllOperations}
+        onClose={handleProgrammaticClose}
+      />
+    </>
+  );
+});
 
 const MainScreen = () => {
   const router = useRouter();
+  const insets = useStableSafeAreaInsets();
   const colorScheme = useResolvedColorScheme();
   const themeColors = useThemeColors();
   const deleteAccountMutation = useDeleteAccountMutation();
+  const patchOperationMutation = usePatchOperationMutation();
+  const deleteOperationMutation = useDeleteOperationMutation();
+  const screenSettings = useMainScreenSettingsStore(s => s.settings);
+  const hydrateScreenSettings = useMainScreenSettingsStore(s => s.hydrate);
+  const setBlockVisible = useMainScreenSettingsStore(s => s.setBlockVisible);
+  const setOperationsMaxCount = useMainScreenSettingsStore(
+    s => s.setOperationsMaxCount,
+  );
+  const hideOperation = useMainScreenSettingsStore(s => s.hideOperation);
+
+  useEffect(() => {
+    void hydrateScreenSettings();
+  }, [hydrateScreenSettings]);
+
   const {
     mainCurrencyCode,
     mainCurrencySymbol,
     walletBalance,
+    accountsList,
     accountsById,
+    allHistorySections,
     sliderData,
     activeSlideIndex,
     setActiveSlideIndex,
@@ -66,20 +259,123 @@ const MainScreen = () => {
     refreshing,
     handleRefresh,
     isInitialAccountsLoading,
+    isAccountsError,
     isInitialOperationsLoading,
+    hasRatesLoaded,
     hasAccounts,
     historyTotals,
     monthMeta,
     monthlyExpenseTrend,
     accountGroups,
-    latestOperations,
-  } = useDashboardData();
+    latestOperationsBySlide,
+    hasMoreOperationsBySlide,
+    monthlyExpenseTotalsBySlide,
+  } = useDashboardData({
+    sliderStatsPeriod: screenSettings.sliderStatsPeriod,
+    operationsMaxCount: screenSettings.operationsMaxCount,
+    hiddenOperationIds: screenSettings.hiddenOperationIds,
+  });
 
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const profileNavigatingRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      profileNavigatingRef.current = false;
+      return () => {
+        setIsScreenFocused(false);
+      };
+    }, []),
+  );
+
+  const iosNativeHeaderInset =
+    Platform.OS === 'ios' ? insets.top + MAIN_HEADER_ROW_HEIGHT : 0;
   const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const balanceSliderRef = useRef<BalanceSliderHandle>(null);
+  const scrollY = useRef(new Animated.Value(-iosNativeHeaderInset)).current;
   const slideProgress = useSharedValue(0);
+  const activeSlideIndexSV = useSharedValue(0);
+  const isSearchActiveSV = useSharedValue(false);
+  const heroBottomYSV = useSharedValue(340);
+  const swipeStartXSV = useSharedValue(0);
+  const swipeStartYSV = useSharedValue(0);
+  const swipeStartTimeSV = useSharedValue(0);
 
-  useTabScrollToTop(scrollRef);
+  useEffect(() => {
+    activeSlideIndexSV.value = activeSlideIndex;
+  }, [activeSlideIndex, activeSlideIndexSV]);
+
+  const handleSearchActiveChange = useCallback(
+    (active: boolean) => {
+      isSearchActiveSV.value = active;
+    },
+    [isSearchActiveSV],
+  );
+
+  const handleHeroLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const bottomY =
+        event.nativeEvent.layout.y +
+        event.nativeEvent.layout.height +
+        iosNativeHeaderInset;
+      if (Number.isFinite(bottomY) && bottomY > 0) {
+        heroBottomYSV.value = bottomY;
+      }
+    },
+    [heroBottomYSV, iosNativeHeaderInset],
+  );
+
+  const headerTotalHeight =
+    insets.top +
+    MAIN_HEADER_TOP_PADDING +
+    MAIN_HEADER_ROW_HEIGHT +
+    MAIN_HEADER_BOTTOM_PADDING;
+  const androidHeaderVeilHeight = headerTotalHeight + 36;
+  const androidHeaderVeilOpacity = useMemo(
+    () =>
+      scrollY.interpolate({
+        inputRange: [4, 36],
+        outputRange: [0, 1],
+        extrapolate: 'clamp',
+      }),
+    [scrollY],
+  );
+  const androidHeaderVeilColors = useMemo<
+    [string, string, string, string, string, string]
+  >(
+    () =>
+      themeColors.isDark
+        ? [
+            'rgba(11, 13, 16, 0.94)',
+            'rgba(11, 13, 16, 0.86)',
+            'rgba(11, 13, 16, 0.64)',
+            'rgba(11, 13, 16, 0.3)',
+            'rgba(11, 13, 16, 0.08)',
+            'rgba(11, 13, 16, 0)',
+          ]
+        : [
+            'rgba(245, 246, 250, 0.94)',
+            'rgba(245, 246, 250, 0.86)',
+            'rgba(245, 246, 250, 0.64)',
+            'rgba(245, 246, 250, 0.3)',
+            'rgba(245, 246, 250, 0.08)',
+            'rgba(245, 246, 250, 0)',
+          ],
+    [themeColors.isDark],
+  );
+  const searchOverlayTopOffset =
+    insets.top +
+    MAIN_HEADER_TOP_PADDING +
+    MAIN_SEARCH_ACTIVE_HEIGHT +
+    MAIN_HEADER_BOTTOM_PADDING;
+
+  useTabScrollToTop(scrollRef, undefined, -iosNativeHeaderInset);
+
+  const allOperations = useMemo(
+    () => allHistorySections.flatMap(sec => sec.items),
+    [allHistorySections],
+  );
 
   const slidePalettes = useMemo(
     () =>
@@ -110,7 +406,49 @@ const MainScreen = () => {
   const activeSlideAccountId = sliderData[activeSlideIndex]?.accountId ?? null;
   const activeSlideAccount =
     activeSlideAccountId !== null ? (accountsById[activeSlideAccountId] ?? null) : null;
-  const showEmptyAccountsCta = !isInitialAccountsLoading && !hasAccounts;
+
+  const pendingAccountSelection = useMainAccountSelectionStore(
+    s => s.pendingSelection,
+  );
+  const clearPendingSelection = useMainAccountSelectionStore(
+    s => s.clearPendingSelection,
+  );
+  const syncStoreActiveAccountId = useMainAccountSelectionStore(
+    s => s.setActiveAccountId,
+  );
+
+  useEffect(() => {
+    syncStoreActiveAccountId(activeSlideAccountId);
+  }, [activeSlideAccountId, syncStoreActiveAccountId]);
+
+  useEffect(() => {
+    if (!pendingAccountSelection) return;
+    const slideIdx = sliderData.findIndex(
+      s => s.accountId === pendingAccountSelection.accountId,
+    );
+    clearPendingSelection();
+    scrollRef.current?.scrollTo({ y: -iosNativeHeaderInset, animated: false });
+    if (slideIdx >= 0) {
+      balanceSliderRef.current?.scrollToIndex(slideIdx, true);
+    }
+  }, [
+    clearPendingSelection,
+    iosNativeHeaderInset,
+    pendingAccountSelection,
+    sliderData,
+  ]);
+  const showEmptyAccountsCta =
+    !isInitialAccountsLoading && !isAccountsError && !hasAccounts;
+  const slideKeys = useMemo(() => sliderData.map(slide => slide.key), [sliderData]);
+  const operationsSlideSignatures = useMemo(
+    () =>
+      sliderData.map((_, idx) => {
+        const items = latestOperationsBySlide[idx] ?? [];
+        if (items.length === 0) return 'empty';
+        return items.map(item => item.id).join(',');
+      }),
+    [latestOperationsBySlide, sliderData],
+  );
 
   const openAllOperations = useCallback(() => {
     router.push(
@@ -122,6 +460,171 @@ const MainScreen = () => {
         : '/all-accounts',
     );
   }, [activeSlideAccountId, router]);
+
+  const handleDeleteOperation = useCallback(
+    async (item: HistoryItem) => {
+      const targetId =
+        (item.type === 'transfer' || Boolean(item.transferId)) &&
+        item.transferOperationIds &&
+        item.transferOperationIds.length > 0
+          ? item.transferOperationIds[0]
+          : item.id;
+      try {
+        void Haptics.selectionAsync().catch(() => {});
+        await deleteOperationMutation.mutateAsync(targetId);
+      } catch (e: unknown) {
+        Alert.alert(
+          'Ошибка удаления',
+          e instanceof Error ? e.message : 'Не удалось удалить операцию',
+        );
+      }
+    },
+    [deleteOperationMutation],
+  );
+
+  const handleTogglePinOperation = useCallback(
+    async (item: HistoryItem) => {
+      const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
+      const targetId =
+        isTransfer &&
+        item.transferOperationIds &&
+        item.transferOperationIds.length > 0
+          ? item.transferOperationIds[0]
+          : item.id;
+      try {
+        void Haptics.selectionAsync().catch(() => {});
+        await patchOperationMutation.mutateAsync({
+          id: targetId,
+          payload: { isPinned: !item.isPinned },
+        });
+      } catch (e: unknown) {
+        Alert.alert(
+          'Ошибка',
+          e instanceof Error
+            ? e.message
+            : 'Не удалось изменить закрепление операции',
+        );
+      }
+    },
+    [patchOperationMutation],
+  );
+
+  const handleDuplicateOperation = useCallback(
+    (item: HistoryItem) => {
+      router.push({
+        pathname: '/transactions/new',
+        params: {
+          operation: encodeOperationModalParam(item, accountsById),
+          duplicate: '1',
+        },
+      });
+    },
+    [accountsById, router],
+  );
+
+  const handleHideOperation = useCallback(
+    (item: HistoryItem) => {
+      void Haptics.selectionAsync().catch(() => {});
+      hideOperation(item.id);
+    },
+    [hideOperation],
+  );
+
+  const renderOperationsSlide = useCallback(
+    (index: number) => {
+      const items = latestOperationsBySlide[index] ?? [];
+      const hasMore = hasMoreOperationsBySlide[index] ?? false;
+      const isSlideActive = index === activeSlideIndex;
+      return (
+        <View>
+          <LayoutAnimationConfig skipEntering skipExiting>
+            {items.length === 0 ? (
+              <Reanimated.View
+                key="empty-operations"
+                layout={isSlideActive ? OPERATION_ROW_LAYOUT : undefined}
+                entering={isSlideActive ? OPERATION_ROW_ENTERING : undefined}
+                exiting={isSlideActive ? OPERATION_ROW_EXITING : undefined}
+                style={styles.emptyRow}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={24}
+                  color={palette.textSecondary}
+                />
+                <Text style={[styles.emptyTitle, { color: palette.textMain }]}>
+                  Операции отсутствуют
+                </Text>
+              </Reanimated.View>
+            ) : (
+              items.map((item, idx) => (
+                <MainOperationContextMenu
+                  key={item.id}
+                  item={item}
+                  accountsById={accountsById}
+                  displayAttributes={screenSettings.operationAttributes}
+                  operationsMaxCount={screenSettings.operationsMaxCount}
+                  isSlideActive={isSlideActive}
+                  onPress={openOperationInModal}
+                  onChangeMaxCount={setOperationsMaxCount}
+                  onTogglePin={handleTogglePinOperation}
+                  onDuplicate={handleDuplicateOperation}
+                  onHide={handleHideOperation}
+                  onDelete={handleDeleteOperation}
+                  showDivider={idx < items.length - 1}
+                  dividerColor={themeColors.divider}
+                />
+              ))
+            )}
+            {hasMore ? (
+              <Reanimated.View
+                key="view-all-operations"
+                layout={isSlideActive ? OPERATION_ROW_LAYOUT : undefined}
+                entering={isSlideActive ? OPERATION_ROW_ENTERING : undefined}
+                exiting={isSlideActive ? OPERATION_ROW_EXITING : undefined}
+              >
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  style={[
+                    styles.viewAllButton,
+                    { borderTopColor: themeColors.divider },
+                  ]}
+                  onPress={openAllOperations}
+                >
+                  <Text
+                    style={[
+                      styles.viewAllText,
+                      { color: themeColors.actionLink },
+                    ]}
+                  >
+                    Еще
+                  </Text>
+                </TouchableOpacity>
+              </Reanimated.View>
+            ) : null}
+          </LayoutAnimationConfig>
+        </View>
+      );
+    },
+    [
+      accountsById,
+      activeSlideIndex,
+      handleDeleteOperation,
+      handleDuplicateOperation,
+      handleHideOperation,
+      handleTogglePinOperation,
+      hasMoreOperationsBySlide,
+      latestOperationsBySlide,
+      openAllOperations,
+      openOperationInModal,
+      palette.textMain,
+      palette.textSecondary,
+      screenSettings.operationAttributes,
+      screenSettings.operationsMaxCount,
+      setOperationsMaxCount,
+      themeColors.actionLink,
+      themeColors.divider,
+    ],
+  );
 
   const handleEditActiveAccount = useCallback(() => {
     if (activeSlideAccountId === null) return;
@@ -166,6 +669,125 @@ const MainScreen = () => {
 
   const handleAddAccount = useCallback(() => {
     router.push('/transactions/new/account-new');
+  }, [router]);
+
+  const handleOpenAccounts = useCallback(() => {
+    router.push('/accounts');
+  }, [router]);
+
+  const handleOpenProfile = useCallback(() => {
+    if (profileNavigatingRef.current) return;
+    profileNavigatingRef.current = true;
+    router.push('/profile');
+  }, [router]);
+
+  const openProfileFromSwipe = useCallback(() => {
+    if (profileNavigatingRef.current) return;
+    profileNavigatingRef.current = true;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    router.push('/profile');
+  }, [router]);
+
+  const openProfileGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .manualActivation(true)
+        .onTouchesDown((e, manager) => {
+          const touch = e.changedTouches[0];
+          if (!touch) return;
+          const x = touch.x;
+          const y = touch.y;
+          swipeStartXSV.value = x;
+          swipeStartYSV.value = y;
+          swipeStartTimeSV.value = Date.now();
+          if (
+            isSearchActiveSV.value ||
+            (activeSlideIndexSV.value > 0 && x > 36 && y < heroBottomYSV.value)
+          ) {
+            manager.fail();
+          }
+        })
+        .onTouchesMove((e, manager) => {
+          const touch = e.changedTouches[0];
+          if (!touch) return;
+          if (Date.now() - swipeStartTimeSV.value > 260) {
+            manager.fail();
+            return;
+          }
+          const dx = touch.x - swipeStartXSV.value;
+          const dy = touch.y - swipeStartYSV.value;
+          if ((Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) || dx < -10) {
+            manager.fail();
+            return;
+          }
+          if (dx > 24 && dx > Math.abs(dy) * 1.4) {
+            manager.activate();
+          }
+        })
+        .onEnd(e => {
+          if (
+            e.translationX > 65 ||
+            (e.translationX > 32 && e.velocityX > 450)
+          ) {
+            scheduleOnRN(openProfileFromSwipe);
+          }
+        }),
+    [
+      activeSlideIndexSV,
+      heroBottomYSV,
+      isSearchActiveSV,
+      openProfileFromSwipe,
+      swipeStartTimeSV,
+      swipeStartXSV,
+      swipeStartYSV,
+    ],
+  );
+
+  const handleImportStatement = useCallback(() => {
+    router.push('/statement-import');
+  }, [router]);
+
+  const handleOpenScreenSettings = useCallback(() => {
+    router.push('/main-screen-settings');
+  }, [router]);
+
+  const handleRemoveSpendingChart = useCallback(() => {
+    setBlockVisible('spendingChart', false);
+  }, [setBlockVisible]);
+
+  const handleRemoveAccountGroups = useCallback(() => {
+    setBlockVisible('accountGroups', false);
+  }, [setBlockVisible]);
+
+  const visibleOrderedBlocks = useMemo(
+    () =>
+      screenSettings.blockOrder.filter(
+        id => id === 'operations' || screenSettings.visibleBlocks[id],
+      ),
+    [screenSettings.blockOrder, screenSettings.visibleBlocks],
+  );
+
+  const handleSelectSearchAccount = useCallback(
+    (account: AccountResponse) => {
+      const slideIdx = sliderData.findIndex(s => s.accountId === account.id);
+      scrollRef.current?.scrollTo({ y: -iosNativeHeaderInset, animated: true });
+      if (slideIdx >= 0) {
+        balanceSliderRef.current?.scrollToIndex(slideIdx, true);
+      }
+    },
+    [iosNativeHeaderInset, sliderData],
+  );
+
+  const handleSelectSearchOperation = useCallback(
+    (item: HistoryItem) => {
+      Keyboard.dismiss();
+      openOperationInModal(item);
+    },
+    [openOperationInModal],
+  );
+
+  const handleOpenAllOperationsFromSearch = useCallback(() => {
+    router.push('/all-accounts');
   }, [router]);
 
   const quickActions = useMemo<QuickActionItem[]>(
@@ -272,16 +894,20 @@ const MainScreen = () => {
     <View style={[styles.safe, { backgroundColor: palette.baseSurface }]}>
       <StatusBar barStyle={palette.isDark ? 'light-content' : 'dark-content'} />
 
-      <View style={styles.root}>
-        <HeroParallaxHeader
-          scrollY={scrollY}
-          palettes={slidePalettes}
-          slideProgress={slideProgress}
-          height={HERO_HEIGHT}
-          fadeDistance={880}
-          minOpacity={0.22}
-          animateShimmer
-        />
+      <GestureDetector gesture={openProfileGesture}>
+        <View style={styles.root}>
+        {Platform.OS !== 'ios' ? (
+          <HeroParallaxHeader
+            scrollY={scrollY}
+            scrollOffset={iosNativeHeaderInset}
+            palettes={slidePalettes}
+            slideProgress={slideProgress}
+            height={HERO_HEIGHT}
+            fadeDistance={880}
+            minOpacity={0.22}
+            animateShimmer={isScreenFocused}
+          />
+        ) : null}
 
         <Animated.ScrollView
           ref={scrollRef}
@@ -291,7 +917,9 @@ const MainScreen = () => {
           alwaysBounceVertical
           bounces
           overScrollMode="always"
-          contentInsetAdjustmentBehavior="never"
+          contentInsetAdjustmentBehavior={
+            Platform.OS === 'ios' ? 'automatic' : 'never'
+          }
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
           onScroll={Animated.event(
@@ -304,15 +932,29 @@ const MainScreen = () => {
               onRefresh={handleRefresh}
               tintColor={palette.heroTextMain}
               colors={[palette.primary]}
-              progressViewOffset={REFRESH_OFFSET}
+              progressViewOffset={
+                Platform.OS === 'ios' ? 0 : headerTotalHeight
+              }
             />
           }
         >
-          <View style={styles.heroContent}>
+          <View
+            onLayout={handleHeroLayout}
+            style={[
+              styles.heroContent,
+              {
+                paddingTop:
+                  Platform.OS === 'ios'
+                    ? MAIN_HEADER_BOTTOM_PADDING
+                    : Math.max(108, headerTotalHeight),
+              },
+            ]}
+          >
             {isInitialAccountsLoading ? (
               <MainScreenHeroSkeleton />
             ) : (
               <BalanceSlider
+                ref={balanceSliderRef}
                 slides={sliderData}
                 activeIndex={activeSlideIndex}
                 slideProgress={slideProgress}
@@ -323,16 +965,81 @@ const MainScreen = () => {
                   });
                 }}
                 historyTotals={historyTotals}
+                showStats={screenSettings.showSliderStats}
+                statsPeriod={screenSettings.sliderStatsPeriod}
+                isTotalsLoading={isInitialOperationsLoading}
+                hasRatesLoaded={hasRatesLoaded}
+                isFocused={isScreenFocused}
                 formatCurrency={formatCurrency}
                 getCurrencySymbol={getCurrencySymbol}
                 palette={palette}
+                onOpenAccounts={handleOpenAccounts}
               />
             )}
             <QuickActions actions={quickActions} />
           </View>
 
           <View style={styles.contentWrapper}>
-            {showEmptyAccountsCta ? (
+            {isAccountsError ? (
+              <SurfaceCard
+                style={styles.cardSpacing}
+                contentStyle={styles.emptyAccountsCard}
+              >
+                <View
+                  style={[
+                    styles.emptyAccountsIcon,
+                    { backgroundColor: themeColors.iconSurface },
+                  ]}
+                >
+                  <Ionicons
+                    name="cloud-offline-outline"
+                    size={26}
+                    color={palette.textSecondary}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.emptyAccountsTitle,
+                    { color: themeColors.textMain },
+                  ]}
+                >
+                  Нет связи с сервером
+                </Text>
+                <Text
+                  style={[
+                    styles.emptyAccountsSubtitle,
+                    { color: palette.textSecondary },
+                  ]}
+                >
+                  Не удалось загрузить данные. Проверьте подключение и попробуйте снова.
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    void handleRefresh();
+                  }}
+                  style={[
+                    styles.emptyAccountsButton,
+                    {
+                      backgroundColor: themeColors.isDark
+                        ? '#FFFFFF'
+                        : '#0B0D10',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.emptyAccountsButtonText,
+                      {
+                        color: themeColors.isDark ? '#0B0D10' : '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    Повторить
+                  </Text>
+                </TouchableOpacity>
+              </SurfaceCard>
+            ) : showEmptyAccountsCta ? (
               <SurfaceCard
                 style={styles.cardSpacing}
                 contentStyle={styles.emptyAccountsCard}
@@ -391,92 +1098,151 @@ const MainScreen = () => {
               </SurfaceCard>
             ) : (
               <>
-                <SurfaceCard
-                  style={styles.cardSpacing}
-                  contentStyle={styles.historyCardContent}
-                >
-                  {isInitialOperationsLoading ? (
-                    <MainScreenOperationsSkeleton count={4} />
-                  ) : latestOperations.length > 0 ? (
-                    <>
-                      {latestOperations.map((item, idx) => (
-                        <OperationRow
-                          key={item.id}
-                          item={item}
-                          accountsById={accountsById}
-                          onPress={openOperationInModal}
-                          showDivider={idx < latestOperations.length - 1}
-                          dateDisplay="full"
+                {visibleOrderedBlocks.map((blockId, idx) => {
+                  const blockMarginBottom =
+                    idx < visibleOrderedBlocks.length - 1 ? 14 : 0;
+                  const spacingStyle =
+                    blockMarginBottom > 0 ? styles.cardSpacing : undefined;
+
+                  if (blockId === 'operations') {
+                    return (
+                      <SurfaceCard
+                        key="operations"
+                        style={spacingStyle}
+                        contentStyle={styles.historyCardContent}
+                      >
+                        {isInitialOperationsLoading ? (
+                          <MainScreenOperationsSkeleton
+                            count={screenSettings.operationsMaxCount}
+                          />
+                        ) : (
+                          <SlideDissolveContainer
+                            slideProgress={slideProgress}
+                            activeIndex={activeSlideIndex}
+                            slideKeys={slideKeys}
+                            contentSignatures={operationsSlideSignatures}
+                            renderSlide={renderOperationsSlide}
+                          />
+                        )}
+                      </SurfaceCard>
+                    );
+                  }
+
+                  if (blockId === 'spendingChart') {
+                    if (isInitialOperationsLoading) {
+                      return (
+                        <View key="spendingChart" style={spacingStyle}>
+                          <MainScreenChartSkeleton />
+                        </View>
+                      );
+                    }
+                    return (
+                      <MainWidgetContextMenu
+                        key="spendingChart"
+                        title="График расходов"
+                        onRemove={handleRemoveSpendingChart}
+                        marginBottom={blockMarginBottom}
+                      >
+                        <MonthlySpendingChart
+                          style={styles.noBottomMargin}
+                          slideProgress={slideProgress}
+                          activeSlideIndex={activeSlideIndex}
+                          slideKeys={slideKeys}
+                          totalsBySlide={monthlyExpenseTotalsBySlide}
+                          monthLabel={monthMeta.label}
+                          monthStartMs={monthMeta.startMs}
+                          total={monthlyExpenseTrend.total}
+                          points={monthlyExpenseTrend.data}
+                          peak={monthlyExpenseTrend.peak}
+                          labelDays={monthlyExpenseTrend.labelDays}
+                          currency={mainCurrencyCode}
+                          formatCurrency={formatCurrency}
+                          primaryColor={palette.primary}
+                          textSecondaryColor={palette.textSecondary}
+                          textMainColor={palette.textMain}
                         />
-                      ))}
-                      {latestOperations.length >= 5 ? (
-                        <TouchableOpacity
-                          activeOpacity={0.7}
-                          style={[
-                            styles.viewAllButton,
-                            { borderTopColor: themeColors.divider },
-                          ]}
-                          onPress={openAllOperations}
-                        >
-                          <Text
-                            style={[
-                              styles.viewAllText,
-                              { color: themeColors.actionLink },
-                            ]}
-                          >
-                            Еще
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </>
-                  ) : (
-                    <View style={styles.emptyRow}>
-                      <Ionicons
-                        name="calendar-outline"
-                        size={24}
-                        color={palette.textSecondary}
+                      </MainWidgetContextMenu>
+                    );
+                  }
+
+                  if (isInitialAccountsLoading) {
+                    return (
+                      <View key="accountGroups" style={spacingStyle}>
+                        <MainScreenAccountGroupsSkeleton />
+                      </View>
+                    );
+                  }
+                  return (
+                    <MainWidgetContextMenu
+                      key="accountGroups"
+                      title="Общее состояние"
+                      onRemove={handleRemoveAccountGroups}
+                      marginBottom={blockMarginBottom}
+                    >
+                      <AccountGroupsSummary
+                        totalBalance={walletBalance}
+                        currency={mainCurrencyCode}
+                        currencySymbol={mainCurrencySymbol}
+                        groups={accountGroups}
+                        formatCurrency={formatCurrency}
                       />
-                      <Text style={[styles.emptyTitle, { color: palette.textMain }]}>
-                        Операции отсутствуют
-                      </Text>
-                    </View>
-                  )}
-                </SurfaceCard>
-
-                {isInitialOperationsLoading ? (
-                  <MainScreenChartSkeleton />
-                ) : (
-                  <MonthlySpendingChart
-                    monthLabel={monthMeta.label}
-                    monthStartMs={monthMeta.startMs}
-                    total={monthlyExpenseTrend.total}
-                    points={monthlyExpenseTrend.data}
-                    peak={monthlyExpenseTrend.peak}
-                    labelDays={monthlyExpenseTrend.labelDays}
-                    currency={mainCurrencyCode}
-                    formatCurrency={formatCurrency}
-                    primaryColor={palette.primary}
-                    textSecondaryColor={palette.textSecondary}
-                    textMainColor={palette.textMain}
-                  />
-                )}
-
-                {isInitialAccountsLoading ? (
-                  <MainScreenAccountGroupsSkeleton />
-                ) : (
-                  <AccountGroupsSummary
-                    totalBalance={walletBalance}
-                    currency={mainCurrencyCode}
-                    currencySymbol={mainCurrencySymbol}
-                    groups={accountGroups}
-                    formatCurrency={formatCurrency}
-                  />
-                )}
+                    </MainWidgetContextMenu>
+                  );
+                })}
               </>
             )}
           </View>
         </Animated.ScrollView>
-      </View>
+
+        {Platform.OS === 'ios' ? (
+          <HeroParallaxHeader
+            scrollY={scrollY}
+            scrollOffset={iosNativeHeaderInset}
+            palettes={slidePalettes}
+            slideProgress={slideProgress}
+            height={HERO_HEIGHT}
+            fadeDistance={880}
+            minOpacity={0.22}
+            animateShimmer={isScreenFocused}
+          />
+        ) : null}
+
+        {Platform.OS !== 'ios' ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.androidHeaderVeil,
+              {
+                height: androidHeaderVeilHeight,
+                opacity: androidHeaderVeilOpacity,
+              },
+            ]}
+          >
+            <LinearGradient
+              pointerEvents="none"
+              colors={androidHeaderVeilColors}
+              locations={[0, 0.45, 0.66, 0.8, 0.91, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
+        ) : null}
+
+        <MainSearchChrome
+          searchOverlayTopOffset={searchOverlayTopOffset}
+          accounts={accountsList}
+          operations={allOperations}
+          accountsById={accountsById}
+          formatCurrency={formatCurrency}
+          onOpenProfile={handleOpenProfile}
+          onImportStatement={handleImportStatement}
+          onOpenScreenSettings={handleOpenScreenSettings}
+          onSelectAccount={handleSelectSearchAccount}
+          onSelectOperation={handleSelectSearchOperation}
+          onOpenAllOperations={handleOpenAllOperationsFromSearch}
+          onSearchActiveChange={handleSearchActiveChange}
+        />
+        </View>
+      </GestureDetector>
     </View>
   );
 };
@@ -491,24 +1257,35 @@ const styles = StyleSheet.create({
   scroll: {
     flex: 1,
     backgroundColor: 'transparent',
+    zIndex: 1,
+  },
+  androidHeaderVeil: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
   },
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 0,
-    paddingBottom: 84,
+    paddingBottom: Platform.OS === 'ios' ? 84 : 8,
   },
   heroContent: {
     paddingTop: 108,
     paddingBottom: 24,
   },
   contentWrapper: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     marginTop: -24,
     paddingTop: 12,
     paddingBottom: 24,
   },
   cardSpacing: {
     marginBottom: 14,
+  },
+  noBottomMargin: {
+    marginBottom: 0,
   },
   historyCardContent: {
     paddingVertical: 6,

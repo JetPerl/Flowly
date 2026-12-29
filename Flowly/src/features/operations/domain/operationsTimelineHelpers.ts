@@ -1,5 +1,8 @@
 import type { HistoryItem, HistorySection } from '@/utils/operationHelpers';
 
+export const PINNED_SECTION_ID = '__pinned__';
+export const PINNED_MONTH_KEY = 'pinned';
+
 export interface DayFeedSection extends HistorySection {
   monthKey: string;
 }
@@ -128,7 +131,13 @@ export function buildMonthTabsFromSections(
   const firstIndexByMonth = new Map<string, number>();
 
   sections.forEach((section, index) => {
-    if (!section.monthKey || section.monthKey === 'unknown') return;
+    if (
+      !section.monthKey ||
+      section.monthKey === 'unknown' ||
+      section.monthKey === PINNED_MONTH_KEY
+    ) {
+      return;
+    }
     if (!firstIndexByMonth.has(section.monthKey)) {
       firstIndexByMonth.set(section.monthKey, index);
     }
@@ -222,6 +231,12 @@ export function resolveActiveMonthAtScrollOffset(
     probeY,
   );
   if (!section) return null;
+  if (section.monthKey === PINNED_MONTH_KEY) {
+    const firstRegular = sections.find(
+      s => s.monthKey && s.monthKey !== 'unknown' && s.monthKey !== PINNED_MONTH_KEY,
+    );
+    return firstRegular?.monthKey ?? null;
+  }
   if (section.monthKey && section.monthKey !== 'unknown') {
     return section.monthKey;
   }

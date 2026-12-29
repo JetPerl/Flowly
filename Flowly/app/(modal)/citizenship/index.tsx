@@ -35,6 +35,7 @@ import { usePickerSessionStore } from '@/features/pickers/pickerSessionStore';
 import {
   APP_FONT_FAMILY,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
@@ -391,7 +392,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 16,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingLeft: 16,
   },
   rowFirst: {
@@ -451,14 +452,14 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   searchEmptyCard: {
-    marginHorizontal: 16,
+    marginHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   bottomDock: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 12,
   },
 });

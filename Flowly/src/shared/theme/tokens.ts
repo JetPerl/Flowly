@@ -5,6 +5,17 @@ export const APP_FONT_FAMILY = Platform?.select?.({
   default: undefined,
 });
 
+/**
+ * Standard outer horizontal inset for screen blocks/cards so their edges
+ * align precisely with the start/end of native header buttons
+ * (20pt on iOS 26 Liquid Glass nav bars, 16dp on Android).
+ */
+export const SCREEN_HORIZONTAL_PADDING =
+  Platform?.select?.({
+    ios: 20,
+    default: 16,
+  }) ?? 16;
+
 export interface PagePalette {
   isDark: boolean;
   background: string;
@@ -27,7 +38,7 @@ export const PAGE_PALETTE_LIGHT: PagePalette = {
   blockElevated: '#FFFFFF',
   blockBorder: 'rgba(15, 23, 42, 0.06)',
   textPrimary: '#212121',
-  textSecondary: '#A3A3A5',
+  textSecondary: '#5F5B69',
 };
 
 export const PAGE_PALETTE_DARK: PagePalette = {

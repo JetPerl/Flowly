@@ -34,6 +34,7 @@ import SegmentedControl from '@react-native-segmented-control/segmented-control'
 import {
   APP_FONT_FAMILY,
   MODAL_TYPOGRAPHY,
+  SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
@@ -755,7 +756,7 @@ const styles = StyleSheet.create({
   },
   saveButtonWrap: {
     position: 'relative',
-    paddingHorizontal: 16,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     paddingTop: 6,
   },
   bottomBlurOverlay: {
