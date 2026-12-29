@@ -1,6 +1,6 @@
 # 💸 Flowly — Личный финансовый менеджер
 
-> Полнофункциональное мобильное приложение для учёта личных финансов. Монорепозиторий с мобильным клиентом на React Native (Expo 58), API Gateway (Nginx), stateless сервисом аутентификации (`auth-service`, Spring Boot 4), основным REST API (`backend-java`, Spring Boot 3.3), сервисом аналитики (`analytics-service`, Spring Boot 4), Keycloak 26 + декларативными миграциями `keycloak-config-cli`, PostgreSQL 16 и гибридным микросервисом разбора банковских выписок (`statement-parser`, FastAPI).
+> Полнофункциональное мобильное приложение для учёта личных финансов. Монорепозиторий с мобильным клиентом на React Native (Expo 58), API Gateway (Nginx), stateless сервисом аутентификации (`auth-service`, Spring Boot 4), основным REST API (`finance-service`, Spring Boot 3.3), сервисом аналитики (`analytics-service`, Spring Boot 4), Keycloak 26 + декларативными миграциями `keycloak-config-cli`, PostgreSQL 16 и гибридным микросервисом разбора банковских выписок (`statement-parser`, FastAPI).
 
 ---
 
@@ -20,9 +20,9 @@
 
 ## 🎯 О проекте
 
-**Flowly** — мобильное приложение для ведения личного бюджета с поддержкой мультивалютных счетов, древовидных категорий, тегов, импорта банковских выписок (PDF/CSV/изображения), геолокации операций и фото-чеков. Приложение синхронизируется с собственным Java-бэкендом (`backend-java`), который обеспечивает хранение данных в PostgreSQL, авторизацию через Keycloak и оркестрацию разбора выписок через выделенный Python-микросервис (`statement-parser`).
+**Flowly** — мобильное приложение для ведения личного бюджета с поддержкой мультивалютных счетов, древовидных категорий, тегов, импорта банковских выписок (PDF/CSV/изображения), геолокации операций и фото-чеков. Приложение синхронизируется с собственным Java-бэкендом (`finance-service`), который обеспечивает хранение данных в PostgreSQL, авторизацию через Keycloak и оркестрацию разбора выписок через выделенный Python-микросервис (`statement-parser`).
 
-Проект разрабатывался с нуля как учебно-портфолийный — от проектирования схемы БД и гибридного AI-пайплайна разбора документов до реализации нативных iOS 26 UI-паттернов (Liquid Glass, Skia Dynamic Island, Quick Look, кастомный калькулятор) в React Native.
+Проект разрабатывался с нуля — от проектирования схемы БД и гибридного AI-пайплайна разбора документов до реализации нативных iOS 26 UI-паттернов (Liquid Glass, Skia Dynamic Island, Quick Look, кастомный калькулятор) в React Native.
 
 ---
 
@@ -45,7 +45,7 @@
 | Безопасность и хранение | `expo-secure-store` (JWT-токены), `expo-local-authentication` (Face ID / Touch ID), `@react-native-async-storage/async-storage` |
 | Тесты и качество | Jest 30 (14 наборов, 72 теста), ESLint + Prettier |
 
-### ☕ Бэкенд (`backend-java/`)
+### ☕ Бэкенд (`finance-service/`)
 
 | Категория | Технология |
 |-----------|-----------|
@@ -79,7 +79,7 @@
 FlowlyProject/
 ├── Flowly/             # React Native (Expo 58) мобильный клиент (Metro :8081)
 ├── auth-service/       # Spring Boot 4.1 stateless сервис аутентификации и учётных записей (:8003)
-├── backend-java/       # Spring Boot 3.3 основной финансовый REST API (:8004)
+├── finance-service/       # Spring Boot 3.3 основной финансовый REST API (:8004)
 ├── analytics-service/  # Spring Boot 4.1 сервис финансовой аналитики (:8002)
 ├── statement-parser/   # Python FastAPI сервис разбора банковских выписок (:8001)
 ├── infra/              # Nginx API Gateway (:8080), init-скрипты PostgreSQL и миграции Keycloak (keycloak-config-cli)
@@ -93,7 +93,7 @@ Mobile App (React Native / Expo)
 Nginx API Gateway (:8080, rate limiting, блокировка /internal/)
     ├── /api/v1/auth/**, /api/v1/admin/users/**  ──►  auth-service (:8003, Stateless) ──► Keycloak 26 (:8180)
     │                                                        │  (M2M cleanup при удалении аккаунта)
-    └── /api/v1/**, /uploads/**                  ──►  backend-java (:8004, JIT профиль по sub)
+    └── /api/v1/**, /uploads/**                  ──►  finance-service (:8004, JIT профиль по sub)
                                                              ├──► PostgreSQL 16 (БД flowly_core)
                                                              ├──► НБРБ API (курсы валют)
                                                              ├──► statement-parser (:8001, M2M JWT)
@@ -234,7 +234,7 @@ FlowlyProject/
 │   │
 │   └── __tests__/                                   # 14 наборов Jest-тестов (72 теста)
 │
-├── backend-java/                                    # Spring Boot 3.3.4 REST API (Java 21)
+├── finance-service/                                    # Spring Boot 3.3.4 REST API (Java 21)
 │   ├── docker-compose.yml                           # Keycloak 26 + statement-parser (8001)
 │   └── src/
 │       ├── main/
@@ -293,7 +293,7 @@ Swagger UI (в профиле `local`): `http://localhost:8003/swagger-ui/index.
 | `DELETE` | `/auth/me` | Bearer JWT | Самостоятельное удаление аккаунта (с подтверждением пароля) и каскадной очисткой данных |
 | `DELETE` | `/admin/users/{keycloakId}` | `ROLE_ADMIN` | Блокировка, очистка данных в core/analytics и удаление пользователя из Keycloak |
 
-### Backend Core API (`backend-java`, порт `8004`, доступен через Gateway `:8080/api/v1`)
+### Backend Core API (`finance-service`, порт `8004`, доступен через Gateway `:8080/api/v1`)
 
 Базовый URL через API Gateway: `http://localhost:8080/api/v1`  
 Swagger UI (в профиле `local`): `http://localhost:8004/swagger-ui/index.html`
@@ -385,12 +385,12 @@ Swagger UI (в профиле `local`): `http://localhost:8004/swagger-ui/index.
 cp .env.example .env
 ```
 
-- **Полный стек в Docker** (PostgreSQL 16 с отдельными БД `flowly_core`/`keycloak`, Keycloak 26 + автомиграции `keycloak-config-cli`, `statement-parser`, `auth-service`, `backend-java`, Nginx Gateway):
-  Укажите в `.env` `AUTH_SERVICE_UPSTREAM=auth-service:8003` и `CORE_SERVICE_UPSTREAM=backend-java:8004` (и `POSTGRES_PORT=5433`, если порт `5432` занят локальным PostgreSQL):
+- **Полный стек в Docker** (PostgreSQL 16 с отдельными БД `flowly_core`/`keycloak`, Keycloak 26 + автомиграции `keycloak-config-cli`, `statement-parser`, `auth-service`, `finance-service`, Nginx Gateway):
+  Укажите в `.env` `AUTH_SERVICE_UPSTREAM=auth-service:8003` и `CORE_SERVICE_UPSTREAM=finance-service:8004` (и `POSTGRES_PORT=5433`, если порт `5432` занят локальным PostgreSQL):
   ```bash
   docker compose --profile app up -d --build
   ```
-- **Только инфраструктура в Docker** (если `auth-service` и `backend-java` запускаются локально из IDE):
+- **Только инфраструктура в Docker** (если `auth-service` и `finance-service` запускаются локально из IDE):
   Оставьте в `.env` `AUTH_SERVICE_UPSTREAM=host.docker.internal:8003` и `CORE_SERVICE_UPSTREAM=host.docker.internal:8004`:
   ```bash
   docker compose up -d
@@ -402,7 +402,7 @@ cp .env.example .env
 - `8001` — `statement-parser`
 - `8002` — `analytics-service`
 - `8003` — `auth-service`
-- `8004` — `backend-java`
+- `8004` — `finance-service`
 - `8180` — Keycloak 26 (`realm: flowly`, клиенты и роли настраиваются автоматически через `keycloak-config-cli`)
 
 ---
@@ -413,12 +413,12 @@ cp .env.example .env
 # auth-service (:8003)
 KEYCLOAK_CLIENT_SECRET=change-me-auth-service-secret SPRING_PROFILES_ACTIVE=local ./auth-service/mvnw -f auth-service/pom.xml spring-boot:run
 
-# backend-java (:8004, Liquibase применит миграции автоматически)
-KEYCLOAK_CLIENT_SECRET=change-me-backend-m2m-secret SPRING_PROFILES_ACTIVE=local mvn -f backend-java/pom.xml spring-boot:run
+# finance-service (:8004, Liquibase применит миграции автоматически)
+KEYCLOAK_CLIENT_SECRET=change-me-backend-m2m-secret SPRING_PROFILES_ACTIVE=local mvn -f finance-service/pom.xml spring-boot:run
 
 # Модульные тесты
 ./auth-service/mvnw -f auth-service/pom.xml test
-mvn -f backend-java/pom.xml test
+mvn -f finance-service/pom.xml test
 ```
 
 ---
@@ -470,7 +470,7 @@ npx tsc --noEmit
 
 ## 🗄 Схема базы данных
 
-Схема управляется Liquibase-миграциями (`backend-java/src/main/resources/db/migration/`).
+Схема управляется Liquibase-миграциями (`finance-service/src/main/resources/db/migration/`).
 
 | Таблица | Описание |
 |---------|----------|

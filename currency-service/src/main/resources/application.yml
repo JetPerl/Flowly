@@ -1,0 +1,65 @@
+server:
+  port: ${SERVER_PORT:8005}
+  shutdown: graceful
+
+spring:
+  application:
+    name: flowly-currency-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowly_currency}
+    username: ${SPRING_DATASOURCE_USERNAME:flowly_currency}
+    password: ${SPRING_DATASOURCE_PASSWORD:flowly_currency_dev_pass}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  liquibase:
+    enabled: true
+    change-log: db/migration/db.changelog-master.xml
+  flyway:
+    enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:${keycloak.server-url}/realms/${keycloak.realm}}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+keycloak:
+  server-url: ${KEYCLOAK_SERVER_URL:http://localhost:8180}
+  realm: ${KEYCLOAK_REALM:flowly}
+  expected-audience: ${KEYCLOAK_EXPECTED_AUDIENCE:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  rates:
+    base-currency: BYN
+    sync-on-startup: ${RATES_SYNC_ON_STARTUP:true}
+    refresh-interval-ms: ${RATES_REFRESH_INTERVAL_MS:1200000}
+    initial-delay-ms: ${RATES_INITIAL_DELAY_MS:1200000}
+    nbrb-daily-url: ${RATES_NBRB_DAILY_URL:https://api.nbrb.by/exrates/rates?periodicity=0}
+    nbrb-monthly-url: ${RATES_NBRB_MONTHLY_URL:https://api.nbrb.by/exrates/rates?periodicity=1}
+    open-er-api-url: ${RATES_OPEN_ER_API_URL:https://open.er-api.com/v6/latest/USD}
+    connect-timeout: ${RATES_CONNECT_TIMEOUT:5s}
+    read-timeout: ${RATES_READ_TIMEOUT:10s}
+

@@ -18,6 +18,8 @@ const PERSISTABLE_ROOT_KEYS = new Set([
   'user',
   'accounts',
   'rates',
+  'currencies',
+  'converter',
   'categories',
   'tags',
   'operations',

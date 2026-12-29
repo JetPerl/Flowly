@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  buildAuthorizedImageSource,
   cacheRemoteMedia,
   getCachedMediaUriSync,
   isLocalFileUri,
@@ -16,6 +17,7 @@ import {
   useNetworkStore,
 } from '@/core/offline';
 import { API_BASE_URL } from '@/services/http';
+import { getAuthToken } from '@/services/http/tokenStore';
 import { useAuth } from '../auth/AuthContext';
 import { pickImmediateAvatarUri, resolveAvatarUrl } from './avatarResolution';
 
@@ -25,7 +27,7 @@ const DEFAULT_AVATAR = require('../../assets/icon.png');
 
 type AvatarContextValue = {
   avatarUri: string | null;
-  avatarSource: { uri: string } | number;
+  avatarSource: { uri: string; headers?: { Authorization: string } } | number;
   setAvatar: (localUri: string | null) => Promise<void>;
   resetAvatar: () => Promise<void>;
   uploading: boolean;
@@ -47,8 +49,26 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!avatarUri || !/^https?:\/\//i.test(avatarUri)) {
+      return;
+    }
+    void getAuthToken()
+      .then(token => {
+        if (active) setAuthToken(token);
+      })
+      .catch(() => {
+        if (active) setAuthToken(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [avatarUri]);
 
   const persist = useCallback(
     async (uri: string | null) => {
@@ -189,10 +209,10 @@ export const AvatarProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [persist, removeAvatar]);
 
-  const avatarSource = useMemo(
-    () => (avatarUri ? { uri: avatarUri } : DEFAULT_AVATAR),
-    [avatarUri],
-  );
+  const avatarSource = useMemo(() => {
+    const authorized = buildAuthorizedImageSource(avatarUri, authToken);
+    return authorized ?? DEFAULT_AVATAR;
+  }, [authToken, avatarUri]);
 
   const value = useMemo<AvatarContextValue>(
     () => ({

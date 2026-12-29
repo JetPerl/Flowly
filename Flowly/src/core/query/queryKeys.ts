@@ -19,6 +19,15 @@ export const queryKeys = {
   rates: {
     all: ['rates'] as const,
   },
+  currencies: {
+    all: ['currencies'] as const,
+    catalog: () => ['currencies', 'catalog'] as const,
+    favorites: () => ['currencies', 'favorites'] as const,
+  },
+  converter: {
+    all: ['converter'] as const,
+    currencies: () => ['converter', 'currencies'] as const,
+  },
   categories: {
     all: ['categories'] as const,
     byType: (type?: CategoryType) =>

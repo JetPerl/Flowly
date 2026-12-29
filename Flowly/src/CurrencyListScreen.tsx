@@ -10,8 +10,14 @@ import {
 } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
+import { useAuth } from '@/auth/AuthContext';
 import { useMainCurrency } from '@/currency/CurrencyContext';
 import { CURRENCY_FAVORITES_STORAGE_KEY } from '@/currency/currencyStorage';
+import {
+  useCurrenciesQuery,
+  useFavoriteCurrenciesQuery,
+  useToggleFavoriteCurrencyMutation,
+} from '@/entities/currency/queries';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Octicons from '@expo/vector-icons/Octicons';
@@ -30,6 +36,7 @@ export type CurrencyItem = {
   code: string;
   name: string;
   symbol: string;
+  countryCode?: string | null;
 };
 
 export const BASE_CURRENCIES: CurrencyItem[] = [
@@ -115,12 +122,16 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
   const blockBorder = activePalette.blockBorder;
   const primaryTextColor = activePalette.textPrimary;
   const secondaryTextColor = activePalette.textSecondary;
+  const { isAuthenticated } = useAuth();
   const { mainCurrency, setMainCurrency } = useMainCurrency();
+  const currenciesQuery = useCurrenciesQuery();
+  const favoritesQuery = useFavoriteCurrenciesQuery(isAuthenticated);
+  const toggleFavoriteMutation = useToggleFavoriteCurrencyMutation();
   const [query, setQuery] = useState('');
   const [selectedCode, setSelectedCode] = useState(
     (selectedCurrency || mainCurrency || 'USD').toUpperCase(),
   );
-  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(['EUR', 'USD']));
+  const [localFavorites, setLocalFavorites] = useState<Set<string>>(() => new Set(['EUR', 'USD']));
   const favoritesDirtyRef = useRef(false);
 
   useEffect(() => {
@@ -151,8 +162,11 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     });
   }, [navigation, primaryTextColor, secondaryTextColor]);
 
-  // Load favorites on mount without racing a mount-time write
+  // Load local favorites fallback when signed out or before server cache hydrates
   useEffect(() => {
+    if (isAuthenticated && favoritesQuery.data !== undefined) {
+      return;
+    }
     let cancelled = false;
     const load = async () => {
       try {
@@ -161,7 +175,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
             const next = new Set(parsed.map((v: unknown) => String(v).toUpperCase()));
-            setFavorites(next);
+            setLocalFavorites(next);
           }
         }
       } catch (e) {
@@ -172,7 +186,27 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [favoritesQuery.data, isAuthenticated]);
+
+  const favorites = useMemo(() => {
+    if (isAuthenticated && Array.isArray(favoritesQuery.data)) {
+      return new Set(favoritesQuery.data.map(code => code.trim().toUpperCase()));
+    }
+    return localFavorites;
+  }, [favoritesQuery.data, isAuthenticated, localFavorites]);
+
+  const catalog = useMemo<CurrencyItem[]>(() => {
+    const serverItems = currenciesQuery.data;
+    if (Array.isArray(serverItems) && serverItems.length > 0) {
+      return serverItems.map(item => ({
+        code: item.code,
+        name: item.name,
+        symbol: item.symbol,
+        countryCode: item.countryCode,
+      }));
+    }
+    return BASE_CURRENCIES;
+  }, [currenciesQuery.data]);
 
   const excludedSet = useMemo(() => {
     if (!Array.isArray(excludeCurrencies)) return null;
@@ -185,8 +219,8 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
 
   const filtered = useMemo(() => {
     const base = excludedSet
-      ? BASE_CURRENCIES.filter(item => !excludedSet.has(item.code))
-      : BASE_CURRENCIES;
+      ? catalog.filter(item => !excludedSet.has(item.code))
+      : catalog;
     const q = query.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
@@ -195,7 +229,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
         item.name.toLowerCase().includes(q) ||
         item.symbol.toLowerCase().includes(q),
     );
-  }, [excludedSet, query]);
+  }, [catalog, excludedSet, query]);
 
   const favoriteList = useMemo(
     () => filtered.filter(item => favorites.has(item.code)),
@@ -207,21 +241,46 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
     [filtered, favorites],
   );
 
-  const toggleFavorite = useCallback((code: string) => {
-    favoritesDirtyRef.current = true;
-    setFavorites(prev => {
-      const next = new Set(prev);
-      if (next.has(code)) {
-        next.delete(code);
-      } else {
-        next.add(code);
+  const toggleFavorite = useCallback(
+    (code: string) => {
+      const upper = code.trim().toUpperCase();
+      favoritesDirtyRef.current = true;
+      const nextIsFavorite = !favorites.has(upper);
+
+      if (isAuthenticated) {
+        const nextSet = new Set(favorites);
+        if (nextIsFavorite) {
+          nextSet.add(upper);
+        } else {
+          nextSet.delete(upper);
+        }
+        setLocalFavorites(nextSet);
+        AsyncStorage.setItem(
+          CURRENCY_FAVORITES_STORAGE_KEY,
+          JSON.stringify(Array.from(nextSet)),
+        ).catch(() => {});
+        toggleFavoriteMutation.mutate({ code: upper, nextIsFavorite });
+        return;
       }
-      AsyncStorage.setItem(CURRENCY_FAVORITES_STORAGE_KEY, JSON.stringify(Array.from(next))).catch(e => {
-        console.warn('Не удалось сохранить избранные валюты', e);
+
+      setLocalFavorites(prev => {
+        const next = new Set(prev);
+        if (next.has(upper)) {
+          next.delete(upper);
+        } else {
+          next.add(upper);
+        }
+        AsyncStorage.setItem(
+          CURRENCY_FAVORITES_STORAGE_KEY,
+          JSON.stringify(Array.from(next)),
+        ).catch(e => {
+          console.warn('Не удалось сохранить избранные валюты', e);
+        });
+        return next;
       });
-      return next;
-    });
-  }, []);
+    },
+    [favorites, isAuthenticated, toggleFavoriteMutation],
+  );
 
   const handleSelectRow = useCallback(
     (code: string) => {
@@ -270,6 +329,7 @@ const CurrencyListScreen: React.FC<CurrencyListScreenProps> = ({
           />
         </TouchableOpacity>
         <CountryFlagIcon
+          countryCode={item.countryCode}
           currencyCode={item.code}
           size={44}
           backgroundColor={colors.iconSurface}

@@ -11,6 +11,12 @@ services:
       POSTGRES_CORE_DB: ${POSTGRES_CORE_DB:-flowly_core}
       POSTGRES_CORE_USER: ${POSTGRES_CORE_USER:-flowly_core}
       POSTGRES_CORE_PASSWORD: ${POSTGRES_CORE_PASSWORD:-flowly_core_dev_pass}
+      POSTGRES_CURRENCY_DB: ${POSTGRES_CURRENCY_DB:-flowly_currency}
+      POSTGRES_CURRENCY_USER: ${POSTGRES_CURRENCY_USER:-flowly_currency}
+      POSTGRES_CURRENCY_PASSWORD: ${POSTGRES_CURRENCY_PASSWORD:-flowly_currency_dev_pass}
+      POSTGRES_MEDIA_DB: ${POSTGRES_MEDIA_DB:-flowly_media}
+      POSTGRES_MEDIA_USER: ${POSTGRES_MEDIA_USER:-flowly_media}
+      POSTGRES_MEDIA_PASSWORD: ${POSTGRES_MEDIA_PASSWORD:-flowly_media_dev_pass}
       POSTGRES_KEYCLOAK_DB: ${POSTGRES_KEYCLOAK_DB:-keycloak}
       POSTGRES_KEYCLOAK_USER: ${POSTGRES_KEYCLOAK_USER:-keycloak}
       POSTGRES_KEYCLOAK_PASSWORD: ${POSTGRES_KEYCLOAK_PASSWORD:-keycloak_dev_pass}
@@ -108,6 +114,8 @@ services:
     environment:
       AUTH_SERVICE_UPSTREAM: ${AUTH_SERVICE_UPSTREAM:-host.docker.internal:8003}
       CORE_SERVICE_UPSTREAM: ${CORE_SERVICE_UPSTREAM:-host.docker.internal:8004}
+      CURRENCY_SERVICE_UPSTREAM: ${CURRENCY_SERVICE_UPSTREAM:-host.docker.internal:8005}
+      MEDIA_SERVICE_UPSTREAM: ${MEDIA_SERVICE_UPSTREAM:-host.docker.internal:8007}
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     volumes:
@@ -142,7 +150,11 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_AUTH_CLIENT_SECRET:?Set KEYCLOAK_AUTH_CLIENT_SECRET in .env}
       KEYCLOAK_REQUIRE_CLIENT_SECRET: "true"
       KEYCLOAK_EXPECTED_AUDIENCE: flowly-auth-service
-      CORE_SERVICE_BASE_URL: http://backend-java:8004
+      CORE_SERVICE_BASE_URL: http://finance-service:8004
+      CURRENCY_SERVICE_BASE_URL: http://currency-service:8005
+      CURRENCY_CLEANUP_ENABLED: ${CURRENCY_CLEANUP_ENABLED:-true}
+      MEDIA_SERVICE_BASE_URL: http://media-service:8007
+      MEDIA_CLEANUP_ENABLED: ${MEDIA_CLEANUP_ENABLED:-true}
       ANALYTICS_SERVICE_BASE_URL: http://analytics-service:8002
       ANALYTICS_CLEANUP_ENABLED: ${ANALYTICS_CLEANUP_ENABLED:-false}
     ports:
@@ -152,12 +164,12 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  backend-java:
+  finance-service:
     profiles: ["app"]
     build:
-      context: ./backend-java
+      context: ./finance-service
       dockerfile: Dockerfile
-    container_name: flowly-backend-java
+    container_name: flowly-finance-service
     init: true
     mem_limit: 768m
     environment:
@@ -175,10 +187,95 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_BACKEND_CLIENT_SECRET:?Set KEYCLOAK_BACKEND_CLIENT_SECRET in .env}
       KEYCLOAK_EXPECTED_AUDIENCE: flowly-backend
       STATEMENT_PARSER_URL: http://statement-parser:8001
+      CURRENCY_SERVICE_URL: http://currency-service:8005
+      MEDIA_SERVICE_URL: http://media-service:8007
     ports:
       - "127.0.0.1:8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-config-cli:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: flowly-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-flowly_minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-flowly_minio_dev_pass}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
-      - ./backend-java/uploads:/app/uploads
+      - flowly_minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  media-service:
+    profiles: ["app"]
+    build:
+      context: ./media-service
+      dockerfile: Dockerfile
+    container_name: flowly-media-service
+    init: true
+    mem_limit: 512m
+    environment:
+      SERVER_PORT: 8007
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_MEDIA_DB:-flowly_media}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_MEDIA_USER:-flowly_media}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MEDIA_PASSWORD:-flowly_media_dev_pass}
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/flowly
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/flowly/protocol/openid-connect/certs
+      KEYCLOAK_REALM: flowly
+      KEYCLOAK_EXPECTED_AUDIENCE: flowly-media-service
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-flowly-media}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-flowly_minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-flowly_minio_dev_pass}
+      S3_AUTO_CREATE_BUCKET: "true"
+    ports:
+      - "127.0.0.1:8007:8007"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      keycloak-config-cli:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  currency-service:
+    profiles: ["app"]
+    build:
+      context: ./currency-service
+      dockerfile: Dockerfile
+    container_name: flowly-currency-service
+    init: true
+    mem_limit: 512m
+    environment:
+      SERVER_PORT: 8005
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_CURRENCY_DB:-flowly_currency}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_CURRENCY_USER:-flowly_currency}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_CURRENCY_PASSWORD:-flowly_currency_dev_pass}
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/flowly
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/flowly/protocol/openid-connect/certs
+      KEYCLOAK_REALM: flowly
+      KEYCLOAK_EXPECTED_AUDIENCE: flowly-currency-service
+    ports:
+      - "127.0.0.1:8005:8005"
     depends_on:
       postgres:
         condition: service_healthy
@@ -188,3 +285,4 @@ services:
 
 volumes:
   flowly_postgres_data:
+  flowly_minio_data:

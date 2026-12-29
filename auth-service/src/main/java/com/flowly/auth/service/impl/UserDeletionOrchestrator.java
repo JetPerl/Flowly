@@ -15,7 +15,7 @@ import java.util.Map;
  * <ol>
  *     <li>Проверяет существование пользователя в Keycloak.</li>
  *     <li>Отключает учётную запись ({@code enabled=false}) и отзывает все активные сессии.</li>
- *     <li>Идемпотентно удаляет финансовые данные в {@code backend-java} (M2M {@code INTERNAL_SERVICE}).</li>
+ *     <li>Идемпотентно удаляет финансовые данные в {@code finance-service} (M2M {@code INTERNAL_SERVICE}).</li>
  *     <li>Выполняет best-effort очистку кэша в {@code analytics-service}.</li>
  *     <li>Удаляет учётную запись из Keycloak.</li>
  * </ol>
@@ -33,6 +33,8 @@ public class UserDeletionOrchestrator {
 
         keycloakAuthClient.disableUserAndRevokeSessions(targetKeycloakId, userRepresentation);
         internalCleanupClient.deleteCoreUserData(targetKeycloakId);
+        internalCleanupClient.deleteCurrencyUserDataBestEffort(targetKeycloakId);
+        internalCleanupClient.deleteMediaUserDataBestEffort(targetKeycloakId);
         internalCleanupClient.evictAnalyticsUserCacheBestEffort(targetKeycloakId);
         keycloakAuthClient.deleteUser(targetKeycloakId);
     }

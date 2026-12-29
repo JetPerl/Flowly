@@ -61,9 +61,11 @@ Flowly/ios/assets/**
 .vscode/
 
 # Local uploaded user media
-backend-java/uploads/
+finance-service/uploads/
 
 # Maven build outputs
-backend-java/target/
+finance-service/target/
+currency-service/target/
+media-service/target/
 auth-service/target/
 analytics-service/target/

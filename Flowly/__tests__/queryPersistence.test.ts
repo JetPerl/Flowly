@@ -176,5 +176,34 @@ describe('queryPersistence', () => {
     expect(res.hydrated).toBe(true);
     expect(qc2.getQueryData(queryKeys.accounts.all)).toEqual(accounts);
   });
+
+  it('persists and hydrates currencies catalog, favorites, and converter currencies', async () => {
+    const qc1 = new QueryClient();
+    const catalog = [
+      {
+        code: 'USD',
+        name: 'Доллар США',
+        symbol: '$',
+        decimalDigits: 2,
+        countryCode: 'US',
+        flagEmoji: '🇺🇸',
+        sortOrder: 3,
+        rateToByn: 3.25,
+        hasRate: true,
+      },
+    ];
+    qc1.setQueryData(queryKeys.currencies.catalog(), catalog);
+    qc1.setQueryData(queryKeys.currencies.favorites(), ['EUR', 'USD']);
+    qc1.setQueryData(queryKeys.converter.currencies(), ['BYN', 'USD', 'EUR']);
+
+    await persistQueryCacheNow(qc1, 'kc-user-currencies');
+
+    const qc2 = new QueryClient();
+    const res = await hydrateQueryCacheForUser(qc2, 'kc-user-currencies');
+    expect(res.hydrated).toBe(true);
+    expect(qc2.getQueryData(queryKeys.currencies.catalog())).toEqual(catalog);
+    expect(qc2.getQueryData(queryKeys.currencies.favorites())).toEqual(['EUR', 'USD']);
+    expect(qc2.getQueryData(queryKeys.converter.currencies())).toEqual(['BYN', 'USD', 'EUR']);
+  });
 });
 

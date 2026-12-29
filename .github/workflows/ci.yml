@@ -24,8 +24,8 @@ jobs:
       - name: Run unit & integration tests
         run: ./auth-service/mvnw -f auth-service/pom.xml -B test
 
-  backend-java:
-    name: backend-java (Java 21 / Spring Boot 3)
+  finance-service:
+    name: finance-service (Java 21 / Spring Boot 3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,33 @@ jobs:
           java-version: 21
           cache: maven
       - name: Run unit & security tests
-        run: ./backend-java/mvnw -f backend-java/pom.xml -B test
+        run: ./finance-service/mvnw -f finance-service/pom.xml -B test
+
+  currency-service:
+    name: currency-service (Java 21 / Spring Boot 3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Run unit & security tests
+        run: ./currency-service/mvnw -f currency-service/pom.xml -B test
+
+  media-service:
+    name: media-service (Java 21 / Spring Boot 3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Run unit & security tests
+        run: ./media-service/mvnw -f media-service/pom.xml -B test
 
   analytics-service:
     name: analytics-service (Java 21 / Spring Boot 4)

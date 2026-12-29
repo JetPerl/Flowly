@@ -46,6 +46,10 @@ app:
     core-service-url: ${CORE_SERVICE_BASE_URL:http://localhost:8004}
     analytics-service-url: ${ANALYTICS_SERVICE_BASE_URL:http://localhost:8002}
     analytics-cleanup-enabled: ${ANALYTICS_CLEANUP_ENABLED:false}
+    currency-service-url: ${CURRENCY_SERVICE_BASE_URL:http://localhost:8005}
+    currency-cleanup-enabled: ${CURRENCY_CLEANUP_ENABLED:true}
+    media-service-url: ${MEDIA_SERVICE_BASE_URL:http://localhost:8007}
+    media-cleanup-enabled: ${MEDIA_CLEANUP_ENABLED:true}
     connect-timeout: ${DOWNSTREAM_CONNECT_TIMEOUT:3s}
     read-timeout: ${DOWNSTREAM_READ_TIMEOUT:10s}
 

@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -27,6 +27,8 @@ import { contentShape, frame, opacity, shapes } from '@expo/ui/swift-ui/modifier
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { buildAuthorizedImageSource, cacheRemoteMedia } from '@/core/offline';
+import { getAuthToken } from '@/services/http/tokenStore';
 import { previewPhotoNatively } from '@/services/media/photoPreview';
 import {
   APP_FONT_FAMILY,
@@ -382,12 +384,38 @@ export function TransactionActionsSection({
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [photoViewerVisible, setPhotoViewerVisible] = useState(false);
   const [openingNativePreview, setOpeningNativePreview] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!resolvedPhotoUri || !/^https?:\/\//i.test(resolvedPhotoUri)) {
+      return;
+    }
+    void getAuthToken()
+      .then(token => {
+        if (active) setAuthToken(token);
+      })
+      .catch(() => {
+        if (active) setAuthToken(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [resolvedPhotoUri]);
+
+  const photoImageSource = useMemo(
+    () => buildAuthorizedImageSource(resolvedPhotoUri, authToken),
+    [authToken, resolvedPhotoUri],
+  );
 
   const handleOpenPhoto = useCallback(async () => {
     if (!resolvedPhotoUri || openingNativePreview) return;
     setOpeningNativePreview(true);
     try {
-      const opened = await previewPhotoNatively(resolvedPhotoUri);
+      const localUri = /^https?:\/\//i.test(resolvedPhotoUri)
+        ? (await cacheRemoteMedia(resolvedPhotoUri)) ?? resolvedPhotoUri
+        : resolvedPhotoUri;
+      const opened = await previewPhotoNatively(localUri);
       if (opened) {
         return;
       }
@@ -447,7 +475,7 @@ export function TransactionActionsSection({
           ]}
         >
           <Image
-            source={{ uri: resolvedPhotoUri }}
+            source={photoImageSource ?? { uri: resolvedPhotoUri }}
             style={styles.photoPreviewImage}
             resizeMode="cover"
           />
@@ -538,7 +566,7 @@ export function TransactionActionsSection({
                 ]}
               >
                 <Image
-                  source={{ uri: resolvedPhotoUri }}
+                  source={photoImageSource ?? { uri: resolvedPhotoUri }}
                   style={{ width: screenWidth, height: screenHeight * 0.82 }}
                   resizeMode="contain"
                 />

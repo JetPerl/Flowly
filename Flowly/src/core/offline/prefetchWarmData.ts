@@ -2,9 +2,15 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/core/query/queryKeys';
 import { getAccounts } from '@/entities/account/api';
 import { getCategories } from '@/entities/category/api';
+import {
+  getConverterCurrencies,
+  getCurrencies,
+  getFavoriteCurrencies,
+} from '@/entities/currency/api';
 import { getOperations } from '@/entities/operation/api';
 import { getRates } from '@/entities/rates/api';
 import { getTags } from '@/entities/tag/api';
+import { syncCurrencyCatalogCache } from '@/utils/currency';
 import type { UserProfile } from '@/types/auth';
 import type { OperationPageResponse } from '@/types/operation';
 import { cacheRemoteMedia } from './mediaCache';
@@ -108,6 +114,25 @@ export function prefetchOfflineWarmData(
     queryClient.prefetchQuery({
       queryKey: queryKeys.rates.all,
       queryFn: ({ signal }) => getRates(signal),
+      staleTime: 5 * 60_000,
+    }),
+    queryClient.prefetchQuery({
+      queryKey: queryKeys.currencies.catalog(),
+      queryFn: async ({ signal }) => {
+        const items = await getCurrencies(signal);
+        syncCurrencyCatalogCache(items);
+        return items;
+      },
+      staleTime: 60 * 60_000,
+    }),
+    queryClient.prefetchQuery({
+      queryKey: queryKeys.currencies.favorites(),
+      queryFn: ({ signal }) => getFavoriteCurrencies(signal),
+      staleTime: 5 * 60_000,
+    }),
+    queryClient.prefetchQuery({
+      queryKey: queryKeys.converter.currencies(),
+      queryFn: ({ signal }) => getConverterCurrencies(undefined, signal),
       staleTime: 5 * 60_000,
     }),
     queryClient.prefetchQuery({

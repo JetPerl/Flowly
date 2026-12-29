@@ -1,3 +1,5 @@
+import type { CurrencyCatalogItem } from '@/types/currency';
+
 export const CURRENCY_SYMBOLS: Record<string, string> = {
   RUB: '₽',
   BYN: 'Br',
@@ -15,6 +17,45 @@ export const CURRENCY_SYMBOLS: Record<string, string> = {
   CZK: 'Kč',
   CAD: 'CA$',
   AUD: 'A$',
+  AED: 'د.إ',
+  AFN: '؋',
+  ALL: 'L',
+  AMD: '֏',
+  ANG: 'ƒ',
+  AOA: 'Kz',
+  ARS: '$',
+  AZN: '₼',
+  BGN: 'лв',
+  BHD: '.د.ب',
+  BRL: 'R$',
+  CLP: '$',
+  COP: '$',
+  DKK: 'kr',
+  EGP: '£',
+  HKD: '$',
+  HRK: 'kn',
+  HUF: 'Ft',
+  IDR: 'Rp',
+  ILS: '₪',
+  INR: '₹',
+  KRW: '₩',
+  MAD: 'د.م.',
+  MXN: '$',
+  MYR: 'RM',
+  NOK: 'kr',
+  NZD: '$',
+  PEN: 'S/',
+  PHP: '₱',
+  RON: 'lei',
+  RSD: 'дин.',
+  SAR: 'ر.س',
+  SEK: 'kr',
+  SGD: '$',
+  THB: '฿',
+  TWD: 'NT$',
+  VND: '₫',
+  XOF: 'CFA',
+  ZAR: 'R',
 };
 
 export const DEFAULT_MAIN_CURRENCY = 'BYN';
@@ -33,6 +74,7 @@ export const CURRENCY_META: Record<string, { name: string; flag?: string }> = {
   AUD: { name: 'Австралийский доллар', flag: '🇦🇺' },
   AZN: { name: 'Азербайджанский манат', flag: '🇦🇿' },
   BGN: { name: 'Болгарский лев', flag: '🇧🇬' },
+  BHD: { name: 'Бахрейнский динар', flag: '🇧🇭' },
   BRL: { name: 'Бразильский реал', flag: '🇧🇷' },
   CAD: { name: 'Канадский доллар', flag: '🇨🇦' },
   CHF: { name: 'Швейцарский франк', flag: '🇨🇭' },
@@ -41,6 +83,7 @@ export const CURRENCY_META: Record<string, { name: string; flag?: string }> = {
   DKK: { name: 'Датская крона', flag: '🇩🇰' },
   EGP: { name: 'Египетский фунт', flag: '🇪🇬' },
   GBP: { name: 'Фунт стерлингов', flag: '🇬🇧' },
+  GEL: { name: 'Грузинский лари', flag: '🇬🇪' },
   HKD: { name: 'Гонконгский доллар', flag: '🇭🇰' },
   HUF: { name: 'Венгерский форинт', flag: '🇭🇺' },
   ILS: { name: 'Новый израильский шекель', flag: '🇮🇱' },
@@ -68,7 +111,6 @@ export const CURRENCY_META: Record<string, { name: string; flag?: string }> = {
   CLP: { name: 'Чилийское песо', flag: '🇨🇱' },
   PEN: { name: 'Перуанский соль', flag: '🇵🇪' },
   SAR: { name: 'Саудовский риял', flag: '🇸🇦' },
-  BHD: { name: 'Бахрейнский динар', flag: '🇧🇭' },
   TWD: { name: 'Новый тайваньский доллар', flag: '🇹🇼' },
   VND: { name: 'Вьетнамский донг', flag: '🇻🇳' },
   RSD: { name: 'Сербский динар', flag: '🇷🇸' },
@@ -76,22 +118,48 @@ export const CURRENCY_META: Record<string, { name: string; flag?: string }> = {
   XOF: { name: 'Западноафриканский франк CFA', flag: '🌍' },
 };
 
+const catalogCache = new Map<string, CurrencyCatalogItem>();
+
+export function syncCurrencyCatalogCache(items: readonly CurrencyCatalogItem[]): void {
+  if (!Array.isArray(items) || items.length === 0) return;
+  catalogCache.clear();
+  for (const item of items) {
+    if (item && typeof item.code === 'string' && item.code.trim()) {
+      catalogCache.set(item.code.trim().toUpperCase(), item);
+    }
+  }
+}
+
+export function clearCurrencyCatalogCache(): void {
+  catalogCache.clear();
+}
+
+export function getCurrencyDecimalDigits(code?: string | null): number {
+  if (!code) return 2;
+  const upper = code.trim().toUpperCase();
+  const cached = catalogCache.get(upper);
+  if (cached && typeof cached.decimalDigits === 'number' && cached.decimalDigits >= 0) {
+    return cached.decimalDigits;
+  }
+  return 2;
+}
+
 export function getCurrencyName(code?: string | null): string {
   if (!code) return '';
   const upper = code.trim().toUpperCase();
-  return CURRENCY_META[upper]?.name || upper;
+  return catalogCache.get(upper)?.name || CURRENCY_META[upper]?.name || upper;
 }
 
 export function getCurrencyFlag(code?: string | null): string | null {
   if (!code) return null;
   const upper = code.trim().toUpperCase();
-  return CURRENCY_META[upper]?.flag || null;
+  return catalogCache.get(upper)?.flagEmoji || CURRENCY_META[upper]?.flag || null;
 }
 
 export function getCurrencySymbol(code?: string | null): string {
   if (!code) return '₽';
-  const upper = code.toUpperCase();
-  return CURRENCY_SYMBOLS[upper] || code;
+  const upper = code.trim().toUpperCase();
+  return catalogCache.get(upper)?.symbol || CURRENCY_SYMBOLS[upper] || code;
 }
 
 export function formatCurrency(

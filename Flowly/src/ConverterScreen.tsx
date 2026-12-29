@@ -32,7 +32,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilityStore';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useAuth } from '@/auth/AuthContext';
 import { useMainCurrency } from '@/currency/CurrencyContext';
+import {
+  useConverterCurrenciesQuery,
+  useCurrenciesQuery,
+  useRemoveConverterCurrencyMutation,
+  useReorderConverterCurrenciesMutation,
+} from '@/entities/currency/queries';
 import { useRatesQuery } from '@/entities/rates/queries';
 import {
   convertConverterAmount,
@@ -248,25 +255,44 @@ const ConverterScreen = () => {
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const insets = useStableSafeAreaInsets();
+  const { isAuthenticated } = useAuth();
   const { mainCurrency } = useMainCurrency();
+  const normalizedMainCurrency = useMemo(
+    () => (mainCurrency ? mainCurrency.toUpperCase() : 'BYN'),
+    [mainCurrency],
+  );
   const ratesQuery = useRatesQuery();
+  const currenciesQuery = useCurrenciesQuery();
+  const converterCurrenciesQuery = useConverterCurrenciesQuery(
+    normalizedMainCurrency,
+    isAuthenticated,
+  );
+  const removeConverterCurrencyMutation = useRemoveConverterCurrencyMutation();
+  const reorderConverterCurrenciesMutation =
+    useReorderConverterCurrenciesMutation();
 
   const currencies = useConverterStore(s => s.currencies);
   const hydrated = useConverterStore(s => s.hydrated);
   const lastAddedCurrency = useConverterStore(s => s.lastAddedCurrency);
   const hydrate = useConverterStore(s => s.hydrate);
+  const setFromServer = useConverterStore(s => s.setFromServer);
   const removeCurrency = useConverterStore(s => s.removeCurrency);
   const reorderCurrencies = useConverterStore(s => s.reorderCurrencies);
   const clearLastAdded = useConverterStore(s => s.clearLastAdded);
 
-  const normalizedMainCurrency = useMemo(
-    () => (mainCurrency ? mainCurrency.toUpperCase() : 'BYN'),
-    [mainCurrency],
-  );
-
   useEffect(() => {
     void hydrate(normalizedMainCurrency);
   }, [hydrate, normalizedMainCurrency]);
+
+  useEffect(() => {
+    if (
+      isAuthenticated &&
+      Array.isArray(converterCurrenciesQuery.data) &&
+      converterCurrenciesQuery.data.length > 0
+    ) {
+      setFromServer(converterCurrenciesQuery.data);
+    }
+  }, [converterCurrenciesQuery.data, isAuthenticated, setFromServer]);
 
   const ratesMap = useMemo<Record<string, number>>(
     () => ({
@@ -454,6 +480,16 @@ const ConverterScreen = () => {
             style: 'destructive',
             onPress: () => {
               removeCurrency(code);
+              if (isAuthenticated) {
+                removeConverterCurrencyMutation.mutate(code, {
+                  onError: err => {
+                    console.warn(
+                      'Не удалось удалить валюту конвертера на сервере',
+                      err,
+                    );
+                  },
+                });
+              }
             },
           },
         ],
@@ -462,7 +498,13 @@ const ConverterScreen = () => {
         },
       );
     },
-    [colors.isDark, currencies.length, removeCurrency],
+    [
+      colors.isDark,
+      currencies.length,
+      isAuthenticated,
+      removeConverterCurrencyMutation,
+      removeCurrency,
+    ],
   );
 
   const handleLongPressRow = useCallback(
@@ -483,8 +525,18 @@ const ConverterScreen = () => {
   const handleReorder = useCallback<SortableGridDragEndCallback<string>>(
     ({ data }) => {
       reorderCurrencies(data);
+      if (isAuthenticated) {
+        reorderConverterCurrenciesMutation.mutate(data, {
+          onError: err => {
+            console.warn(
+              'Не удалось сохранить порядок валют конвертера на сервере',
+              err,
+            );
+          },
+        });
+      }
     },
-    [reorderCurrencies],
+    [isAuthenticated, reorderConverterCurrenciesMutation, reorderCurrencies],
   );
 
   const handleDismissKeypad = useCallback(() => {
@@ -523,11 +575,15 @@ const ConverterScreen = () => {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await ratesQuery.refetch();
+      await Promise.allSettled([
+        ratesQuery.refetch(),
+        currenciesQuery.refetch(),
+        ...(isAuthenticated ? [converterCurrenciesQuery.refetch()] : []),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [ratesQuery]);
+  }, [converterCurrenciesQuery, currenciesQuery, isAuthenticated, ratesQuery]);
 
   const activeAmount = useMemo(() => {
     if (!expression.trim()) return 0;

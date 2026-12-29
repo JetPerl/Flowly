@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
+import { queryClient } from '@/core/query/queryClient';
+import { queryKeys } from '@/core/query/queryKeys';
 import {
   buildDefaultConverterCurrencies,
   reorderConverterCurrencies,
@@ -12,6 +14,7 @@ export interface ConverterStoreState {
   hydrated: boolean;
   lastAddedCurrency: string | null;
   hydrate: (mainCurrency: string) => Promise<void>;
+  setFromServer: (currencies: string[]) => void;
   addCurrency: (code: string) => void;
   removeCurrency: (code: string) => void;
   reorderCurrencies: (nextOrder: string[]) => void;
@@ -20,9 +23,23 @@ export interface ConverterStoreState {
 }
 
 function persistCurrencies(currencies: string[]): void {
+  queryClient.setQueryData<string[]>(queryKeys.converter.currencies(), currencies);
   AsyncStorage.setItem(CONVERTER_STORAGE_KEY, JSON.stringify(currencies)).catch(err => {
     console.warn('Не удалось сохранить список валют конвертера', err);
   });
+}
+
+function normalizeList(items: readonly string[]): string[] {
+  const unique: string[] = [];
+  for (const item of items) {
+    if (typeof item === 'string' && item.trim()) {
+      const upper = item.trim().toUpperCase();
+      if (!unique.includes(upper)) {
+        unique.push(upper);
+      }
+    }
+  }
+  return unique;
 }
 
 export const useConverterStore = create<ConverterStoreState>((set, get) => ({
@@ -32,20 +49,22 @@ export const useConverterStore = create<ConverterStoreState>((set, get) => ({
 
   hydrate: async (mainCurrency: string) => {
     if (get().hydrated) return;
+
+    const cachedQuery = queryClient.getQueryData<string[]>(queryKeys.converter.currencies());
+    if (Array.isArray(cachedQuery) && cachedQuery.length > 0) {
+      const unique = normalizeList(cachedQuery);
+      if (unique.length > 0) {
+        set({ currencies: unique, hydrated: true });
+        return;
+      }
+    }
+
     try {
       const stored = await AsyncStorage.getItem(CONVERTER_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          const unique: string[] = [];
-          for (const item of parsed) {
-            if (typeof item === 'string' && item.trim()) {
-              const upper = item.trim().toUpperCase();
-              if (!unique.includes(upper)) {
-                unique.push(upper);
-              }
-            }
-          }
+          const unique = normalizeList(parsed);
           if (unique.length > 0) {
             set({ currencies: unique, hydrated: true });
             return;
@@ -58,6 +77,13 @@ export const useConverterStore = create<ConverterStoreState>((set, get) => ({
 
     const defaults = buildDefaultConverterCurrencies(mainCurrency);
     set({ currencies: defaults, hydrated: true });
+  },
+
+  setFromServer: (currencies: string[]) => {
+    const unique = normalizeList(currencies);
+    if (unique.length === 0) return;
+    set({ currencies: unique, hydrated: true });
+    persistCurrencies(unique);
   },
 
   addCurrency: (code: string) => {
@@ -105,4 +131,3 @@ export const useConverterStore = create<ConverterStoreState>((set, get) => ({
     }
   },
 }));
-
