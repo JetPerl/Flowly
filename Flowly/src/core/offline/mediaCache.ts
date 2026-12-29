@@ -181,6 +181,31 @@ export function resolveMediaUriSync(
   return resolveFullHttpUrl(trimmed, apiBaseUrl);
 }
 
+export interface AuthorizedImageSource {
+  uri: string;
+  headers?: { Authorization: string };
+}
+
+export function buildAuthorizedImageSource(
+  uri: string | null | undefined,
+  token: string | null | undefined,
+): AuthorizedImageSource | null {
+  if (!uri || typeof uri !== 'string') return null;
+  const trimmed = uri.trim();
+  if (!trimmed) return null;
+  if (isDirectLocalUri(trimmed) || !/^https?:\/\//i.test(trimmed)) {
+    return { uri: trimmed };
+  }
+  const cleanToken = typeof token === 'string' ? token.trim() : '';
+  if (!cleanToken) {
+    return { uri: trimmed };
+  }
+  return {
+    uri: trimmed,
+    headers: { Authorization: `Bearer ${cleanToken}` },
+  };
+}
+
 export async function saveLocalMediaCopy(
   sourceUri: string,
   prefix = 'media',
@@ -240,12 +265,12 @@ export async function cacheRemoteMedia(
   }
 
   const downloadPromise = (async (): Promise<string | null> => {
+    const ext = extractFileExtension(key);
+    const destFile = new File(dir, `remote_${hashString(key)}.${ext}`);
     try {
       if (!dir.exists) {
         dir.create({ intermediates: true, idempotent: true });
       }
-      const ext = extractFileExtension(key);
-      const destFile = new File(dir, `remote_${hashString(key)}.${ext}`);
       const token = await getAuthToken().catch(() => null);
       const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
       const downloaded = await File.downloadFileAsync(fullUrl, destFile, {
@@ -257,6 +282,13 @@ export async function cacheRemoteMedia(
       await persistMediaCacheIndex();
       return downloaded.uri;
     } catch {
+      try {
+        if (destFile.exists) {
+          destFile.delete();
+        }
+      } catch {
+        // Non-fatal
+      }
       return null;
     } finally {
       inFlightDownloads.delete(key);

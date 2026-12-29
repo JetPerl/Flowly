@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * M2M клиент для каскадной очистки данных удаляемого пользователя в смежных сервисах
- * (backend-java и опционально кэш analytics-service).
+ * (finance-service и опционально кэш analytics-service).
  */
 @Component
 @Slf4j
@@ -24,19 +24,29 @@ public class InternalCleanupClient {
 
     private final RestClient coreServiceRestClient;
     private final RestClient analyticsServiceRestClient;
+    private final RestClient currencyServiceRestClient;
+    private final RestClient mediaServiceRestClient;
     private final KeycloakServiceAccountTokenProvider tokenProvider;
     private final boolean analyticsCleanupEnabled;
+    private final boolean currencyCleanupEnabled;
+    private final boolean mediaCleanupEnabled;
 
     public InternalCleanupClient(
             @Qualifier("coreServiceRestClient") RestClient coreServiceRestClient,
             @Qualifier("analyticsServiceRestClient") RestClient analyticsServiceRestClient,
+            @Qualifier("currencyServiceRestClient") RestClient currencyServiceRestClient,
+            @Qualifier("mediaServiceRestClient") RestClient mediaServiceRestClient,
             KeycloakServiceAccountTokenProvider tokenProvider,
             DownstreamProperties props
     ) {
         this.coreServiceRestClient = coreServiceRestClient;
         this.analyticsServiceRestClient = analyticsServiceRestClient;
+        this.currencyServiceRestClient = currencyServiceRestClient;
+        this.mediaServiceRestClient = mediaServiceRestClient;
         this.tokenProvider = tokenProvider;
         this.analyticsCleanupEnabled = props.analyticsCleanupEnabled();
+        this.currencyCleanupEnabled = props.currencyCleanupEnabled();
+        this.mediaCleanupEnabled = props.mediaCleanupEnabled();
     }
 
     public void deleteCoreUserData(String keycloakId) {
@@ -73,6 +83,74 @@ public class InternalCleanupClient {
         } catch (Exception ex) {
             log.warn("Best-effort очистка кэша analytics-service для keycloakId={} не удалась: {}",
                     keycloakId, ex.getMessage());
+        }
+    }
+
+    public void deleteCurrencyUserDataBestEffort(String keycloakId) {
+        if (!currencyCleanupEnabled) {
+            return;
+        }
+        try {
+            executeCurrencyDelete(keycloakId, true);
+        } catch (Exception ex) {
+            log.warn("Best-effort очистка валютных настроек в currency-service для keycloakId={} не удалась: {}",
+                    keycloakId, ex.getMessage());
+        }
+    }
+
+    public void deleteMediaUserDataBestEffort(String keycloakId) {
+        if (!mediaCleanupEnabled) {
+            return;
+        }
+        try {
+            executeMediaDelete(keycloakId, true);
+        } catch (Exception ex) {
+            log.warn("Best-effort очистка медиафайлов в media-service для keycloakId={} не удалась: {}",
+                    keycloakId, ex.getMessage());
+        }
+    }
+
+    private void executeMediaDelete(String keycloakId, boolean allowAuthRetry) {
+        String token = tokenProvider.getAccessToken();
+        try {
+            mediaServiceRestClient.delete()
+                    .uri("/internal/v1/users/{keycloakId}", keycloakId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                return;
+            }
+            if (allowAuthRetry && ex.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()) {
+                log.info("media-service вернул 401; обновляем M2M токен и повторяем удаление keycloakId={}", keycloakId);
+                tokenProvider.invalidate();
+                executeMediaDelete(keycloakId, false);
+                return;
+            }
+            throw ex;
+        }
+    }
+
+    private void executeCurrencyDelete(String keycloakId, boolean allowAuthRetry) {
+        String token = tokenProvider.getAccessToken();
+        try {
+            currencyServiceRestClient.delete()
+                    .uri("/internal/v1/users/{keycloakId}", keycloakId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                return;
+            }
+            if (allowAuthRetry && ex.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()) {
+                log.info("currency-service вернул 401; обновляем M2M токен и повторяем удаление keycloakId={}", keycloakId);
+                tokenProvider.invalidate();
+                executeCurrencyDelete(keycloakId, false);
+                return;
+            }
+            throw ex;
         }
     }
 

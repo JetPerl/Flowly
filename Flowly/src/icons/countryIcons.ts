@@ -265,6 +265,7 @@ export const CURRENCY_TO_COUNTRY_CODE: Record<string, string> = {
   DKK: 'DK',
   EGP: 'EG',
   GBP: 'GB',
+  GEL: 'GE',
   HKD: 'HK',
   HUF: 'HU',
   ILS: 'IL',

@@ -1,0 +1,76 @@
+server:
+  port: ${SERVER_PORT:8007}
+  shutdown: graceful
+
+spring:
+  application:
+    name: flowly-media-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowly_media}
+    username: ${SPRING_DATASOURCE_USERNAME:flowly_media}
+    password: ${SPRING_DATASOURCE_PASSWORD:flowly_media_dev_pass}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  liquibase:
+    enabled: true
+    change-log: db/migration/db.changelog-master.xml
+  flyway:
+    enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:${keycloak.server-url}/realms/${keycloak.realm}}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+keycloak:
+  server-url: ${KEYCLOAK_SERVER_URL:http://localhost:8180}
+  realm: ${KEYCLOAK_REALM:flowly}
+  expected-audience: ${KEYCLOAK_EXPECTED_AUDIENCE:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  storage:
+    s3:
+      endpoint: ${S3_ENDPOINT:http://localhost:9000}
+      region: ${S3_REGION:us-east-1}
+      bucket: ${S3_BUCKET:flowly-media}
+      access-key: ${S3_ACCESS_KEY:flowly_minio}
+      secret-key: ${S3_SECRET_KEY:flowly_minio_dev_pass}
+      auto-create-bucket: ${S3_AUTO_CREATE_BUCKET:true}
+      connect-timeout: ${S3_CONNECT_TIMEOUT:5s}
+      read-timeout: ${S3_READ_TIMEOUT:15s}
+  media:
+    max-receipt-bytes: ${MEDIA_MAX_RECEIPT_BYTES:10485760}
+    max-avatar-bytes: ${MEDIA_MAX_AVATAR_BYTES:5242880}
+    max-receipt-dimension: ${MEDIA_MAX_RECEIPT_DIMENSION:2048}
+    max-avatar-dimension: ${MEDIA_MAX_AVATAR_DIMENSION:1024}
+    pending-ttl-hours: ${MEDIA_PENDING_TTL_HOURS:24}
+    cleanup-interval-ms: ${MEDIA_CLEANUP_INTERVAL_MS:3600000}
+

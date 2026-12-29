@@ -56,6 +56,22 @@ clients:
           included.custom.audience: flowly-auth-service
           id.token.claim: "false"
           access.token.claim: "true"
+      - name: flowly-currency-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-currency-service
+          id.token.claim: "false"
+          access.token.claim: "true"
+      - name: flowly-media-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-media-service
+          id.token.claim: "false"
+          access.token.claim: "true"
 
   - clientId: flowly-backend
     name: "Flowly Core Backend (M2M)"
@@ -86,6 +102,22 @@ clients:
         consentRequired: false
         config:
           included.custom.audience: flowly-statement-parser
+          id.token.claim: "false"
+          access.token.claim: "true"
+      - name: flowly-currency-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-currency-service
+          id.token.claim: "false"
+          access.token.claim: "true"
+      - name: flowly-media-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: flowly-media-service
           id.token.claim: "false"
           access.token.claim: "true"
 

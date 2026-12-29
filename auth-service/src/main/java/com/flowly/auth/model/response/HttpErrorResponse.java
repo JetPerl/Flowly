@@ -3,7 +3,7 @@ package com.flowly.auth.model.response;
 import org.springframework.http.HttpStatus;
 
 /**
- * Единый формат ответа при возникновении ошибок API (согласован с backend-java и analytics-service).
+ * Единый формат ответа при возникновении ошибок API (согласован с finance-service и analytics-service).
  */
 public record HttpErrorResponse(
         int status,

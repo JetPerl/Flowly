@@ -32,5 +32,7 @@ EOSQL
 }
 
 create_role_and_db "${POSTGRES_CORE_DB:-flowly_core}" "${POSTGRES_CORE_USER:-flowly_core}" "${POSTGRES_CORE_PASSWORD:-flowly_core_dev_pass}"
+create_role_and_db "${POSTGRES_CURRENCY_DB:-flowly_currency}" "${POSTGRES_CURRENCY_USER:-flowly_currency}" "${POSTGRES_CURRENCY_PASSWORD:-flowly_currency_dev_pass}"
+create_role_and_db "${POSTGRES_MEDIA_DB:-flowly_media}" "${POSTGRES_MEDIA_USER:-flowly_media}" "${POSTGRES_MEDIA_PASSWORD:-flowly_media_dev_pass}"
 create_role_and_db "${POSTGRES_KEYCLOAK_DB:-keycloak}" "${POSTGRES_KEYCLOAK_USER:-keycloak}" "${POSTGRES_KEYCLOAK_PASSWORD:-keycloak_dev_pass}"
 

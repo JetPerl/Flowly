@@ -8,6 +8,7 @@ export {
   useNetworkStore,
 } from './networkMonitor';
 export {
+  buildAuthorizedImageSource,
   cacheRemoteMedia,
   clearAllCachedMedia,
   getCachedMediaUriSync,

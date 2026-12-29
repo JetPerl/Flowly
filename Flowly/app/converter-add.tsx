@@ -4,7 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
+import { useAuth } from '@/auth/AuthContext';
 import { useMainCurrency } from '@/currency/CurrencyContext';
+import { useAddConverterCurrencyMutation } from '@/entities/currency/queries';
 import { useConverterStore } from '@/features/converter';
 import { usePickerSessionStore } from '@/features/pickers';
 import {
@@ -17,7 +19,9 @@ export default function ConverterAddSheet() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const modalPalette = useModalPalette();
+  const { isAuthenticated } = useAuth();
   const { mainCurrency } = useMainCurrency();
+  const addConverterCurrencyMutation = useAddConverterCurrencyMutation();
 
   const currencies = useConverterStore(s => s.currencies);
   const addCurrency = useConverterStore(s => s.addCurrency);
@@ -32,6 +36,16 @@ export default function ConverterAddSheet() {
     Haptics.selectionAsync().catch(() => {});
     const sessionId = registerCurrencyPicker(pickedCode => {
       addCurrency(pickedCode);
+      if (isAuthenticated) {
+        addConverterCurrencyMutation.mutate(pickedCode, {
+          onError: err => {
+            console.warn(
+              'Не удалось добавить валюту конвертера на сервере',
+              err,
+            );
+          },
+        });
+      }
     });
     router.push({
       pathname: '/currency-picker',
@@ -41,7 +55,14 @@ export default function ConverterAddSheet() {
         returnTo: '/converter',
       },
     });
-  }, [addCurrency, registerCurrencyPicker, router, selectedCurrency]);
+  }, [
+    addConverterCurrencyMutation,
+    addCurrency,
+    isAuthenticated,
+    registerCurrencyPicker,
+    router,
+    selectedCurrency,
+  ]);
 
   const titleColor = modalPalette.isDark ? '#FFFFFF' : modalPalette.textPrimary;
   const rowBg = modalPalette.isDark ? 'rgba(255, 255, 255, 0.10)' : '#FFFFFF';

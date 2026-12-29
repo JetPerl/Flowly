@@ -31,12 +31,16 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class InternalCleanupClientTest {
 
     private static final String KC_BASE = "http://keycloak:8080";
-    private static final String CORE_BASE = "http://backend-java:8004";
+    private static final String CORE_BASE = "http://finance-service:8004";
     private static final String ANALYTICS_BASE = "http://analytics-service:8002";
+    private static final String CURRENCY_BASE = "http://currency-service:8005";
+    private static final String MEDIA_BASE = "http://media-service:8007";
 
     private MockRestServiceServer kcServer;
     private MockRestServiceServer coreServer;
     private MockRestServiceServer analyticsServer;
+    private MockRestServiceServer currencyServer;
+    private MockRestServiceServer mediaServer;
     private InternalCleanupClient client;
 
     @BeforeEach
@@ -50,6 +54,12 @@ class InternalCleanupClientTest {
         RestClient.Builder analyticsBuilder = RestClient.builder().baseUrl(ANALYTICS_BASE);
         analyticsServer = MockRestServiceServer.bindTo(analyticsBuilder).build();
 
+        RestClient.Builder currencyBuilder = RestClient.builder().baseUrl(CURRENCY_BASE);
+        currencyServer = MockRestServiceServer.bindTo(currencyBuilder).build();
+
+        RestClient.Builder mediaBuilder = RestClient.builder().baseUrl(MEDIA_BASE);
+        mediaServer = MockRestServiceServer.bindTo(mediaBuilder).build();
+
         KeycloakProperties kcProps = new KeycloakProperties(
                 KC_BASE, "flowly", "flowly-auth-service", "secret",
                 "flowly-auth-service", "analytics-internal-audience", true, false,
@@ -59,11 +69,13 @@ class InternalCleanupClientTest {
                 new KeycloakServiceAccountTokenProvider(kcBuilder.build(), kcProps);
 
         DownstreamProperties dsProps = new DownstreamProperties(
-                CORE_BASE, ANALYTICS_BASE, true, Duration.ofSeconds(3), Duration.ofSeconds(5)
+                CORE_BASE, ANALYTICS_BASE, true, CURRENCY_BASE, true, MEDIA_BASE, true, Duration.ofSeconds(3), Duration.ofSeconds(5)
         );
         client = new InternalCleanupClient(
                 coreBuilder.build(),
                 analyticsBuilder.build(),
+                currencyBuilder.build(),
+                mediaBuilder.build(),
                 tokenProvider,
                 dsProps
         );
@@ -129,6 +141,60 @@ class InternalCleanupClientTest {
 
         kcServer.verify();
         analyticsServer.verify();
+    }
+
+    @Test
+    @DisplayName("deleteCurrencyUserDataBestEffort повторяет при 401 и не падает при 5xx")
+    void deleteCurrencyUserDataBestEffort_retriesOn401AndSwallows5xx() {
+        kcServer.expect(requestTo(KC_BASE + "/realms/flowly/protocol/openid-connect/token"))
+                .andRespond(withSuccess("{\"access_token\":\"old-m2m\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+        kcServer.expect(requestTo(KC_BASE + "/realms/flowly/protocol/openid-connect/token"))
+                .andRespond(withSuccess("{\"access_token\":\"new-m2m\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        currencyServer.expect(requestTo(CURRENCY_BASE + "/internal/v1/users/kc-1"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer old-m2m"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        currencyServer.expect(requestTo(CURRENCY_BASE + "/internal/v1/users/kc-1"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer new-m2m"))
+                .andRespond(withNoContent());
+        currencyServer.expect(requestTo(CURRENCY_BASE + "/internal/v1/users/kc-2"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withServerError());
+
+        client.deleteCurrencyUserDataBestEffort("kc-1");
+        client.deleteCurrencyUserDataBestEffort("kc-2");
+
+        kcServer.verify();
+        currencyServer.verify();
+    }
+
+    @Test
+    @DisplayName("deleteMediaUserDataBestEffort повторяет при 401 и не падает при 5xx")
+    void deleteMediaUserDataBestEffort_retriesOn401AndSwallows5xx() {
+        kcServer.expect(requestTo(KC_BASE + "/realms/flowly/protocol/openid-connect/token"))
+                .andRespond(withSuccess("{\"access_token\":\"old-m2m\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+        kcServer.expect(requestTo(KC_BASE + "/realms/flowly/protocol/openid-connect/token"))
+                .andRespond(withSuccess("{\"access_token\":\"new-m2m\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        mediaServer.expect(requestTo(MEDIA_BASE + "/internal/v1/users/kc-1"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer old-m2m"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        mediaServer.expect(requestTo(MEDIA_BASE + "/internal/v1/users/kc-1"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer new-m2m"))
+                .andRespond(withNoContent());
+        mediaServer.expect(requestTo(MEDIA_BASE + "/internal/v1/users/kc-2"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withServerError());
+
+        client.deleteMediaUserDataBestEffort("kc-1");
+        client.deleteMediaUserDataBestEffort("kc-2");
+
+        kcServer.verify();
+        mediaServer.verify();
     }
 
     @Test
