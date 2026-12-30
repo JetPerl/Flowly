@@ -1,6 +1,6 @@
 import React from 'react';
 import { router, Stack } from 'expo-router';
-import { useModalPalette } from '@/shared/theme';
+import { MODAL_TYPOGRAPHY, useModalPalette } from '@/shared/theme';
 import { createModalHeaderButtons } from '@/shared/ui';
 
 export default function AccountNewLayout() {
@@ -11,15 +11,18 @@ export default function AccountNewLayout() {
       id="account-new-stack"
       screenOptions={{
         presentation: 'modal',
-        title: '',
         headerLargeTitle: false,
         headerShown: true,
         headerTransparent: true,
         headerShadowVisible: false,
-        headerTintColor: '#FFFFFF',
+        headerTintColor: modalPalette.textPrimary,
+        headerTitleStyle: {
+          ...MODAL_TYPOGRAPHY.headerTitle,
+          color: modalPalette.textPrimary,
+        },
         contentStyle: { backgroundColor: modalPalette.background },
         ...createModalHeaderButtons({
-          tintColor: '#FFFFFF',
+          tintColor: modalPalette.textPrimary,
           onClose: () => router.back(),
         }),
       }}

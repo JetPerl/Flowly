@@ -188,14 +188,14 @@ const styles = StyleSheet.create({
   },
   cardRowFirst: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingTop: 6,
   },
   cardRowLast: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomLeftRadius: 22,
-    borderBottomRightRadius: 22,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
     paddingBottom: 6,
     marginBottom: 14,
   },

@@ -169,7 +169,7 @@ export const MainWidgetContextMenu: React.FC<MainWidgetContextMenuProps> =
                     ),
                   ]}
                 >
-                  <RNHostView matchContents={{ vertical: true }}>
+                  <RNHostView matchContents={{ vertical: true }} boundedByHost>
                     {children}
                   </RNHostView>
                 </Group>

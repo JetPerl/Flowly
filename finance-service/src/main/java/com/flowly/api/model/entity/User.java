@@ -68,6 +68,10 @@ public class User {
     @Column(name = "tokens_revoked_before")
     OffsetDateTime tokensRevokedBefore;
 
+    @Builder.Default
+    @Column(name = "onboarding_completed", nullable = false)
+    Boolean onboardingCompleted = false;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     OffsetDateTime createdAt;

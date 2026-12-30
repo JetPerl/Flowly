@@ -1,7 +1,9 @@
 import {
   SLIDE_DISSOLVE_HALF_SPAN,
+  SLIDE_DISSOLVE_SHIFT_PX,
   computeInterpolatedSlideHeight,
   computeSlideDissolveOpacity,
+  computeSlideDissolveTranslateX,
 } from '@/screens/main/domain/slideTransitionMath';
 
 describe('slideTransitionMath', () => {
@@ -14,16 +16,14 @@ describe('slideTransitionMath', () => {
       expect(computeSlideDissolveOpacity(0, 1)).toBe(0);
     });
 
-    it('cross-dissolves in parallel near midpoint without dipping to empty', () => {
+    it('crossfades cleanly with minimal midpoint overlap to prevent ghosted text', () => {
       const outgoing = computeSlideDissolveOpacity(0.5, 0);
       const incoming = computeSlideDissolveOpacity(0.5, 1);
       expect(outgoing).toBeCloseTo(incoming, 6);
-      expect(outgoing).toBeGreaterThan(0.3);
-      expect(outgoing).toBeLessThan(0.45);
+      expect(outgoing).toBeLessThan(0.05);
 
-      const quarter = computeSlideDissolveOpacity(0.25, 0);
-      expect(quarter).toBeGreaterThan(0.75);
-      expect(quarter).toBeLessThan(0.85);
+      const quarter = computeSlideDissolveOpacity(SLIDE_DISSOLVE_HALF_SPAN / 2, 0);
+      expect(quarter).toBeCloseTo(0.5, 6);
     });
 
     it('keeps identical adjacent slides at full opacity without fading or double-rendering', () => {
@@ -48,19 +48,40 @@ describe('slideTransitionMath', () => {
         computeSlideDissolveOpacity(0.5, 1, signatures),
       ];
       expect(midFirst[0]).toBeCloseTo(midFirst[1], 6);
-      expect(midFirst[0]).toBeGreaterThan(0.3);
-      expect(midFirst[0]).toBeLessThan(0.45);
+      expect(midFirst[0]).toBeLessThan(0.05);
 
       const midLast = [
         computeSlideDissolveOpacity(2.5, 2, signatures),
         computeSlideDissolveOpacity(2.5, 3, signatures),
       ];
       expect(midLast[0]).toBeCloseTo(midLast[1], 6);
-      expect(midLast[0]).toBeGreaterThan(0.3);
-      expect(midLast[0]).toBeLessThan(0.45);
+      expect(midLast[0]).toBeLessThan(0.05);
 
       expect(computeSlideDissolveOpacity(-0.2, 0, signatures)).toBe(1);
       expect(computeSlideDissolveOpacity(3.2, 3, signatures)).toBe(1);
+    });
+  });
+
+  describe('computeSlideDissolveTranslateX', () => {
+    it('returns 0 when aligned with the active slide and shifts directionally during swipe', () => {
+      expect(computeSlideDissolveTranslateX(0, 0)).toBe(0);
+      expect(computeSlideDissolveTranslateX(2, 2)).toBe(0);
+
+      const outgoing = computeSlideDissolveTranslateX(0.27, 0);
+      const incoming = computeSlideDissolveTranslateX(0.73, 1);
+      expect(outgoing).toBeCloseTo(-SLIDE_DISSOLVE_SHIFT_PX / 2, 5);
+      expect(incoming).toBeCloseTo(SLIDE_DISSOLVE_SHIFT_PX / 2, 5);
+
+      expect(computeSlideDissolveTranslateX(1, 0)).toBe(-SLIDE_DISSOLVE_SHIFT_PX);
+      expect(computeSlideDissolveTranslateX(0, 1)).toBe(SLIDE_DISSOLVE_SHIFT_PX);
+    });
+
+    it('returns 0 when shiftPx is 0 or adjacent slides share the same signature', () => {
+      expect(computeSlideDissolveTranslateX(0.25, 0, 0)).toBe(0);
+      const signatures = ['A', 'empty', 'empty', 'B'];
+      expect(computeSlideDissolveTranslateX(1.25, 1, 14, signatures)).toBe(0);
+      expect(computeSlideDissolveTranslateX(1.75, 2, 14, signatures)).toBe(0);
+      expect(computeSlideDissolveTranslateX(0.27, 0, 14, signatures)).toBeCloseTo(-7, 5);
     });
   });
 

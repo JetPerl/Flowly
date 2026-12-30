@@ -72,6 +72,10 @@ public class UserServiceImpl implements UserService {
             user.setGender(request.gender());
         }
 
+        if (request.onboardingCompleted() != null) {
+            user.setOnboardingCompleted(request.onboardingCompleted());
+        }
+
         User saved = userRepository.save(user);
         return userMapper.toDto(saved);
     }

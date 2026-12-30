@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import {
     Dimensions,
     LayoutChangeEvent,
@@ -19,11 +19,20 @@ type TrendPoint = {
     day: number;
 };
 
+type SlideTrend = {
+    total: number;
+    data: TrendPoint[];
+    peak: number;
+    labelDays: number[];
+};
+
 type MonthlySpendingChartProps = {
     slideProgress?: SharedValue<number>;
     activeSlideIndex?: number;
     slideKeys?: readonly string[];
     totalsBySlide?: readonly number[];
+    trendsBySlide?: readonly SlideTrend[];
+    primaryColorsBySlide?: readonly string[];
     monthLabel: string;
     monthStartMs: number;
     total: number;
@@ -53,32 +62,36 @@ function toTranslucent(color: string, alpha: number): string {
     return color;
 }
 
-export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
-    slideProgress,
-    activeSlideIndex = 0,
-    slideKeys,
-    totalsBySlide,
-    monthLabel,
-    monthStartMs,
-    total,
+type SpendingChartPlotProps = {
+    points: TrendPoint[];
+    peak: number;
+    labelDays: number[];
+    currency: string;
+    monthLabel: string;
+    monthStartMs: number;
+    formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
+    primaryColor: string;
+    textSecondaryColor: string;
+    textMainColor: string;
+    chartWidth: number;
+    animateOnDataChange: boolean;
+};
+
+const SpendingChartPlot = memo(function SpendingChartPlotInner({
     points,
     peak,
     labelDays,
     currency,
+    monthLabel,
+    monthStartMs,
     formatCurrency,
-    primaryColor = '#2BAF8C',
+    primaryColor,
     textSecondaryColor,
     textMainColor,
-    style,
-}) => {
+    chartWidth,
+    animateOnDataChange,
+}: SpendingChartPlotProps) {
     const colors = useThemeColors();
-    const pagePalette = usePagePalette();
-    const resolvedTextMain = textMainColor ?? pagePalette.textPrimary;
-    const resolvedTextSecondary = textSecondaryColor ?? pagePalette.textSecondary;
-
-    const [chartWidth, setChartWidth] = useState(
-        Math.max(Dimensions.get('window').width - 64, 240),
-    );
     const [pointerIndex, setPointerIndex] = useState(0);
 
     const yAxisWidth = 20;
@@ -124,16 +137,6 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
     const pointerStripColor = useMemo(
         () => toTranslucent(primaryColor, colors.isDark ? 0.35 : 0.25),
         [primaryColor, colors.isDark],
-    );
-
-    const handleLayout = useCallback(
-        (e: LayoutChangeEvent) => {
-            const w = e?.nativeEvent?.layout?.width || 0;
-            if (w && Math.abs(w - chartWidth) > 0.5) {
-                setChartWidth(w);
-            }
-        },
-        [chartWidth],
     );
 
     const handlePointer = useCallback(
@@ -201,10 +204,10 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
                         },
                     ]}
                 >
-                    <Text style={[styles.tooltipLabel, { color: resolvedTextSecondary }]}>
+                    <Text style={[styles.tooltipLabel, { color: textSecondaryColor }]}>
                         {label}
                     </Text>
-                    <Text style={[styles.tooltipValue, { color: resolvedTextMain }]}>
+                    <Text style={[styles.tooltipValue, { color: textMainColor }]}>
                         {formatCurrency(val, true, currency)}
                     </Text>
                 </View>
@@ -218,9 +221,144 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
             colors.isDark,
             colors.elevatedSurface,
             colors.border,
-            resolvedTextSecondary,
-            resolvedTextMain,
+            textSecondaryColor,
+            textMainColor,
         ],
+    );
+
+    return (
+        <View style={styles.plotContainer}>
+            <LineChart
+                areaChart
+                hideDataPoints
+                curved
+                curveType={CurveType.QUADRATIC}
+                curvature={0.22}
+                data={chartData}
+                getPointerProps={handlePointer}
+                height={210}
+                width={innerWidth}
+                initialSpacing={initialSpacing}
+                endSpacing={endSpacing}
+                spacing={spacing}
+                thickness={2.5}
+                color={primaryColor}
+                startOpacity={colors.isDark ? 0.34 : 0.26}
+                endOpacity={0.02}
+                startFillColor={primaryColor}
+                endFillColor={primaryColor}
+                yAxisLabelWidth={yAxisWidth}
+                yAxisTextStyle={[styles.yAxisText, { color: textSecondaryColor }]}
+                xAxisColor={gridColor}
+                xAxisLength={innerWidth}
+                yAxisColor={gridColor}
+                rulesColor={gridColor}
+                rulesLength={innerWidth}
+                rulesThickness={1}
+                rulesType="solid"
+                showVerticalLines
+                verticalLinesColor={gridColor}
+                verticalLinesThickness={1}
+                noOfVerticalLines={verticalLinesCount}
+                verticalLinesSpacing={verticalLinesSpacing}
+                noOfSections={4}
+                maxValue={maxValue}
+                animateOnDataChange={animateOnDataChange}
+                onDataChangeAnimationDuration={320}
+                disableScroll
+                pointerConfig={{
+                    pointerStripHeight: 210,
+                    pointerStripColor,
+                    pointerStripWidth: 2,
+                    pointerColor: primaryColor,
+                    radius: 5,
+                    persistPointer: false,
+                    pointerVanishDelay: 0,
+                    resetPointerOnDataChange: true,
+                    autoAdjustPointerLabelPosition: true,
+                    pointerStripUptoDataPoint: true,
+                    pointerLabelWidth: 140,
+                    pointerLabelHeight: 50,
+                    shiftPointerLabelY: -14,
+                    pointerLabelComponent: renderPointerLabel,
+                    pointerComponent: renderPointer,
+                }}
+                xAxisLabelTextStyle={[styles.xAxisText, { color: textSecondaryColor }]}
+                yAxisTextNumberOfLines={1}
+                xAxisTextNumberOfLines={1}
+                formatYLabel={(val) => {
+                    const num = Number(val);
+                    if (!Number.isFinite(num)) return '0';
+                    return num.toLocaleString('ru-RU', { maximumFractionDigits: 0 });
+                }}
+            />
+            <View
+                pointerEvents="none"
+                style={[
+                    styles.xAxisOverlay,
+                    { left: yAxisWidth, width: innerWidth },
+                ]}
+            >
+                {labelDays.map((day, idx) => {
+                    const x = xAxisPositions[idx] ?? 0;
+                    return (
+                        <Text
+                            key={`${day}-${idx}`}
+                            style={[
+                                styles.xAxisText,
+                                {
+                                    color: textSecondaryColor,
+                                    position: 'absolute',
+                                    left: x - xLabelHalf,
+                                    width: xLabelWidth,
+                                },
+                            ]}
+                        >
+                            {day}
+                        </Text>
+                    );
+                })}
+            </View>
+        </View>
+    );
+});
+
+export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = memo(function MonthlySpendingChartInner({
+    slideProgress,
+    activeSlideIndex = 0,
+    slideKeys,
+    totalsBySlide,
+    trendsBySlide,
+    primaryColorsBySlide,
+    monthLabel,
+    monthStartMs,
+    total,
+    points,
+    peak,
+    labelDays,
+    currency,
+    formatCurrency,
+    primaryColor = '#2BAF8C',
+    textSecondaryColor,
+    textMainColor,
+    style,
+}) {
+    const pagePalette = usePagePalette();
+    const resolvedTextMain = textMainColor ?? pagePalette.textPrimary;
+    const resolvedTextSecondary = textSecondaryColor ?? pagePalette.textSecondary;
+
+    const [chartWidth, setChartWidth] = useState(
+        Math.max(Dimensions.get('window').width - 64, 240),
+    );
+
+    const handleLayout = useCallback(
+        (e: LayoutChangeEvent) => {
+            const w = e?.nativeEvent?.layout?.width || 0;
+            if (w && Math.abs(w - chartWidth) > 0.5) {
+                setChartWidth(w);
+            }
+        },
+        [chartWidth],
     );
 
     const renderTotalSlide = useCallback(
@@ -246,8 +384,64 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
         [currency, formatCurrency, slideKeys, total, totalsBySlide],
     );
 
+    const chartSlideSignatures = useMemo(
+        () =>
+            slideKeys?.map((_, idx) => {
+                const t = trendsBySlide?.[idx];
+                const slideColor = primaryColorsBySlide?.[idx] ?? primaryColor;
+                if (!t) return slideColor;
+                return `${slideColor}|${t.total}|${t.peak}|${t.data.map((p) => p.value).join(',')}`;
+            }),
+        [primaryColor, primaryColorsBySlide, slideKeys, trendsBySlide],
+    );
+
+    const renderChartSlide = useCallback(
+        (index: number) => {
+            const trend = trendsBySlide?.[index];
+            const slideColor = primaryColorsBySlide?.[index] ?? primaryColor;
+            return (
+                <SpendingChartPlot
+                    points={trend?.data ?? points}
+                    peak={trend?.peak ?? peak}
+                    labelDays={trend?.labelDays ?? labelDays}
+                    currency={currency}
+                    monthLabel={monthLabel}
+                    monthStartMs={monthStartMs}
+                    formatCurrency={formatCurrency}
+                    primaryColor={slideColor}
+                    textSecondaryColor={resolvedTextSecondary}
+                    textMainColor={resolvedTextMain}
+                    chartWidth={chartWidth}
+                    animateOnDataChange={false}
+                />
+            );
+        },
+        [
+            chartWidth,
+            currency,
+            formatCurrency,
+            labelDays,
+            monthLabel,
+            monthStartMs,
+            peak,
+            points,
+            primaryColor,
+            primaryColorsBySlide,
+            resolvedTextMain,
+            resolvedTextSecondary,
+            trendsBySlide,
+        ],
+    );
+
     const hasSlideTotals = Boolean(
         slideProgress && slideKeys && slideKeys.length > 0 && totalsBySlide,
+    );
+    const hasSlideTrends = Boolean(
+        slideProgress &&
+            slideKeys &&
+            slideKeys.length > 0 &&
+            trendsBySlide &&
+            trendsBySlide.length > 0,
     );
 
     return (
@@ -275,6 +469,7 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
                             slideKeys={slideKeys}
                             contentSignatures={totalSlideSignatures}
                             animateHeight={false}
+                            shiftPx={8}
                             contentAlign="flex-end"
                             renderSlide={renderTotalSlide}
                         />
@@ -290,101 +485,36 @@ export const MonthlySpendingChart: React.FC<MonthlySpendingChartProps> = ({
             </View>
 
             <View style={styles.graph} onLayout={handleLayout}>
-                <LineChart
-                    areaChart
-                    hideDataPoints
-                    curved
-                    curveType={CurveType.QUADRATIC}
-                    curvature={0.22}
-                    data={chartData}
-                    getPointerProps={handlePointer}
-                    height={210}
-                    width={innerWidth}
-                    initialSpacing={initialSpacing}
-                    endSpacing={endSpacing}
-                    spacing={spacing}
-                    thickness={2.5}
-                    color={primaryColor}
-                    startOpacity={colors.isDark ? 0.34 : 0.26}
-                    endOpacity={0.02}
-                    startFillColor={primaryColor}
-                    endFillColor={primaryColor}
-                    yAxisLabelWidth={yAxisWidth}
-                    yAxisTextStyle={[styles.yAxisText, { color: resolvedTextSecondary }]}
-                    xAxisColor={gridColor}
-                    xAxisLength={innerWidth}
-                    yAxisColor={gridColor}
-                    rulesColor={gridColor}
-                    rulesLength={innerWidth}
-                    rulesThickness={1}
-                    rulesType="solid"
-                    showVerticalLines
-                    verticalLinesColor={gridColor}
-                    verticalLinesThickness={1}
-                    noOfVerticalLines={verticalLinesCount}
-                    verticalLinesSpacing={verticalLinesSpacing}
-                    noOfSections={4}
-                    maxValue={maxValue}
-                    animateOnDataChange
-                    onDataChangeAnimationDuration={320}
-                    disableScroll
-                    pointerConfig={{
-                        pointerStripHeight: 210,
-                        pointerStripColor,
-                        pointerStripWidth: 2,
-                        pointerColor: primaryColor,
-                        radius: 5,
-                        persistPointer: false,
-                        pointerVanishDelay: 0,
-                        resetPointerOnDataChange: true,
-                        autoAdjustPointerLabelPosition: true,
-                        pointerStripUptoDataPoint: true,
-                        pointerLabelWidth: 140,
-                        pointerLabelHeight: 50,
-                        shiftPointerLabelY: -14,
-                        pointerLabelComponent: renderPointerLabel,
-                        pointerComponent: renderPointer,
-                    }}
-                    xAxisLabelTextStyle={[styles.xAxisText, { color: resolvedTextSecondary }]}
-                    yAxisTextNumberOfLines={1}
-                    xAxisTextNumberOfLines={1}
-                    formatYLabel={(val) => {
-                        const num = Number(val);
-                        if (!Number.isFinite(num)) return '0';
-                        return num.toLocaleString('ru-RU', { maximumFractionDigits: 0 });
-                    }}
-                />
-                <View
-                    pointerEvents="none"
-                    style={[
-                        styles.xAxisOverlay,
-                        { left: yAxisWidth, width: innerWidth },
-                    ]}
-                >
-                    {labelDays.map((day, idx) => {
-                        const x = xAxisPositions[idx] ?? 0;
-                        return (
-                            <Text
-                                key={`${day}-${idx}`}
-                                style={[
-                                    styles.xAxisText,
-                                    {
-                                        color: resolvedTextSecondary,
-                                        position: 'absolute',
-                                        left: x - xLabelHalf,
-                                        width: xLabelWidth,
-                                    },
-                                ]}
-                            >
-                                {day}
-                            </Text>
-                        );
-                    })}
-                </View>
+                {hasSlideTrends && slideProgress && slideKeys ? (
+                    <SlideDissolveContainer
+                        slideProgress={slideProgress}
+                        activeIndex={activeSlideIndex}
+                        slideKeys={slideKeys}
+                        contentSignatures={chartSlideSignatures}
+                        animateHeight={false}
+                        shiftPx={12}
+                        renderSlide={renderChartSlide}
+                    />
+                ) : (
+                    <SpendingChartPlot
+                        points={points}
+                        peak={peak}
+                        labelDays={labelDays}
+                        currency={currency}
+                        monthLabel={monthLabel}
+                        monthStartMs={monthStartMs}
+                        formatCurrency={formatCurrency}
+                        primaryColor={primaryColor}
+                        textSecondaryColor={resolvedTextSecondary}
+                        textMainColor={resolvedTextMain}
+                        chartWidth={chartWidth}
+                        animateOnDataChange
+                    />
+                )}
             </View>
         </SurfaceCard>
     );
-};
+});
 
 const styles = StyleSheet.create({
     card: {
@@ -442,6 +572,10 @@ const styles = StyleSheet.create({
     },
     graph: {
         marginTop: 4,
+        position: 'relative',
+        overflow: 'visible',
+    },
+    plotContainer: {
         position: 'relative',
         overflow: 'visible',
     },

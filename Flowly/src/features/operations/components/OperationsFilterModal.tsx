@@ -66,7 +66,7 @@ export function OperationsFilterContent({
   const blockBg = modalPalette.block;
   const secondaryTextColor = modalPalette.textSecondary;
   const bottomBarPaddingBottom = Math.max(insets.bottom + 14, 28);
-  const bottomBlurHeight = 38 + 12 + 54 + bottomBarPaddingBottom;
+  const bottomBlurHeight = 38 + 6 + 54 + bottomBarPaddingBottom;
   const checkboxCheckedBg = colors.isDark ? '#FFFFFF' : colors.textMain;
   const checkboxCheckedStyle = useMemo(
     () => ({
@@ -156,7 +156,7 @@ export function OperationsFilterContent({
                       name={acc.icon || 'wallet'}
                       color={acc.color || colors.iconPrimary}
                       backgroundColor="transparent"
-                      size={30}
+                      size={34}
                     />
                   </View>
 
@@ -187,7 +187,10 @@ export function OperationsFilterContent({
           { paddingBottom: bottomBarPaddingBottom },
         ]}
       >
-        <BottomFeatheredBlur height={bottomBlurHeight} />
+        <BottomFeatheredBlur
+          height={bottomBlurHeight}
+          bottomOffset={-bottomBarPaddingBottom}
+        />
         <ModalPrimaryButton
           label="Применить"
           onPress={onApply}
@@ -402,19 +405,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 11,
-    gap: 12,
+    gap: 14,
   },
   accountIdentity: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 14,
     minWidth: 0,
   },
   accountIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -460,6 +463,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
-    paddingTop: 12,
+    paddingTop: 6,
   },
 });

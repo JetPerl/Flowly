@@ -5,6 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
+  DEFAULT_CATEGORY_COLOR,
   ENTITY_COLORS,
   type AppearanceEntity,
 } from '@/components/crud/entityConstants';
@@ -40,10 +41,16 @@ export default function ColorPickerSheet() {
     params.entity === 'tag'
       ? params.entity
       : 'account';
-  const initialColor =
-    typeof params.selectedColor === 'string' && params.selectedColor.trim()
+  const supportsDefaultColor = entity === 'category' || entity === 'tag';
+  const rawSelectedColor =
+    typeof params.selectedColor === 'string'
       ? params.selectedColor.trim().toUpperCase()
-      : ENTITY_COLORS[5].toUpperCase();
+      : '';
+  const initialColor = rawSelectedColor
+    ? rawSelectedColor
+    : supportsDefaultColor
+      ? DEFAULT_CATEGORY_COLOR
+      : ENTITY_COLORS[0].toUpperCase();
 
   const [activeColor, setActiveColor] = useState(initialColor);
 
@@ -109,6 +116,46 @@ export default function ColorPickerSheet() {
 
       <View style={[styles.paletteCard, { backgroundColor: cardBg }]}>
         <View style={styles.colorGrid}>
+          {supportsDefaultColor ? (
+            <TouchableOpacity
+              key="default-category-color"
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              accessibilityLabel="Стандартный цвет"
+              accessibilityState={{ selected: activeColor === DEFAULT_CATEGORY_COLOR }}
+              onPress={() => handlePickColor(DEFAULT_CATEGORY_COLOR)}
+              style={styles.colorSlot}
+            >
+              <View
+                style={[
+                  styles.colorHalo,
+                  activeColor === DEFAULT_CATEGORY_COLOR && {
+                    borderWidth: 2,
+                    borderColor: modalPalette.isDark
+                      ? 'rgba(255, 255, 255, 0.85)'
+                      : '#212121',
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.colorDot,
+                    styles.defaultColorDot,
+                    {
+                      borderColor: modalPalette.isDark
+                        ? 'rgba(255, 255, 255, 0.28)'
+                        : 'rgba(15, 23, 42, 0.18)',
+                    },
+                  ]}
+                >
+                  <View style={styles.defaultColorSplitWrap}>
+                    <View style={[styles.defaultColorHalf, styles.defaultColorLight]} />
+                    <View style={[styles.defaultColorHalf, styles.defaultColorDark]} />
+                  </View>
+                </View>
+              </View>
+            </TouchableOpacity>
+          ) : null}
           {ENTITY_COLORS.map(hex => {
             const normalizedHex = hex.toUpperCase();
             const isSelected = normalizedHex === activeColor;
@@ -212,5 +259,25 @@ const styles = StyleSheet.create({
   colorDotDarkBorder: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  defaultColorDot: {
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  defaultColorSplitWrap: {
+    width: '100%',
+    height: '100%',
+    flexDirection: 'row',
+    transform: [{ rotate: '45deg' }, { scale: 1.5 }],
+  },
+  defaultColorHalf: {
+    flex: 1,
+    height: '100%',
+  },
+  defaultColorLight: {
+    backgroundColor: '#FFFFFF',
+  },
+  defaultColorDark: {
+    backgroundColor: '#212121',
   },
 });

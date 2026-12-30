@@ -1,4 +1,12 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
 import {
   Stack,
   useLocalSearchParams,
@@ -8,8 +16,7 @@ import {
 } from 'expo-router';
 import {
   Alert,
-  Animated as RNAnimated,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -17,28 +24,45 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useQueryClient } from '@tanstack/react-query';
+import {
+  Button as SwiftUIButton,
+  Capsule,
+  HStack,
+  Host,
+  Image as SwiftUIImage,
+  Menu,
+  Text as SwiftUIText,
+  Toggle,
+} from '@expo/ui/swift-ui';
+import {
+  contentShape,
+  font,
+  foregroundStyle,
+  frame,
+  opacity,
+  shapes,
+} from '@expo/ui/swift-ui/modifiers';
+import type { SFSymbol } from 'sf-symbols-typescript';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
-import { AccountHeroBackdrop } from '@/components/crud/AccountHeroBackdrop';
+import CountryFlagIcon from '@/components/CountryFlagIcon';
 import {
+  ACCOUNT_TYPE_LABELS,
   ACCOUNT_TYPE_OPTIONS,
+  getCategoryColorLabel,
   validateEntityName,
 } from '@/components/crud/entityConstants';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
@@ -55,7 +79,6 @@ import {
 import { usePickerSessionStore } from '@/features/pickers';
 import {
   APP_FONT_FAMILY,
-  HERO_CONTROL_SURFACE,
   MODAL_TYPOGRAPHY,
   SCREEN_HORIZONTAL_PADDING,
   useModalPalette,
@@ -68,7 +91,6 @@ import {
   ModalPrimaryButton,
 } from '@/shared/ui';
 import type { AccountResponse, AccountType } from '@/types/account';
-import CountryFlagIcon from '@/components/CountryFlagIcon';
 import {
   DEFAULT_MAIN_CURRENCY,
   getCurrencyName,
@@ -76,175 +98,29 @@ import {
 } from '@/utils/currency';
 
 const DEFAULT_ACCOUNT_COLOR = '#22252A';
-const HERO_BACKDROP_HEIGHT = 680;
-const NAV_ROW_HEIGHT = 44;
-const LIST_TOP_GAP = 16;
-const LARGE_TITLE_FADE_START = 18;
-const LARGE_TITLE_FADE_END = 52;
-const COMPACT_HEADER_START = 28;
-const COMPACT_HEADER_END = 62;
-const ACTION_PRESS_IN_SPRING = { damping: 16, stiffness: 360, mass: 0.55 };
-const ACTION_PRESS_OUT_SPRING = { damping: 15, stiffness: 280, mass: 0.6 };
-const HERO_CIRCLE_PRESS_IN_SPRING = { damping: 15, stiffness: 340, mass: 0.52 };
-const HERO_CIRCLE_PRESS_OUT_SPRING = { damping: 16, stiffness: 260, mass: 0.58 };
 
-const HeroCircleActionButton = memo(function HeroCircleActionButtonInner({
-  onPress,
-  accessibilityLabel,
-  backgroundColor,
-  children,
-}: {
-  onPress: () => void;
-  accessibilityLabel: string;
-  backgroundColor: string;
-  children: React.ReactNode;
-}) {
-  const press = useSharedValue(0);
+const ACCOUNT_TYPE_SF_SYMBOLS: Record<AccountType, SFSymbol> = {
+  CARD: 'creditcard',
+  REGULAR: 'wallet.pass',
+  CASH: 'banknote',
+  SAVINGS: 'building.columns',
+  CRYPTO: 'bitcoinsign.circle',
+  INVESTMENT: 'chart.line.uptrend.xyaxis',
+};
 
-  const handlePressIn = useCallback(() => {
-    press.value = withSpring(1, HERO_CIRCLE_PRESS_IN_SPRING);
-  }, [press]);
+type NavigationTransitionEvent = {
+  data?: {
+    closing?: boolean;
+  };
+};
 
-  const handlePressOut = useCallback(() => {
-    press.value = withSpring(0, HERO_CIRCLE_PRESS_OUT_SPRING);
-  }, [press]);
-
-  const circleAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.1]) }],
-    opacity: interpolate(press.value, [0, 1], [1, 0.72]),
-  }));
-
-  const iconAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(press.value, [0, 1], [1, 0.42]),
-  }));
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      hitSlop={6}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-    >
-      <Animated.View
-        style={[
-          styles.heroCircleButton,
-          { backgroundColor },
-          circleAnimatedStyle,
-        ]}
-      >
-        <Animated.View style={iconAnimatedStyle}>{children}</Animated.View>
-      </Animated.View>
-    </Pressable>
-  );
-});
-
-function formatBalanceDisplay(value: number, currency: string): string {
-  const safeVal = Number.isFinite(value) ? value : 0;
-  const isNegative = safeVal < 0;
-  const absVal = Math.abs(safeVal);
-  const hasFraction = Math.round(absVal * 100) % 100 !== 0;
-  const formatted = absVal.toLocaleString('ru-RU', {
-    minimumFractionDigits: hasFraction ? 2 : 0,
-    maximumFractionDigits: 2,
-  });
-  const symbol = getCurrencySymbol(currency);
-  return `${isNegative ? '− ' : ''}${formatted} ${symbol}`;
-}
-
-function renderAccountTypeIcon(type: AccountType, color: string) {
-  switch (type) {
-    case 'CARD':
-      return <Ionicons name="card" size={18} color={color} />;
-    case 'REGULAR':
-      return <Ionicons name="wallet" size={18} color={color} />;
-    case 'CASH':
-      return <Ionicons name="cash" size={18} color={color} />;
-    case 'SAVINGS':
-      return <FontAwesome6 name="piggy-bank" size={16} color={color} />;
-    case 'CRYPTO':
-      return <FontAwesome6 name="bitcoin-sign" size={16} color={color} />;
-    case 'INVESTMENT':
-      return <Ionicons name="trending-up" size={18} color={color} />;
-  }
-}
-
-const AccountTypePillButton = memo(function AccountTypePillButtonInner({
-  label,
-  icon,
-  textColor,
-  backgroundColor,
-  pressShadeBg,
-  selected,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  textColor: string;
-  backgroundColor: string;
-  pressShadeBg: string;
-  selected: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const press = useSharedValue(0);
-
-  const handlePressIn = useCallback(() => {
-    if (disabled) return;
-    press.value = withSpring(1, ACTION_PRESS_IN_SPRING);
-  }, [disabled, press]);
-
-  const handlePressOut = useCallback(() => {
-    press.value = withSpring(0, ACTION_PRESS_OUT_SPRING);
-  }, [press]);
-
-  const pillAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(press.value, [0, 1], [1, 1.04]) }],
-  }));
-
-  const shadeAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: press.value,
-  }));
-
-  return (
-    <Pressable
-      onPress={disabled ? undefined : onPress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      style={styles.typePillOuter}
-    >
-      <Animated.View
-        style={[
-          styles.typeActionPill,
-          { backgroundColor },
-          pillAnimatedStyle,
-        ]}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.actionPillShade,
-            { backgroundColor: pressShadeBg },
-            shadeAnimatedStyle,
-          ]}
-        />
-        <View style={styles.typeActionIcon}>{icon}</View>
-        <Text
-          style={[styles.typeActionText, { color: textColor }]}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-      </Animated.View>
-    </Pressable>
-  );
-});
+type TransitionAwareNavigator = {
+  addListener?: (
+    eventName: string,
+    listener: (event: NavigationTransitionEvent) => void,
+  ) => () => void;
+  getParent?: () => TransitionAwareNavigator | undefined;
+};
 
 interface AccountFormSnapshot {
   name: string;
@@ -264,19 +140,156 @@ interface DirtyFields {
   color: boolean;
 }
 
-type NavigationTransitionEvent = {
-  data?: {
-    closing?: boolean;
-  };
-};
+function formatBalanceDisplay(value: number, currency: string): string {
+  const safeVal = Number.isFinite(value) ? value : 0;
+  const isNegative = safeVal < 0;
+  const absVal = Math.abs(safeVal);
+  const hasFraction = Math.round(absVal * 100) % 100 !== 0;
+  const formatted = absVal.toLocaleString('ru-RU', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+  const symbol = getCurrencySymbol(currency);
+  return `${isNegative ? '− ' : ''}${formatted} ${symbol}`;
+}
 
-type TransitionAwareNavigator = {
-  addListener?: (
-    eventName: string,
-    listener: (event: NavigationTransitionEvent) => void,
-  ) => () => void;
-  getParent?: () => TransitionAwareNavigator | undefined;
-};
+function renderAccountTypeIcon(type: AccountType, color: string) {
+  switch (type) {
+    case 'CARD':
+      return <Ionicons name="card" size={20} color={color} />;
+    case 'REGULAR':
+      return <Ionicons name="wallet" size={20} color={color} />;
+    case 'CASH':
+      return <Ionicons name="cash" size={20} color={color} />;
+    case 'SAVINGS':
+      return <FontAwesome6 name="piggy-bank" size={17} color={color} />;
+    case 'CRYPTO':
+      return <FontAwesome6 name="bitcoin-sign" size={17} color={color} />;
+    case 'INVESTMENT':
+      return <Ionicons name="trending-up" size={20} color={color} />;
+  }
+}
+
+function resolveAccountHeroColors(
+  rawColor: string,
+  isDark: boolean,
+  fallbackIconColor: string,
+): { circleBg: string; iconColor: string } {
+  const normalized = rawColor.trim().toUpperCase();
+  if (normalized === DEFAULT_ACCOUNT_COLOR && isDark) {
+    return {
+      circleBg: 'rgba(255, 255, 255, 0.12)',
+      iconColor: fallbackIconColor,
+    };
+  }
+  if (/^#[0-9A-F]{6}$/.test(normalized)) {
+    return {
+      circleBg: `${normalized}${isDark ? '26' : '1C'}`,
+      iconColor: normalized,
+    };
+  }
+  return {
+    circleBg: isDark ? 'rgba(255, 255, 255, 0.10)' : '#EAECEF',
+    iconColor: fallbackIconColor,
+  };
+}
+
+interface FloatingTextFieldProps {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  editable?: boolean;
+  maxLength?: number;
+  surfaceBg: string;
+  textColor: string;
+  labelColor: string;
+  clearBtnBg: string;
+  clearIconColor: string;
+  isDark: boolean;
+}
+
+const FloatingTextField = memo(function FloatingTextFieldInner({
+  label,
+  value,
+  onChangeText,
+  editable = true,
+  maxLength,
+  surfaceBg,
+  textColor,
+  labelColor,
+  clearBtnBg,
+  clearIconColor,
+  isDark,
+}: FloatingTextFieldProps) {
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+
+  const isFloated = !editable || focused || value.length > 0;
+  const labelProgress = useSharedValue(isFloated ? 1 : 0);
+
+  useEffect(() => {
+    labelProgress.value = withTiming(isFloated ? 1 : 0, {
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [isFloated, labelProgress]);
+
+  const labelAnimatedStyle = useAnimatedStyle(() => ({
+    top: interpolate(labelProgress.value, [0, 1], [19, 9]),
+    fontSize: interpolate(labelProgress.value, [0, 1], [16, 12]),
+    lineHeight: interpolate(labelProgress.value, [0, 1], [22, 16]),
+  }));
+
+  return (
+    <Pressable
+      onPress={() => {
+        if (editable) inputRef.current?.focus();
+      }}
+      style={[styles.fieldCard, { backgroundColor: surfaceBg }]}
+    >
+      <View style={styles.fieldCol}>
+        <Animated.Text
+          pointerEvents="none"
+          numberOfLines={1}
+          style={[
+            styles.floatingLabel,
+            { color: labelColor },
+            labelAnimatedStyle,
+          ]}
+        >
+          {label}
+        </Animated.Text>
+        <TextInput
+          ref={inputRef}
+          value={value}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          editable={editable}
+          maxLength={maxLength}
+          returnKeyType="done"
+          autoCapitalize="sentences"
+          autoCorrect={false}
+          keyboardAppearance={isDark ? 'dark' : 'light'}
+          accessibilityLabel={label}
+          style={[styles.fieldInput, { color: textColor }]}
+        />
+      </View>
+
+      {editable && value.length > 0 ? (
+        <Pressable
+          onPress={() => onChangeText('')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Очистить ${label.toLowerCase()}`}
+          style={[styles.clearBtn, { backgroundColor: clearBtnBg }]}
+        >
+          <Ionicons name="close" size={14} color={clearIconColor} />
+        </Pressable>
+      ) : null}
+    </Pressable>
+  );
+});
 
 export default function AccountFormModal() {
   const router = useRouter();
@@ -286,13 +299,18 @@ export default function AccountFormModal() {
   const modalPalette = useModalPalette();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const scrollY = useRef(new RNAnimated.Value(0)).current;
   const { mainCurrency } = useMainCurrency();
   const { draft, setAccount, setTargetAccount } = useTransactionDraft();
 
-  const registerAppearancePicker = usePickerSessionStore(s => s.registerAppearancePicker);
-  const registerCurrencyPicker = usePickerSessionStore(s => s.registerCurrencyPicker);
-  const registerBalancePicker = usePickerSessionStore(s => s.registerBalancePicker);
+  const registerAppearancePicker = usePickerSessionStore(
+    s => s.registerAppearancePicker,
+  );
+  const registerCurrencyPicker = usePickerSessionStore(
+    s => s.registerCurrencyPicker,
+  );
+  const registerBalancePicker = usePickerSessionStore(
+    s => s.registerBalancePicker,
+  );
 
   const editId =
     typeof params.id === 'string' && params.id.trim()
@@ -312,50 +330,14 @@ export default function AccountFormModal() {
   }, [editId, isEdit, queryClient]);
 
   const initialBalanceNum =
-    typeof cachedAccount?.balance === 'number' && Number.isFinite(cachedAccount.balance)
+    typeof cachedAccount?.balance === 'number' &&
+    Number.isFinite(cachedAccount.balance)
       ? Math.round(cachedAccount.balance * 100) / 100
       : 0;
 
   const [loading, setLoading] = useState(isEdit && !cachedAccount);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [isNameFocused, setIsNameFocused] = useState(false);
-  const [isSystemKeyboardVisible, setIsSystemKeyboardVisible] = useState(false);
-  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
-  const systemKeyboardProgress = useSharedValue(0);
-  const nameInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-
-  useEffect(() => {
-    systemKeyboardProgress.value = withTiming(isSystemKeyboardVisible ? 1 : 0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [isSystemKeyboardVisible, systemKeyboardProgress]);
-
-  useEffect(() => {
-    const showEvent =
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent =
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, event => {
-      setIsSystemKeyboardVisible(true);
-      if (Platform.OS !== 'ios') {
-        setAndroidKeyboardHeight(event.endCoordinates?.height ?? 0);
-      }
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setIsSystemKeyboardVisible(false);
-      if (Platform.OS !== 'ios') {
-        setAndroidKeyboardHeight(0);
-      }
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const [name, setName] = useState(cachedAccount?.name || '');
   const [type, setType] = useState<AccountType>(cachedAccount?.type || 'CARD');
@@ -378,6 +360,7 @@ export default function AccountFormModal() {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [allowCloseWithoutPrompt, setAllowCloseWithoutPrompt] = useState(false);
   const [isNativeDismissing, setIsNativeDismissing] = useState(false);
+
   const userPickedIconRef = useRef(Boolean(cachedAccount));
   const discardAlertOpenRef = useRef(false);
   const shouldPreventCloseRef = useRef(false);
@@ -434,7 +417,8 @@ export default function AccountFormModal() {
       } catch (e: unknown) {
         if (!active) return;
         if (!cachedAccount) {
-          const msg = e instanceof Error ? e.message : 'Не удалось загрузить счёт.';
+          const msg =
+            e instanceof Error ? e.message : 'Не удалось загрузить счёт.';
           Alert.alert('Ошибка', msg);
           router.back();
         }
@@ -450,7 +434,7 @@ export default function AccountFormModal() {
 
   const handleSelectType = useCallback(
     (nextType: AccountType) => {
-      Haptics.selectionAsync().catch(() => {});
+      void Haptics.selectionAsync().catch(() => {});
       dirtyFieldsRef.current.type = true;
       setType(nextType);
       if (!isEdit && !userPickedIconRef.current) {
@@ -463,6 +447,24 @@ export default function AccountFormModal() {
     },
     [errorText, isEdit],
   );
+
+  const handleAndroidTypePress = useCallback(() => {
+    Alert.alert(
+      'Тип счёта',
+      undefined,
+      [
+        ...ACCOUNT_TYPE_OPTIONS.map(opt => ({
+          text: opt.value === type ? `✓ ${opt.label}` : opt.label,
+          onPress: () => handleSelectType(opt.value),
+        })),
+        { text: 'Отмена', style: 'cancel' as const },
+      ],
+      {
+        cancelable: true,
+        userInterfaceStyle: modalPalette.isDark ? 'dark' : 'light',
+      },
+    );
+  }, [handleSelectType, modalPalette.isDark, type]);
 
   const handleOpenIconPicker = useCallback(() => {
     const sessionId = registerAppearancePicker(picked => {
@@ -510,6 +512,40 @@ export default function AccountFormModal() {
     });
   }, [color, registerAppearancePicker, router]);
 
+  const handleResetToDefaultColor = useCallback(() => {
+    dirtyFieldsRef.current.color = true;
+    setColor(DEFAULT_ACCOUNT_COLOR);
+  }, []);
+
+  const handleAndroidHeroPress = useCallback(() => {
+    const buttons: Array<{
+      text: string;
+      style?: 'default' | 'cancel' | 'destructive';
+      onPress?: () => void;
+    }> = [
+      { text: 'Выбрать иконку', onPress: handleOpenIconPicker },
+      { text: 'Выбрать цвет', onPress: handleOpenColorPicker },
+    ];
+    if (color.trim().toUpperCase() !== DEFAULT_ACCOUNT_COLOR) {
+      buttons.push({
+        text: 'Стандартный цвет',
+        onPress: handleResetToDefaultColor,
+      });
+    }
+    buttons.push({ text: 'Отмена', style: 'cancel' });
+
+    Alert.alert('Оформление счёта', undefined, buttons, {
+      cancelable: true,
+      userInterfaceStyle: modalPalette.isDark ? 'dark' : 'light',
+    });
+  }, [
+    color,
+    handleOpenColorPicker,
+    handleOpenIconPicker,
+    handleResetToDefaultColor,
+    modalPalette.isDark,
+  ]);
+
   const handleOpenCurrencyPicker = useCallback(() => {
     const sessionId = registerCurrencyPicker(pickedCode => {
       dirtyFieldsRef.current.currency = true;
@@ -542,7 +578,15 @@ export default function AccountFormModal() {
         title: isEdit ? 'Текущий баланс' : 'Начальный баланс',
       },
     });
-  }, [balanceValue, currency, errorText, isEdit, registerBalancePicker, router, type]);
+  }, [
+    balanceValue,
+    currency,
+    errorText,
+    isEdit,
+    registerBalancePicker,
+    router,
+    type,
+  ]);
 
   const hasFormDiff =
     name.trim() !== initialSnapshot.name.trim() ||
@@ -756,7 +800,8 @@ export default function AccountFormModal() {
               disableClosePrevention();
               router.back();
             } catch (e: unknown) {
-              const msg = e instanceof Error ? e.message : 'Не удалось удалить счёт';
+              const msg =
+                e instanceof Error ? e.message : 'Не удалось удалить счёт';
               Alert.alert('Ошибка удаления', msg);
             } finally {
               setDeleting(false);
@@ -781,758 +826,629 @@ export default function AccountFormModal() {
   const currencySymbol = getCurrencySymbol(currency);
   const currencyName = getCurrencyName(currency);
   const busy = saving || deleting;
-
   const canSave = !loading && !busy && name.trim().length > 0 && hasChanges;
 
-  const screenTitle = isEdit ? 'Настройка счёта' : 'Настройте счёт';
-  const topHeaderOffset =
-    Platform.OS === 'ios' ? 16 : Math.max(insets.top, 8);
-  const headerHeight = topHeaderOffset + NAV_ROW_HEIGHT;
-  const heroTitlePaddingTop = headerHeight + LIST_TOP_GAP;
-  const heroHeight = heroTitlePaddingTop + 41 + 10 + 44 + 14;
-  const headerFeatherHeight = headerHeight + 36;
-  const bodyScrollThreshold = Math.max(COMPACT_HEADER_END, heroHeight - headerHeight);
-  const headerBackdropStart = Math.max(COMPACT_HEADER_START, bodyScrollThreshold - 28);
-  const headerBackdropEnd = bodyScrollThreshold + 8;
-  const bottomBarPaddingBottom = Math.max(insets.bottom + 14, 28);
+  const { circleBg: heroCircleBg, iconColor: resolvedIconColor } =
+    resolveAccountHeroColors(color, modalPalette.isDark, colors.iconPrimary);
 
-  const [headerOverBody, setHeaderOverBody] = useState(false);
-  const headerOverBodyRef = useRef(false);
-
-  useEffect(() => {
-    const id = scrollY.addListener(({ value }) => {
-      const next = value >= bodyScrollThreshold;
-      if (next !== headerOverBodyRef.current) {
-        headerOverBodyRef.current = next;
-        setHeaderOverBody(next);
-      }
-    });
-    return () => {
-      scrollY.removeListener(id);
-    };
-  }, [bodyScrollThreshold, scrollY]);
-
-  const activeHeaderTintColor =
-    !modalPalette.isDark && headerOverBody ? modalPalette.textPrimary : '#FFFFFF';
-
-  const headerButtons = useMemo(
-    () =>
-      createModalHeaderButtons({
-        tintColor: activeHeaderTintColor,
-        onClose: () => router.back(),
-      }),
-    [activeHeaderTintColor, router],
-  );
-
-  const rightDeleteHeader = useMemo(() => {
-    if (Platform.OS === 'ios') {
-      return {
-        unstable_headerRightItems: () => [
-          {
-            type: 'button' as const,
-            label: 'Удалить',
-            icon: {
-              type: 'sfSymbol' as const,
-              name: 'trash' as const,
-            },
-            disabled: busy,
-            onPress: handleDelete,
-          },
-        ],
-      };
-    }
-    return {
-      headerRight: () => (
-        <Pressable
-          onPress={handleDelete}
-          disabled={busy}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Удалить счёт"
-          style={[styles.headerIconBtn, busy && styles.buttonBusy]}
-        >
-          <Ionicons name="trash-outline" size={22} color={activeHeaderTintColor} />
-        </Pressable>
-      ),
-    };
-  }, [activeHeaderTintColor, busy, handleDelete]);
-
-  const heroTitleOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [1, 0],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const heroTitleScale = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [1, 0.94],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const heroTitleTranslateY = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [LARGE_TITLE_FADE_START, LARGE_TITLE_FADE_END],
-        outputRange: [0, -6],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const compactHeaderOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [COMPACT_HEADER_START, COMPACT_HEADER_END],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const compactHeaderTranslateY = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [COMPACT_HEADER_START, COMPACT_HEADER_END],
-        outputRange: [-10, 0],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
-
-  const topBackdropOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [headerBackdropStart, headerBackdropEnd],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [headerBackdropEnd, headerBackdropStart, scrollY],
-  );
-
-  const compactTitleLightOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [headerBackdropStart, headerBackdropEnd],
-        outputRange: [1, 0],
-        extrapolate: 'clamp',
-      }),
-    [headerBackdropEnd, headerBackdropStart, scrollY],
-  );
-
-  const compactTitleDarkOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [headerBackdropStart, headerBackdropEnd],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [headerBackdropEnd, headerBackdropStart, scrollY],
-  );
-
-  const topHeaderBlurTint = modalPalette.isDark ? 'dark' : 'light';
-  const topHeaderBlurBands = useMemo(
-    () => [
-      { key: 'hb1', height: Math.max(0, headerHeight - 24), intensity: 18 },
-      { key: 'hb2', height: Math.max(0, headerHeight - 14), intensity: 15 },
-      { key: 'hb3', height: Math.max(0, headerHeight - 5), intensity: 12 },
-      { key: 'hb4', height: headerHeight + 2, intensity: 9 },
-      { key: 'hb5', height: headerHeight + 9, intensity: 6 },
-      { key: 'hb6', height: headerHeight + 15, intensity: 4 },
-      { key: 'hb7', height: headerHeight + 20, intensity: 2 },
-      { key: 'hb8', height: headerHeight + 24, intensity: 1 },
-    ],
-    [headerHeight],
-  );
-  const topHeaderVeilColors = useMemo<
-    [string, string, string, string, string, string, string, string]
-  >(
-    () =>
-      modalPalette.isDark
-        ? [
-            'rgba(28, 28, 30, 0.90)',
-            'rgba(28, 28, 30, 0.78)',
-            'rgba(28, 28, 30, 0.56)',
-            'rgba(28, 28, 30, 0.34)',
-            'rgba(28, 28, 30, 0.16)',
-            'rgba(28, 28, 30, 0.06)',
-            'rgba(28, 28, 30, 0.02)',
-            'rgba(28, 28, 30, 0)',
-          ]
-        : [
-            'rgba(247, 247, 247, 0.90)',
-            'rgba(247, 247, 247, 0.78)',
-            'rgba(247, 247, 247, 0.56)',
-            'rgba(247, 247, 247, 0.34)',
-            'rgba(247, 247, 247, 0.16)',
-            'rgba(247, 247, 247, 0.06)',
-            'rgba(247, 247, 247, 0.02)',
-            'rgba(247, 247, 247, 0)',
-          ],
-    [modalPalette.isDark],
-  );
-  const androidHeaderVeilColors = useMemo<
-    [string, string, string, string, string, string]
-  >(
-    () =>
-      modalPalette.isDark
-        ? [
-            'rgba(28, 28, 30, 0.98)',
-            'rgba(28, 28, 30, 0.94)',
-            'rgba(28, 28, 30, 0.72)',
-            'rgba(28, 28, 30, 0.34)',
-            'rgba(28, 28, 30, 0.08)',
-            'rgba(28, 28, 30, 0)',
-          ]
-        : [
-            'rgba(247, 247, 247, 0.98)',
-            'rgba(247, 247, 247, 0.94)',
-            'rgba(247, 247, 247, 0.72)',
-            'rgba(247, 247, 247, 0.34)',
-            'rgba(247, 247, 247, 0.08)',
-            'rgba(247, 247, 247, 0)',
-          ],
-    [modalPalette.isDark],
-  );
-
-  const heroActionBg = colors.isDark
-    ? HERO_CONTROL_SURFACE.backgroundDark
-    : HERO_CONTROL_SURFACE.backgroundLight;
-
-  const isNameLabelFloated = isNameFocused || name.length > 0;
-  const nameLabelProgress = useSharedValue(isNameLabelFloated ? 1 : 0);
-
-  useEffect(() => {
-    nameLabelProgress.value = withTiming(isNameLabelFloated ? 1 : 0, {
-      duration: 180,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [isNameLabelFloated, nameLabelProgress]);
-
-  const nameLabelAnimatedStyle = useAnimatedStyle(() => ({
-    top: interpolate(nameLabelProgress.value, [0, 1], [19, 9]),
-    fontSize: interpolate(nameLabelProgress.value, [0, 1], [16, 12]),
-    lineHeight: interpolate(nameLabelProgress.value, [0, 1], [22, 16]),
-  }));
-
-  const nameInputSurfaceBg = modalPalette.isDark
+  const inputSurfaceBg = modalPalette.isDark
     ? modalPalette.blockElevated
     : '#EAECEF';
   const clearBtnBg = modalPalette.isDark
     ? 'rgba(255, 255, 255, 0.22)'
     : '#B8BCC4';
   const clearIconColor = modalPalette.isDark ? '#1C1C1E' : '#FFFFFF';
+  const colorDotBorder = modalPalette.isDark
+    ? 'rgba(255, 255, 255, 0.24)'
+    : 'rgba(15, 23, 42, 0.16)';
+  const underlineDefaultColor = colors.isDark
+    ? 'rgba(255, 255, 255, 0.42)'
+    : 'rgba(15, 23, 42, 0.45)';
 
-  const unselectedPillBg = modalPalette.isDark
-    ? modalPalette.blockElevated
-    : '#E6E6E6';
-  const selectedPillBg = modalPalette.isDark ? '#FFFFFF' : '#1C1C1E';
-  const unselectedPillText = modalPalette.textPrimary;
-  const selectedPillText = modalPalette.isDark ? '#121417' : '#FFFFFF';
-  const pressShadeBg = modalPalette.isDark
-    ? 'rgba(0, 0, 0, 0.22)'
-    : 'rgba(0, 0, 0, 0.10)';
-
+  const bottomBarPaddingBottom = Math.max(insets.bottom, 16) + 8;
+  const bottomBlurHeight = 38 + 6 + 54 + bottomBarPaddingBottom;
+  const scrollBottomPadding =
+    Platform.OS === 'ios'
+      ? Math.max(54 + bottomBarPaddingBottom - insets.bottom + 14, 72)
+      : 54 + bottomBarPaddingBottom + 14;
   const ctaLabel = isEdit
     ? saving
       ? 'Сохраняем...'
       : deleting
         ? 'Удаляем...'
-        : 'Сохранить'
+        : 'Сохранить счёт'
     : saving
       ? 'Создаём...'
       : 'Создать счёт';
-  const dockClearance = 60 + bottomBarPaddingBottom;
-  const bottomBlurHeight = 38 + 12 + 54 + bottomBarPaddingBottom;
-  const bottomSpacerAnimatedStyle = useAnimatedStyle(() => ({
-    height: (1 - systemKeyboardProgress.value) * dockClearance,
-  }));
+
+  const headerButtons = useMemo(
+    () =>
+      createModalHeaderButtons({
+        tintColor: modalPalette.textPrimary,
+        onClose: () => router.back(),
+      }),
+    [modalPalette.textPrimary, router],
+  );
 
   return (
-    <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
-      <StatusBar barStyle="light-content" />
+    <View
+      style={[styles.container, { backgroundColor: modalPalette.background }]}
+    >
+      <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
       <Stack.Screen
         options={{
-          title: '',
+          title: isEdit ? 'Счёт' : 'Новый счёт',
           headerShown: true,
           headerTransparent: true,
           headerShadowVisible: false,
-          headerTintColor: activeHeaderTintColor,
+          headerTintColor: modalPalette.textPrimary,
+          headerTitleStyle: {
+            ...MODAL_TYPOGRAPHY.headerTitle,
+            color: modalPalette.textPrimary,
+          },
           ...headerButtons,
-          ...(isEdit ? rightDeleteHeader : {}),
         }}
-      />
-
-      <AccountHeroBackdrop
-        scrollY={scrollY}
-        color={color}
-        height={HERO_BACKDROP_HEIGHT}
-        fadeDistance={420}
-        minOpacity={0.22}
-        animateShimmer
       />
 
       {loading ? (
         <ScrollView
-          style={styles.flex}
-          contentContainerStyle={styles.scrollContent}
-          contentInsetAdjustmentBehavior="never"
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: Platform.OS === 'ios' ? 12 : insets.top + 56 + 12,
+              paddingBottom: Math.max(insets.bottom + 24, 36),
+            },
+          ]}
+          contentInsetAdjustmentBehavior="automatic"
           showsVerticalScrollIndicator={false}
         >
-          <CrudFormSkeleton variant="account" topPadding={headerHeight} />
+          <CrudFormSkeleton variant="category" />
         </ScrollView>
       ) : (
-        <View style={styles.flex}>
-          <RNAnimated.ScrollView
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
             style={styles.flex}
-            contentContainerStyle={styles.scrollContent}
-            contentInsetAdjustmentBehavior="never"
-            automaticallyAdjustKeyboardInsets
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            contentContainerStyle={[
+              styles.content,
+              {
+                paddingTop: Platform.OS === 'ios' ? 12 : insets.top + 56 + 12,
+                paddingBottom: scrollBottomPadding,
+              },
+            ]}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardDismissMode={
+              Platform.OS === 'ios' ? 'interactive' : 'on-drag'
+            }
             keyboardShouldPersistTaps="handled"
-            indicatorStyle={modalPalette.isDark ? 'white' : 'black'}
-            scrollIndicatorInsets={{ top: headerHeight, bottom: dockClearance }}
-            alwaysBounceVertical
-            bounces
-            scrollEventThrottle={16}
-            onScroll={RNAnimated.event(
-              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-              { useNativeDriver: true },
-            )}
+            indicatorStyle={colors.isDark ? 'white' : 'black'}
           >
-            {/* Hero gradient header */}
-            <View style={[styles.heroContainer, { height: heroHeight }]}>
-
-              <RNAnimated.View
-                style={[
-                  styles.heroTitleWrap,
-                  {
-                    paddingTop: heroTitlePaddingTop,
-                    opacity: heroTitleOpacity,
-                    transform: [
-                      { scale: heroTitleScale },
-                      { translateY: heroTitleTranslateY },
-                    ],
-                  },
-                ]}
-              >
-                <Text
-                  style={styles.heroTitle}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                >
-                  {screenTitle}
-                </Text>
-              </RNAnimated.View>
-
-              <View style={styles.paletteAnchor}>
-                <HeroCircleActionButton
-                  onPress={handleOpenIconPicker}
-                  accessibilityLabel="Выбрать иконку счёта"
-                  backgroundColor={heroActionBg}
+            {/* Hero account emblem */}
+            <View style={styles.heroSection}>
+              <View style={styles.heroHost}>
+                <View
+                  style={[
+                    styles.heroCircle,
+                    { backgroundColor: heroCircleBg },
+                  ]}
                 >
                   <CategoryIcon
                     name={icon}
-                    color={HERO_CONTROL_SURFACE.foreground}
+                    color={resolvedIconColor}
                     backgroundColor="transparent"
                     fallbackColor="transparent"
-                    size={34}
+                    size={56}
                   />
-                </HeroCircleActionButton>
-
-                <HeroCircleActionButton
-                  onPress={handleOpenColorPicker}
-                  accessibilityLabel="Выбрать цвет счёта"
-                  backgroundColor={heroActionBg}
-                >
-                  <Ionicons
-                    name="color-palette"
-                    size={20}
-                    color={HERO_CONTROL_SURFACE.foreground}
-                  />
-                </HeroCircleActionButton>
-              </View>
-            </View>
-
-            {/* Form body */}
-            <View
-              style={[
-                styles.bodySection,
-                {
-                  backgroundColor: modalPalette.background,
-                  paddingBottom: 16 + androidKeyboardHeight,
-                },
-              ]}
-            >
-              {/* Name input card */}
-              <Pressable
-                onPress={() => {
-                  if (!busy) nameInputRef.current?.focus();
-                }}
-                style={[
-                  styles.nameCard,
-                  { backgroundColor: nameInputSurfaceBg },
-                ]}
-              >
-                <View style={styles.nameFieldCol}>
-                  <Animated.Text
-                    pointerEvents="none"
-                    numberOfLines={1}
-                    style={[
-                      styles.nameFloatingLabel,
-                      { color: modalPalette.textSecondary },
-                      nameLabelAnimatedStyle,
-                    ]}
-                  >
-                    Название счёта
-                  </Animated.Text>
-                  <TextInput
-                    ref={nameInputRef}
-                    value={name}
-                    onChangeText={val => {
-                      dirtyFieldsRef.current.name = true;
-                      setName(val);
-                      if (errorText) setErrorText(null);
-                    }}
-                    onFocus={() => setIsNameFocused(true)}
-                    onBlur={() => setIsNameFocused(false)}
-                    maxLength={50}
-                    returnKeyType="done"
-                    editable={!busy}
-                    accessibilityLabel="Название счёта"
-                    style={[
-                      styles.nameInput,
-                      { color: modalPalette.textPrimary },
-                    ]}
-                  />
-                </View>
-
-                {name.length > 0 && !busy ? (
-                  <Pressable
-                    onPress={() => {
-                      dirtyFieldsRef.current.name = true;
-                      setName('');
-                      if (errorText) setErrorText(null);
-                    }}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Очистить название"
-                    style={[
-                      styles.clearBtn,
-                      { backgroundColor: clearBtnBg },
-                    ]}
-                  >
-                    <Ionicons name="close" size={14} color={clearIconColor} />
-                  </Pressable>
-                ) : null}
-              </Pressable>
-
-              {/* Currency section */}
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  { color: modalPalette.textPrimary },
-                ]}
-              >
-                Валюта
-              </Text>
-              <TouchableOpacity
-                activeOpacity={0.82}
-                disabled={busy}
-                onPress={handleOpenCurrencyPicker}
-                accessibilityRole="button"
-                accessibilityLabel={`Валюта: ${currency}, ${currencyName}. Нажмите, чтобы изменить`}
-                style={[
-                  styles.infoCard,
-                  {
-                    backgroundColor: modalPalette.block,
-                    borderColor: modalPalette.blockBorder,
-                  },
-                ]}
-              >
-                <CountryFlagIcon
-                  currencyCode={currency}
-                  size={40}
-                  backgroundColor={colors.iconSurface}
-                  fallbackText={currencySymbol}
-                  fallbackTextStyle={[
-                    styles.currencyFallbackSymbol,
-                    { color: modalPalette.textPrimary },
-                  ]}
-                  style={styles.currencyFlagIcon}
-                />
-
-                <View style={styles.infoTextCol}>
-                  <Text
-                    style={[
-                      styles.infoTitle,
-                      { color: modalPalette.textPrimary },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {currency}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.infoSubtitle,
-                      { color: modalPalette.textSecondary },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {currencyName}
-                  </Text>
                 </View>
 
                 <View
-                  style={[
-                    styles.changePill,
-                    { backgroundColor: unselectedPillBg },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.changePillText,
-                      { color: modalPalette.textPrimary },
-                    ]}
-                  >
-                    Изменить
-                  </Text>
-                </View>
-              </TouchableOpacity>
-
-              {/* Balance section */}
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  styles.sectionTitleSpacing,
-                  { color: modalPalette.textPrimary },
-                ]}
-              >
-                {isEdit ? 'Текущий баланс' : 'Начальный баланс'}
-              </Text>
-              <TouchableOpacity
-                activeOpacity={0.82}
-                disabled={busy}
-                onPress={handleOpenBalanceInput}
-                accessibilityRole="button"
-                accessibilityLabel={`${isEdit ? 'Текущий баланс' : 'Начальный баланс'}: ${formatBalanceDisplay(balanceValue, currency)}. Нажмите, чтобы изменить`}
-                style={[
-                  styles.infoCard,
-                  {
-                    backgroundColor: modalPalette.block,
-                    borderColor: modalPalette.blockBorder,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.infoIconCircle,
-                    { backgroundColor: colors.iconSurface },
-                  ]}
-                >
-                  <Ionicons
-                    name="wallet-outline"
-                    size={20}
-                    color={modalPalette.textPrimary}
-                  />
-                </View>
-
-                <View style={styles.infoTextCol}>
-                  <Text
-                    style={[
-                      styles.infoBalanceValue,
-                      { color: modalPalette.textPrimary },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {formatBalanceDisplay(balanceValue, currency)}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.infoSubtitle,
-                      { color: modalPalette.textSecondary },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {isEdit
-                      ? 'Текущий остаток на счёте'
-                      : 'Стартовая сумма на счёте'}
-                  </Text>
-                </View>
-
-                <View
-                  style={[
-                    styles.changePill,
-                    { backgroundColor: unselectedPillBg },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.changePillText,
-                      { color: modalPalette.textPrimary },
-                    ]}
-                  >
-                    Изменить
-                  </Text>
-                </View>
-              </TouchableOpacity>
-
-              {/* Account type section */}
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  styles.sectionTitleSpacing,
-                  { color: modalPalette.textPrimary },
-                ]}
-              >
-                Тип счёта
-              </Text>
-              <View style={styles.typeActionsGrid}>
-                {ACCOUNT_TYPE_OPTIONS.map(opt => {
-                  const selected = opt.value === type;
-                  const pillBg = selected ? selectedPillBg : unselectedPillBg;
-                  const pillTextColor = selected
-                    ? selectedPillText
-                    : unselectedPillText;
-                  return (
-                    <AccountTypePillButton
-                      key={opt.value}
-                      label={opt.label}
-                      icon={renderAccountTypeIcon(opt.value, pillTextColor)}
-                      textColor={pillTextColor}
-                      backgroundColor={pillBg}
-                      pressShadeBg={pressShadeBg}
-                      selected={selected}
-                      disabled={busy}
-                      onPress={() => handleSelectType(opt.value)}
-                    />
-                  );
-                })}
-              </View>
-
-              {errorText ? (
-                <Text style={[styles.errorText, { color: colors.danger }]}>
-                  {errorText}
-                </Text>
-              ) : null}
-
-              <Animated.View style={bottomSpacerAnimatedStyle} />
-            </View>
-          </RNAnimated.ScrollView>
-
-          {/* Progressive frosted top header backdrop */}
-          <RNAnimated.View
-            pointerEvents="none"
-            style={[
-              styles.topHeaderOverlay,
-              {
-                height: headerFeatherHeight,
-                opacity: topBackdropOpacity,
-              },
-            ]}
-          >
-            {Platform.OS === 'ios' ? (
-              <>
-                {topHeaderBlurBands.map(band => (
-                  <BlurView
-                    key={band.key}
-                    intensity={band.intensity}
-                    tint={topHeaderBlurTint}
-                    pointerEvents="none"
-                    style={[styles.topHeaderBlurFill, { height: band.height }]}
-                  />
-                ))}
-                <LinearGradient
                   pointerEvents="none"
-                  colors={topHeaderVeilColors}
-                  locations={[0, 0.32, 0.50, 0.64, 0.76, 0.86, 0.94, 1]}
-                  style={[styles.topHeaderBlurFill, { height: headerFeatherHeight }]}
-                />
-              </>
-            ) : (
-              <LinearGradient
-                pointerEvents="none"
-                colors={androidHeaderVeilColors}
-                locations={[0, 0.45, 0.66, 0.80, 0.91, 1]}
-                style={[styles.topHeaderBlurFill, { height: headerFeatherHeight }]}
-              />
-            )}
-          </RNAnimated.View>
-
-          {/* Compact centered header title revealed on scroll */}
-          <RNAnimated.View
-            pointerEvents="none"
-            style={[
-              styles.compactHeaderOverlay,
-              {
-                paddingTop: topHeaderOffset,
-                height: headerHeight,
-                opacity: compactHeaderOpacity,
-                transform: [{ translateY: compactHeaderTranslateY }],
-              },
-            ]}
-          >
-            {modalPalette.isDark ? (
-              <Text
-                style={[styles.compactTitle, { color: '#FFFFFF' }]}
-                numberOfLines={1}
-              >
-                {screenTitle}
-              </Text>
-            ) : (
-              <View style={styles.compactTitleStack}>
-                <RNAnimated.Text
                   style={[
-                    styles.compactTitle,
-                    { color: '#FFFFFF', opacity: compactTitleLightOpacity },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {screenTitle}
-                </RNAnimated.Text>
-                <RNAnimated.Text
-                  style={[
-                    styles.compactTitle,
-                    styles.compactTitleDarkLayer,
+                    styles.heroBadge,
                     {
-                      color: modalPalette.textPrimary,
-                      opacity: compactTitleDarkOpacity,
+                      backgroundColor: modalPalette.isDark
+                        ? '#FFFFFF'
+                        : '#1C1C1E',
+                      borderColor: modalPalette.background,
                     },
                   ]}
-                  numberOfLines={1}
                 >
-                  {screenTitle}
-                </RNAnimated.Text>
-              </View>
-            )}
-          </RNAnimated.View>
+                  <Ionicons
+                    name="pencil"
+                    size={14}
+                    color={modalPalette.isDark ? '#1C1C1E' : '#FFFFFF'}
+                  />
+                </View>
 
-          {/* Bottom pinned CTA */}
-          <View
-            pointerEvents={isSystemKeyboardVisible ? 'none' : 'box-none'}
-            style={[
-              styles.bottomDock,
-              { paddingBottom: bottomBarPaddingBottom },
-            ]}
-          >
-            <BottomFeatheredBlur height={bottomBlurHeight} />
-            <ModalPrimaryButton
-              label={ctaLabel}
-              onPress={handleSave}
-              disabled={!canSave}
-              accessibilityLabel={ctaLabel}
-            />
-          </View>
-        </View>
+                {Platform.OS === 'ios' ? (
+                  <Host
+                    colorScheme={colors.isDark ? 'dark' : 'light'}
+                    ignoreSafeArea="all"
+                    style={StyleSheet.absoluteFill}
+                  >
+                    <Menu
+                      label={
+                        <Capsule
+                          modifiers={[
+                            frame({ maxWidth: Infinity, maxHeight: Infinity }),
+                            opacity(0.01),
+                            contentShape(shapes.capsule()),
+                          ]}
+                        />
+                      }
+                    >
+                      <SwiftUIButton
+                        label="Выбрать иконку"
+                        systemImage="square.grid.2x2"
+                        onPress={handleOpenIconPicker}
+                      />
+                      <SwiftUIButton
+                        label="Выбрать цвет"
+                        systemImage="paintpalette"
+                        onPress={handleOpenColorPicker}
+                      />
+                      {color.trim().toUpperCase() !== DEFAULT_ACCOUNT_COLOR ? (
+                        <SwiftUIButton
+                          label="Стандартный цвет"
+                          systemImage="arrow.counterclockwise"
+                          onPress={handleResetToDefaultColor}
+                        />
+                      ) : null}
+                    </Menu>
+                  </Host>
+                ) : (
+                  <Pressable
+                    onPress={handleAndroidHeroPress}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityLabel="Изменить оформление счёта"
+                    style={StyleSheet.absoluteFill}
+                  />
+                )}
+              </View>
+            </View>
+
+            <View style={styles.formStack}>
+              {/* Floating label name input */}
+              <View style={styles.fieldBlock}>
+                <FloatingTextField
+                  label="Название счёта"
+                  value={name}
+                  onChangeText={val => {
+                    dirtyFieldsRef.current.name = true;
+                    setName(val);
+                    if (errorText) setErrorText(null);
+                  }}
+                  editable={!busy}
+                  maxLength={50}
+                  surfaceBg={inputSurfaceBg}
+                  textColor={modalPalette.textPrimary}
+                  labelColor={modalPalette.textSecondary}
+                  clearBtnBg={clearBtnBg}
+                  clearIconColor={clearIconColor}
+                  isDark={colors.isDark}
+                />
+                {errorText ? (
+                  <Text style={[styles.errorText, { color: colors.danger }]}>
+                    {errorText}
+                  </Text>
+                ) : null}
+              </View>
+
+              {/* Card 1: Balance (standalone) */}
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: modalPalette.block,
+                    borderColor: modalPalette.blockBorder,
+                  },
+                ]}
+              >
+                <Pressable
+                  onPress={handleOpenBalanceInput}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${isEdit ? 'Текущий баланс' : 'Начальный баланс'}: ${formatBalanceDisplay(balanceValue, currency)}`}
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.rowIconSlot}>
+                    <Ionicons
+                      name="wallet-outline"
+                      size={20}
+                      color={modalPalette.textPrimary}
+                    />
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        { color: modalPalette.textPrimary },
+                      ]}
+                    >
+                      {isEdit ? 'Текущий баланс' : 'Начальный баланс'}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.rowSubtitle,
+                        { color: modalPalette.textSecondary },
+                      ]}
+                    >
+                      {isEdit
+                        ? 'Текущий остаток на счёте'
+                        : 'Стартовая сумма на счёте'}
+                    </Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <View
+                      style={[
+                        styles.valueUnderlineWrap,
+                        { borderBottomColor: underlineDefaultColor },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.65}
+                        style={[
+                          styles.balanceValue,
+                          { color: modalPalette.textPrimary },
+                        ]}
+                      >
+                        {formatBalanceDisplay(balanceValue, currency)}
+                      </Text>
+                    </View>
+                  </View>
+                </Pressable>
+              </View>
+
+              {/* Card 2: Currency & Account type */}
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: modalPalette.block,
+                    borderColor: modalPalette.blockBorder,
+                  },
+                ]}
+              >
+                {/* Row 1: Currency */}
+                <Pressable
+                  onPress={handleOpenCurrencyPicker}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Валюта: ${currency}, ${currencyName}`}
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.rowIconSlot}>
+                    <Ionicons
+                      name="globe-outline"
+                      size={20}
+                      color={modalPalette.textPrimary}
+                    />
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        { color: modalPalette.textPrimary },
+                      ]}
+                    >
+                      Валюта
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.rowSubtitle,
+                        { color: modalPalette.textSecondary },
+                      ]}
+                    >
+                      {`${currency} · ${currencyName}`}
+                    </Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <CountryFlagIcon
+                      currencyCode={currency}
+                      size={34}
+                      backgroundColor={colors.iconSurface}
+                      fallbackText={currencySymbol}
+                      fallbackTextStyle={[
+                        styles.currencyFallbackSymbol,
+                        { color: modalPalette.textPrimary },
+                      ]}
+                    />
+                  </View>
+                </Pressable>
+
+                {/* Row 2: Account type */}
+                <View style={styles.row}>
+                  <View style={styles.rowIconSlot}>
+                    {renderAccountTypeIcon(type, modalPalette.textPrimary)}
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        { color: modalPalette.textPrimary },
+                      ]}
+                    >
+                      Тип счёта
+                    </Text>
+                    <Text
+                      style={[
+                        styles.rowSubtitle,
+                        { color: modalPalette.textSecondary },
+                      ]}
+                    >
+                      Категория учёта счёта
+                    </Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    {Platform.OS === 'ios' ? (
+                      <Host
+                        matchContents
+                        alignment="trailing"
+                        colorScheme={colors.isDark ? 'dark' : 'light'}
+                        ignoreSafeArea="all"
+                      >
+                        <Menu
+                          label={
+                            <HStack spacing={4} alignment="center">
+                              <SwiftUIText
+                                modifiers={[
+                                  font({ size: 16, weight: 'medium' }),
+                                  foregroundStyle(modalPalette.textPrimary),
+                                ]}
+                              >
+                                {ACCOUNT_TYPE_LABELS[type]}
+                              </SwiftUIText>
+                              <SwiftUIImage
+                                systemName="chevron.up.chevron.down"
+                                size={12}
+                                color={modalPalette.textPrimary}
+                              />
+                            </HStack>
+                          }
+                        >
+                          {ACCOUNT_TYPE_OPTIONS.map(opt => (
+                            <Toggle
+                              key={opt.value}
+                              label={opt.label}
+                              systemImage={ACCOUNT_TYPE_SF_SYMBOLS[opt.value]}
+                              isOn={opt.value === type}
+                              onIsOnChange={() => handleSelectType(opt.value)}
+                            />
+                          ))}
+                        </Menu>
+                      </Host>
+                    ) : (
+                      <Pressable
+                        onPress={handleAndroidTypePress}
+                        disabled={busy}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Тип счёта: ${ACCOUNT_TYPE_LABELS[type]}`}
+                        style={({ pressed }) => [
+                          styles.typeValueWrap,
+                          pressed && styles.rowPressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.typeValueText,
+                            { color: modalPalette.textPrimary },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {ACCOUNT_TYPE_LABELS[type]}
+                        </Text>
+                        <Ionicons
+                          name="chevron-expand"
+                          size={16}
+                          color={modalPalette.textPrimary}
+                        />
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              </View>
+
+              {/* Card 3: Appearance */}
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: modalPalette.block,
+                    borderColor: modalPalette.blockBorder,
+                  },
+                ]}
+              >
+                <Pressable
+                  onPress={handleOpenIconPicker}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Иконка"
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.rowIconSlot}>
+                    <Ionicons
+                      name="shapes"
+                      size={20}
+                      color={modalPalette.textPrimary}
+                    />
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        { color: modalPalette.textPrimary },
+                      ]}
+                    >
+                      Иконка
+                    </Text>
+                    <Text
+                      style={[
+                        styles.rowSubtitle,
+                        { color: modalPalette.textSecondary },
+                      ]}
+                    >
+                      Настроить значок счёта
+                    </Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <View
+                      style={[
+                        styles.iconPreviewCircle,
+                        { backgroundColor: heroCircleBg },
+                      ]}
+                    >
+                      <CategoryIcon
+                        name={icon}
+                        color={resolvedIconColor}
+                        backgroundColor="transparent"
+                        fallbackColor="transparent"
+                        size={28}
+                      />
+                    </View>
+                  </View>
+                </Pressable>
+
+                <Pressable
+                  onPress={handleOpenColorPicker}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Цвет"
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.rowIconSlot}>
+                    <Ionicons
+                      name="color-palette"
+                      size={20}
+                      color={modalPalette.textPrimary}
+                    />
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        { color: modalPalette.textPrimary },
+                      ]}
+                    >
+                      Цвет
+                    </Text>
+                    <Text
+                      style={[
+                        styles.rowSubtitle,
+                        { color: modalPalette.textSecondary },
+                      ]}
+                    >
+                      {getCategoryColorLabel(color)}
+                    </Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <View
+                      style={[
+                        styles.colorPreviewDot,
+                        {
+                          backgroundColor: color,
+                          borderColor: colorDotBorder,
+                        },
+                      ]}
+                    />
+                  </View>
+                </Pressable>
+              </View>
+
+              {/* Card 3: Delete action (edit mode) */}
+              {isEdit ? (
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: modalPalette.block,
+                      borderColor: modalPalette.blockBorder,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={handleDelete}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityLabel="Удалить счёт"
+                    style={({ pressed }) => [
+                      styles.row,
+                      pressed && styles.rowPressed,
+                      busy && styles.rowDisabled,
+                    ]}
+                  >
+                    <View style={styles.rowIconSlot}>
+                      <Ionicons
+                        name="trash-outline"
+                        size={20}
+                        color={colors.danger}
+                      />
+                    </View>
+                    <View style={styles.rowTextCol}>
+                      <Text
+                        style={[styles.rowTitle, { color: colors.danger }]}
+                      >
+                        Удалить счёт
+                      </Text>
+                      <Text
+                        style={[
+                          styles.rowSubtitle,
+                          { color: modalPalette.textSecondary },
+                        ]}
+                      >
+                        Счёт будет удалён без возможности восстановления
+                      </Text>
+                    </View>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
+
+      {!loading ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.bottomBar,
+            { paddingBottom: bottomBarPaddingBottom },
+          ]}
+        >
+          <BottomFeatheredBlur
+            height={bottomBlurHeight}
+            bottomOffset={-bottomBarPaddingBottom}
+          />
+          <ModalPrimaryButton
+            label={ctaLabel}
+            onPress={() => {
+              void handleSave();
+            }}
+            disabled={!canSave}
+            loading={saving}
+            accessibilityLabel={ctaLabel}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1544,112 +1460,67 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scrollContent: {
-    flexGrow: 1,
-  },
-  heroContainer: {
-    width: '100%',
+  content: {
     paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
+  },
+  heroSection: {
+    alignItems: 'center',
+    marginTop: 6,
+    marginBottom: 22,
+  },
+  heroHost: {
+    width: 100,
+    height: 100,
     position: 'relative',
   },
-  headerIconBtn: {
-    width: 36,
-    height: 36,
+  heroCircle: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 18,
   },
-  heroTitleWrap: {
-    transformOrigin: 'left center',
+  heroBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroTitle: {
+  formStack: {
+    gap: 14,
+  },
+  fieldBlock: {
+    gap: 6,
+  },
+  errorText: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 34,
-    lineHeight: 41,
-    fontWeight: '700',
-    letterSpacing: 0.37,
-    color: '#FFFFFF',
+    fontSize: 13,
+    lineHeight: 17,
+    letterSpacing: -0.08,
+    paddingHorizontal: 16,
   },
-  topHeaderOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-  },
-  topHeaderBlurFill: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  compactHeaderOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 11,
-    paddingHorizontal: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactTitleStack: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactTitle: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '600',
-    letterSpacing: -0.43,
-  },
-  compactTitleDarkLayer: {
-    position: 'absolute',
-  },
-  paletteAnchor: {
-    position: 'absolute',
-    right: SCREEN_HORIZONTAL_PADDING,
-    bottom: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  heroCircleButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  bodySection: {
-    flexGrow: 1,
-    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
-    paddingTop: 18,
-  },
-  nameCard: {
+  fieldCard: {
     borderRadius: 16,
     paddingHorizontal: 16,
     height: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 18,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  nameFieldCol: {
+  fieldCol: {
     flex: 1,
     minWidth: 0,
     height: '100%',
     position: 'relative',
     justifyContent: 'center',
   },
-  nameFloatingLabel: {
+  floatingLabel: {
     position: 'absolute',
     left: 0,
     right: 0,
@@ -1657,7 +1528,7 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     letterSpacing: -0.2,
   },
-  nameInput: {
+  fieldInput: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
     lineHeight: 22,
@@ -1676,121 +1547,113 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 10,
   },
-  typeActionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  typePillOuter: {
-    width: '48.8%',
-    marginBottom: 10,
-    borderRadius: 22,
-  },
-  typeActionPill: {
-    height: 44,
-    borderRadius: 22,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  actionPillShade: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 22,
-  },
-  typeActionIcon: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8,
-  },
-  typeActionText: {
-    ...MODAL_TYPOGRAPHY.secondaryMedium,
-    letterSpacing: -0.2,
-  },
-  sectionTitle: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '600',
-    letterSpacing: -0.35,
-    marginBottom: 10,
-  },
-  sectionTitleSpacing: {
-    marginTop: 18,
-  },
-  infoCard: {
-    borderRadius: 20,
+  card: {
+    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
+    overflow: 'hidden',
+    paddingVertical: 8,
   },
-  infoIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    gap: 16,
+    position: 'relative',
+  },
+  rowPressed: {
+    opacity: 0.78,
+  },
+  rowDisabled: {
+    opacity: 0.45,
+  },
+  rowIconSlot: {
+    width: 24,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    flexShrink: 0,
   },
-  currencyFlagIcon: {
-    marginRight: 12,
+  rowTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowTitle: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '500',
+    letterSpacing: -0.31,
+  },
+  rowSubtitle: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '400',
+    letterSpacing: -0.15,
+    marginTop: 1,
+  },
+  rowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  typeValueWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingLeft: 8,
+  },
+  typeValueText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '500',
+    letterSpacing: -0.31,
   },
   currencyFallbackSymbol: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '600',
   },
-  infoTextCol: {
-    flex: 1,
-    minWidth: 0,
-    marginRight: 10,
+  valueUnderlineWrap: {
+    maxWidth: 148,
+    paddingBottom: 2,
+    borderBottomWidth: 1,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
-  infoTitle: {
-    ...MODAL_TYPOGRAPHY.rowTitleMedium,
-  },
-  infoBalanceValue: {
-    ...MODAL_TYPOGRAPHY.rowTitleMedium,
+  balanceValue: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '500',
+    letterSpacing: -0.31,
     fontVariant: ['tabular-nums'],
+    textAlign: 'right',
   },
-  infoSubtitle: {
-    ...MODAL_TYPOGRAPHY.secondary,
-    marginTop: 2,
-  },
-  changePill: {
-    height: 36,
-    borderRadius: 18,
-    paddingHorizontal: 16,
+  iconPreviewCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  changePillText: {
-    ...MODAL_TYPOGRAPHY.secondaryMedium,
-    letterSpacing: -0.2,
+  colorPreviewDot: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  errorText: {
-    ...MODAL_TYPOGRAPHY.secondaryMedium,
-    marginTop: 12,
-    paddingHorizontal: 4,
-  },
-  bottomDock: {
+  bottomBar: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
-    paddingTop: 12,
-  },
-  buttonBusy: {
-    opacity: 0.6,
-  },
-  pressedFallback: {
-    opacity: 0.78,
+    paddingTop: 6,
   },
 });

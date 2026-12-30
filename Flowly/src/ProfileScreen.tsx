@@ -37,6 +37,7 @@ import {
   DynamicIslandAvatarOverlay,
   computeDynamicIslandAvatarFrame,
   computeDynamicIslandMetrics,
+  formatLastAppEntry,
   resolveDynamicIslandSnapTarget,
 } from '@/features/profile';
 import { buildUserInitials } from '@/features/security/lockScreenHelpers';
@@ -75,7 +76,7 @@ const ProfileScreen = () => {
   const { height: windowHeight } = useWindowDimensions();
   const { avatarUri, setAvatar, resetAvatar } = useAvatar();
   const { mainCurrency } = useMainCurrency();
-  const { user, logout, logoutAll, verifySession } = useAuth();
+  const { user, lastAppEntryAt, logout, logoutAll, verifySession } = useAuth();
   const avatarInitials = useMemo(() => buildUserInitials(user), [user]);
 
   const closingRef = useRef(false);
@@ -90,7 +91,7 @@ const ProfileScreen = () => {
   );
   const [logoutAllLoading, setLogoutAllLoading] = useState(false);
   const [scrollViewHeight, setScrollViewHeight] = useState(
-    () => windowHeight + insets.top + insets.bottom,
+    () => windowHeight,
   );
 
   const handleScrollViewLayout = useCallback((event: LayoutChangeEvent) => {
@@ -442,6 +443,11 @@ const ProfileScreen = () => {
     [],
   );
 
+  const lastAppEntryLabel = useMemo(
+    () => (lastAppEntryAt ? formatLastAppEntry(lastAppEntryAt) : null),
+    [lastAppEntryAt],
+  );
+
   const handleOpenSupport = useCallback(async () => {
     const url = `mailto:${SUPPORT_EMAIL}?subject=Flowly%20Support`;
     try {
@@ -560,8 +566,8 @@ const ProfileScreen = () => {
           styles.scrollContent,
           {
             paddingTop: islandMetrics.avatarRestTop,
-            paddingBottom: Math.max(insets.bottom + 24, 36),
-            minHeight: scrollViewHeight + collapseDistance + 16,
+            paddingBottom: Math.max(insets.bottom + 8, 20),
+            minHeight: scrollViewHeight + collapseDistance,
           },
         ]}
         showsVerticalScrollIndicator={false}
@@ -743,9 +749,34 @@ const ProfileScreen = () => {
           </TouchableOpacity>
         </View>
 
-        <Text style={[styles.versionFooter, { color: pagePalette.textSecondary }]}>
-          {`Flowly · ${appVersionLabel}`}
-        </Text>
+        <View style={styles.versionFooter}>
+          <Text
+            style={[
+              styles.versionFooterLine,
+              { color: pagePalette.textSecondary },
+            ]}
+          >
+            {appVersionLabel}
+          </Text>
+          <Text
+            style={[
+              styles.versionFooterLine,
+              { color: pagePalette.textSecondary },
+            ]}
+          >
+            Flowly Finance
+          </Text>
+          {lastAppEntryLabel ? (
+            <Text
+              style={[
+                styles.versionFooterLine,
+                { color: pagePalette.textSecondary },
+              ]}
+            >
+              {lastAppEntryLabel}
+            </Text>
+          ) : null}
+        </View>
       </Animated.ScrollView>
 
       {/* Soft top header blur backdrop appearing when scrolled into collapsed state */}
@@ -922,12 +953,16 @@ const styles = StyleSheet.create({
     letterSpacing: -0.31,
   },
   versionFooter: {
+    alignItems: 'center',
+    marginTop: 22,
+    marginBottom: 0,
+    gap: 2,
+  },
+  versionFooterLine: {
     fontFamily: SF_PRO_FONT,
     fontSize: 13,
     lineHeight: 18,
     textAlign: 'center',
-    marginTop: 22,
-    marginBottom: 8,
     opacity: 0.75,
   },
 });

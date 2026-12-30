@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useState, type ComponentProps } from 'react';
+import React, { memo, useCallback, useState, type ComponentProps, type ComponentRef } from 'react';
 import {
   Modal,
   Platform,
@@ -77,6 +77,8 @@ export type QuickActionItem = {
 type QuickActionsProps = {
   actions: QuickActionItem[];
   iconColor?: string;
+  rowRef?: React.RefObject<ComponentRef<typeof View> | null>;
+  firstActionRef?: React.RefObject<ComponentRef<typeof View> | null>;
 };
 
 function renderActionIcon(icon: QuickActionIcon, color: string) {
@@ -250,10 +252,12 @@ function mapSystemImageToIonicon(systemImage: string): keyof typeof Ionicons.gly
   }
 }
 
-export const QuickActions: React.FC<QuickActionsProps> = ({
+export const QuickActions: React.FC<QuickActionsProps> = memo(function QuickActionsInner({
   actions,
   iconColor,
-}) => {
+  rowRef,
+  firstActionRef,
+}) {
   const colors = useThemeColors();
   const modalPalette = useModalPalette();
   const insets = useSafeAreaInsets();
@@ -285,12 +289,12 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
 
   return (
     <>
-      <View style={styles.row}>
-        {actions.map(action => {
+      <View ref={rowRef} collapsable={false} style={styles.row}>
+        {actions.map((action, index) => {
           const hasMenu = Boolean(action.menuSections && action.menuSections.length > 0);
 
-          if (hasMenu && Platform.OS === 'ios') {
-            return (
+          const node =
+            hasMenu && Platform.OS === 'ios' ? (
               <QuickActionMenuCircleButton
                 key={action.key}
                 action={action}
@@ -298,19 +302,31 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
                 isDark={colors.isDark}
                 circleBg={circleBg}
               />
+            ) : (
+              <QuickActionCircleButton
+                key={action.key}
+                action={action}
+                iconColor={resolvedIconColor}
+                isDark={colors.isDark}
+                circleBg={circleBg}
+                onPress={hasMenu ? () => openFallbackMenu(action) : action.onPress}
+              />
+            );
+
+          if (index === 0 && firstActionRef) {
+            return (
+              <View
+                key={action.key}
+                ref={firstActionRef}
+                collapsable={false}
+                style={styles.firstActionAnchor}
+              >
+                {node}
+              </View>
             );
           }
 
-          return (
-            <QuickActionCircleButton
-              key={action.key}
-              action={action}
-              iconColor={resolvedIconColor}
-              isDark={colors.isDark}
-              circleBg={circleBg}
-              onPress={hasMenu ? () => openFallbackMenu(action) : action.onPress}
-            />
-          );
+          return node;
         })}
       </View>
 
@@ -434,7 +450,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
       ) : null}
     </>
   );
-};
+});
 
 const styles = StyleSheet.create({
   row: {
@@ -448,6 +464,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   item: { flex: 1, alignItems: 'center' },
+  firstActionAnchor: { flex: 1 },
   itemInner: {
     alignItems: 'center',
   },

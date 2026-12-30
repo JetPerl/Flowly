@@ -8,6 +8,7 @@ import type { StatementPreviewResponse } from '@/types/statement';
 import {
   formatMoney,
   formatPeriodRange,
+  getAccountIconCircleBg,
   sanitizeUserWarnings,
 } from '../domain/statementImportHelpers';
 
@@ -66,12 +67,25 @@ export function StatementPreviewHeader({
     <>
       <View style={[styles.blockCard, styles.bentoBlockSpacing, styles.sourceCardContent, blockThemeStyle]}>
         <View style={styles.sourceTopRow}>
-          <CategoryIcon
-            name={importedAccount?.icon || 'wallet'}
-            color={importedAccount?.color || colors.iconPrimary}
-            backgroundColor={colors.iconSurface}
-            size={40}
-          />
+          <View
+            style={[
+              styles.accountIconCircle,
+              {
+                backgroundColor: getAccountIconCircleBg(
+                  importedAccount?.color,
+                  colors.isDark,
+                  colors.iconSurface,
+                ),
+              },
+            ]}
+          >
+            <CategoryIcon
+              name={importedAccount?.icon || 'wallet'}
+              color={importedAccount?.color || colors.iconPrimary}
+              backgroundColor="transparent"
+              size={32}
+            />
+          </View>
           <View style={styles.sourceTextWrap}>
             <Text style={[styles.sourceBankTitle, { color: pagePalette.textPrimary }]} numberOfLines={1}>
               {preview.bankName || 'Банковская выписка'}
@@ -330,7 +344,7 @@ export function StatementPreviewHeader({
 
 const styles = StyleSheet.create({
   blockCard: {
-    borderRadius: 22,
+    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -344,6 +358,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  accountIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   sourceTextWrap: {
     flex: 1,
@@ -460,7 +482,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    borderRadius: 18,
+    borderRadius: 20,
     paddingVertical: 12,
     paddingHorizontal: 14,
     marginBottom: 10,

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -30,6 +31,7 @@ export interface ModalPrimaryButtonProps {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  loading?: boolean;
   accessibilityLabel?: string;
 }
 
@@ -42,24 +44,39 @@ export function ModalPrimaryButton({
   label,
   onPress,
   disabled = false,
+  loading = false,
   accessibilityLabel,
 }: ModalPrimaryButtonProps) {
   const colors = useThemeColors();
   const liquidGlassEnabled = useLiquidGlassEnabled();
-  const buttonBg = colors.isDark ? '#FFFFFF' : '#000000';
-  const buttonTextColor = colors.isDark ? '#121417' : '#FFFFFF';
+  const isDisabled = disabled || loading;
+  const showDisabledAppearance = disabled && !loading;
+  const buttonBg = showDisabledAppearance
+    ? colors.isDark
+      ? '#828283'
+      : '#888888'
+    : colors.isDark
+      ? '#FFFFFF'
+      : '#000000';
+  const buttonTextColor = showDisabledAppearance
+    ? colors.isDark
+      ? '#17181B'
+      : '#FBFBFB'
+    : colors.isDark
+      ? '#121417'
+      : '#FFFFFF';
   const glassColorScheme = colors.isDark ? 'light' : 'dark';
 
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: isDisabled }}
       style={({ pressed }) => [
         styles.outer,
-        disabled && styles.disabled,
-        !liquidGlassEnabled && pressed && !disabled && styles.pressedFallback,
+        !liquidGlassEnabled && pressed && !isDisabled && styles.pressedFallback,
       ]}
     >
       {liquidGlassEnabled ? (
@@ -68,10 +85,13 @@ export function ModalPrimaryButton({
           glassEffectStyle="regular"
           tintColor={buttonBg}
           colorScheme={glassColorScheme}
-          isInteractive={!disabled}
+          isInteractive={!isDisabled}
           style={styles.glass}
         >
           <View style={[styles.solidFill, { backgroundColor: buttonBg }]}>
+            {loading ? (
+              <ActivityIndicator size="small" color={buttonTextColor} />
+            ) : null}
             <Text style={[styles.label, { color: buttonTextColor }]}>
               {label}
             </Text>
@@ -85,6 +105,9 @@ export function ModalPrimaryButton({
             { backgroundColor: buttonBg },
           ]}
         >
+          {loading ? (
+            <ActivityIndicator size="small" color={buttonTextColor} />
+          ) : null}
           <Text style={[styles.label, { color: buttonTextColor }]}>
             {label}
           </Text>
@@ -98,6 +121,7 @@ export interface BottomFeatheredBlurProps {
   height: number;
   topOffset?: number;
   bottomOffset?: number;
+  tone?: 'modal' | 'page';
 }
 
 /**
@@ -109,6 +133,7 @@ export function BottomFeatheredBlur({
   height,
   topOffset = -38,
   bottomOffset = 0,
+  tone = 'modal',
 }: BottomFeatheredBlurProps) {
   const modalPalette = useModalPalette();
   const blurTint = modalPalette.isDark ? 'dark' : 'light';
@@ -129,31 +154,26 @@ export function BottomFeatheredBlur({
 
   const veilColors = useMemo<
     [string, string, string, string, string, string, string, string]
-  >(
-    () =>
-      modalPalette.isDark
-        ? [
-            'rgba(28, 28, 30, 0)',
-            'rgba(28, 28, 30, 0.02)',
-            'rgba(28, 28, 30, 0.06)',
-            'rgba(28, 28, 30, 0.16)',
-            'rgba(28, 28, 30, 0.34)',
-            'rgba(28, 28, 30, 0.56)',
-            'rgba(28, 28, 30, 0.78)',
-            'rgba(28, 28, 30, 0.90)',
-          ]
-        : [
-            'rgba(247, 247, 247, 0)',
-            'rgba(247, 247, 247, 0.02)',
-            'rgba(247, 247, 247, 0.06)',
-            'rgba(247, 247, 247, 0.16)',
-            'rgba(247, 247, 247, 0.34)',
-            'rgba(247, 247, 247, 0.56)',
-            'rgba(247, 247, 247, 0.78)',
-            'rgba(247, 247, 247, 0.90)',
-          ],
-    [modalPalette.isDark],
-  );
+  >(() => {
+    const rgb =
+      tone === 'page'
+        ? modalPalette.isDark
+          ? '0, 0, 0'
+          : '245, 246, 250'
+        : modalPalette.isDark
+          ? '28, 28, 30'
+          : '247, 247, 247';
+    return [
+      `rgba(${rgb}, 0)`,
+      `rgba(${rgb}, 0.02)`,
+      `rgba(${rgb}, 0.06)`,
+      `rgba(${rgb}, 0.16)`,
+      `rgba(${rgb}, 0.34)`,
+      `rgba(${rgb}, 0.56)`,
+      `rgba(${rgb}, 0.78)`,
+      `rgba(${rgb}, 0.90)`,
+    ];
+  }, [modalPalette.isDark, tone]);
 
   return (
     <View
@@ -199,6 +219,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
     paddingHorizontal: 20,
   },
   label: {
@@ -206,9 +227,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '500',
     letterSpacing: -0.31,
-  },
-  disabled: {
-    opacity: 0.45,
   },
   pressedFallback: {
     opacity: 0.78,

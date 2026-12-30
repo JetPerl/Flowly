@@ -72,9 +72,11 @@ export default function WelcomeScreen() {
     opacity: videoOpacity.value,
   }));
 
-  const gradientColors: readonly [string, string, string] = pagePalette.isDark
-    ? ['rgba(0, 0, 0, 0.35)', 'rgba(0, 0, 0, 0.25)', 'rgba(0, 0, 0, 0.78)']
-    : ['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0.14)', 'rgba(11, 13, 16, 0.72)'];
+  const gradientColors: readonly [string, string, string] = [
+    'rgba(0, 0, 0, 0.35)',
+    'rgba(0, 0, 0, 0.25)',
+    'rgba(0, 0, 0, 0.78)',
+  ];
 
   const secondaryBtnBg = pagePalette.isDark
     ? 'rgba(22, 22, 24, 0.88)'
@@ -85,8 +87,8 @@ export default function WelcomeScreen() {
   const secondaryBtnTextColor = pagePalette.textPrimary;
 
   return (
-    <View style={[styles.container, { backgroundColor: pagePalette.background }]}>
-      <StatusBar barStyle={pagePalette.isDark ? 'light-content' : 'dark-content'} />
+    <View style={[styles.container, { backgroundColor: '#000000' }]}>
+      <StatusBar barStyle="light-content" />
 
       <Image
         source={startPosterSource}

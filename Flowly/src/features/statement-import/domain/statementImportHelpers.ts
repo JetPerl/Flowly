@@ -351,3 +351,15 @@ export function buildHistoryItem(
   };
 }
 
+export function getAccountIconCircleBg(
+  accountColor: string | null | undefined,
+  isDark: boolean,
+  fallbackBg: string,
+): string {
+  const trimmed = accountColor?.trim();
+  if (trimmed && /^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return `${trimmed}${isDark ? '26' : '1C'}`;
+  }
+  return fallbackBg;
+}
+

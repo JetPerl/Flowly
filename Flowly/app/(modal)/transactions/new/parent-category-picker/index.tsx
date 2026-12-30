@@ -16,7 +16,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
 import {
@@ -38,6 +37,7 @@ import {
 import {
   PickerListSkeleton,
   SearchEmptyStateCard,
+  SelectableIconCircle,
   createModalHeaderButtons,
 } from '@/shared/ui';
 import type { CategoryDto, EditableCategoryType } from '@/types/category';
@@ -250,11 +250,6 @@ const ParentCategoryBranch: React.FC<ParentCategoryBranchProps> = memo(
     const isSelected = selectedParentId === category.id;
     const showDivider =
       !isSelected && !(isLastInList && (!hasChildren || !isExpanded));
-    const badgeRingColor = isSelected
-      ? colors.isDark
-        ? branchModalPalette.blockElevated
-        : selectedRowBg
-      : cardBg;
     const iconCircleBg = getCategoryCircleBg(
       category.color,
       colors.isDark,
@@ -276,28 +271,18 @@ const ParentCategoryBranch: React.FC<ParentCategoryBranchProps> = memo(
             activeOpacity={0.7}
             onPress={handleRowPress}
           >
-            <View style={styles.iconBadgeHost}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  { backgroundColor: iconCircleBg },
-                ]}
-              >
-                <CategoryIcon
-                  name={category.icon || 'other-1'}
-                  color={category.color || colors.iconPrimary}
-                  backgroundColor="transparent"
-                  size={28}
-                />
-              </View>
-              {isSelected ? (
-                <View style={[styles.selectedBadgeRing, { backgroundColor: badgeRingColor }]}>
-                  <View style={[styles.selectedBadgeInner, { backgroundColor: colors.textMain }]}>
-                    <FontAwesome6 name="check" size={8.5} color={cardBg} />
-                  </View>
-                </View>
-              ) : null}
-            </View>
+            <SelectableIconCircle
+              size={40}
+              circleBackgroundColor={iconCircleBg}
+              selected={isSelected}
+            >
+              <CategoryIcon
+                name={category.icon || 'other-1'}
+                color={category.color || colors.iconPrimary}
+                backgroundColor="transparent"
+                size={28}
+              />
+            </SelectableIconCircle>
             <View style={styles.titleRow}>
               <Text
                 style={[styles.sheetItemText, { color: colors.textMain }]}
@@ -491,11 +476,6 @@ export default function ParentCategoryPickerModal() {
   const showNoneRow = allowNone && !isSearching;
   const hasAnyOptions = showNoneRow || eligibleTree.length > 0;
   const noneSelected = selectedParentId === null;
-  const noneBadgeRingColor = noneSelected
-    ? colors.isDark
-      ? modalPalette.blockElevated
-      : selectedRowBg
-    : cardBg;
 
   return (
     <View style={[styles.container, { backgroundColor: modalBg }]}>
@@ -574,38 +554,18 @@ export default function ParentCategoryPickerModal() {
                   onPress={handleSelectNone}
                 >
                   <View style={styles.sheetItemLeft}>
-                    <View style={styles.iconBadgeHost}>
+                    <SelectableIconCircle
+                      size={40}
+                      circleBackgroundColor={colors.iconSurface}
+                      selected={noneSelected}
+                    >
                       <View
                         style={[
-                          styles.iconCircle,
-                          { backgroundColor: colors.iconSurface },
+                          styles.dashedCircle,
+                          { borderColor: modalPalette.textSecondary },
                         ]}
-                      >
-                        <View
-                          style={[
-                            styles.dashedCircle,
-                            { borderColor: modalPalette.textSecondary },
-                          ]}
-                        />
-                      </View>
-                      {noneSelected ? (
-                        <View
-                          style={[
-                            styles.selectedBadgeRing,
-                            { backgroundColor: noneBadgeRingColor },
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.selectedBadgeInner,
-                              { backgroundColor: colors.textMain },
-                            ]}
-                          >
-                            <FontAwesome6 name="check" size={8.5} color={cardBg} />
-                          </View>
-                        </View>
-                      ) : null}
-                    </View>
+                      />
+                    </SelectableIconCircle>
                     <View style={styles.titleRow}>
                       <Text
                         style={[styles.sheetItemText, { color: colors.textMain }]}
@@ -704,35 +664,6 @@ const styles = StyleSheet.create({
     gap: 12,
     minWidth: 0,
     marginRight: 8,
-  },
-  iconBadgeHost: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedBadgeRing: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 17,
-    height: 17,
-    borderRadius: 8.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedBadgeInner: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   titleRow: {
     flex: 1,

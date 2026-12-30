@@ -18,6 +18,7 @@ import {
     StyleSheet,
     Text,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import Reanimated, {
@@ -79,8 +80,11 @@ type BalanceSliderProps = {
 
 const SLIDER_TEXT_COLOR = HERO_CONTROL_SURFACE.foreground;
 const IOS_PILL_HEIGHT = 36;
-const SWIPE_TOP_EXTENSION = 56;
 const MAX_VISIBLE_DOTS = 5;
+
+export function computeBalanceSliderHeight(windowHeight: number): number {
+    return Math.round(Math.min(340, Math.max(250, windowHeight * 0.36)));
+}
 const MAX_SIDE_DOTS = 2;
 const FALLBACK_DOT_SIZE = 6;
 const FALLBACK_DOT_GAP = 6;
@@ -194,7 +198,7 @@ const SlideContent: React.FC<{
     isFocused: boolean;
     formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
     getCurrencySymbol: (code?: string | null) => string;
-}> = ({
+}> = memo(function SlideContentInner({
     item,
     totals,
     showStats,
@@ -203,7 +207,7 @@ const SlideContent: React.FC<{
     isFocused,
     formatCurrency,
     getCurrencySymbol,
-}) => {
+}) {
         const symbol = getCurrencySymbol(item.currency);
         const buttonBg = isDark
             ? HERO_CONTROL_SURFACE.backgroundDark
@@ -333,7 +337,7 @@ const SlideContent: React.FC<{
                 ) : null}
             </View>
         );
-    };
+    });
 
 const FallbackIndicatorDot: React.FC<{
     index: number;
@@ -396,18 +400,18 @@ const FallbackIndicatorDot: React.FC<{
 const MorphingPageControlPill: React.FC<{
     slides: BalanceSlide[];
     slideProgress: SharedValue<number>;
-    palette: FlowlyThemePalette;
+    isDark: boolean;
     showDots: boolean;
     onSelectIndex: (index: number) => void;
     onOpenAccounts?: () => void;
-}> = ({
+}> = memo(function MorphingPageControlPillInner({
     slides,
     slideProgress,
-    palette,
+    isDark,
     showDots,
     onSelectIndex,
     onOpenAccounts,
-}) => {
+}) {
     const total = slides.length;
     const hasMultipleSlides = total > 1;
     const visibleCount = Math.min(total, MAX_VISIBLE_DOTS);
@@ -509,7 +513,7 @@ const MorphingPageControlPill: React.FC<{
                     style={[
                         styles.fallbackPill,
                         { width: pillWidth },
-                        palette.isDark ? styles.pillDark : styles.pillLight,
+                        isDark ? styles.pillDark : styles.pillLight,
                         pillAnimatedStyle,
                     ]}
                 >
@@ -563,7 +567,7 @@ const MorphingPageControlPill: React.FC<{
             </View>
         </View>
     );
-};
+});
 
 export interface BalanceSliderHandle {
     scrollToIndex: (index: number, animated?: boolean) => void;
@@ -590,6 +594,16 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
     const sliderRef = useRef<FlatList<BalanceSlide>>(null);
     const programmaticTargetRef = useRef<number | null>(null);
     const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearSettleTimer = useCallback(() => {
+        if (settleTimerRef.current) {
+            clearTimeout(settleTimerRef.current);
+            settleTimerRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => clearSettleTimer, [clearSettleTimer]);
 
     const clearIdleTimer = useCallback(() => {
         if (idleTimerRef.current) {
@@ -624,6 +638,8 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
         return clearIdleTimer;
     }, [clearIdleTimer, scheduleIdleToAccounts, slides.length]);
 
+    const { height: windowHeight } = useWindowDimensions();
+    const sliderHeight = computeBalanceSliderHeight(windowHeight);
     const itemWidth = useMemo(() => Math.max(sliderWidth, 1), [sliderWidth]);
     const itemWidthShared = useSharedValue(itemWidth);
 
@@ -653,29 +669,14 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
     const onSelectSlideRef = useRef(onSelectSlide);
     onSelectSlideRef.current = onSelectSlide;
 
-    const viewabilityConfig = useRef({
-        itemVisiblePercentThreshold: 55,
-    }).current;
-
-    const onViewableItemsChanged = useRef(
-        ({ viewableItems }: { viewableItems: Array<{ index?: number | null }> }) => {
-            const first = viewableItems[0];
-            if (first?.index === null || first?.index === undefined) return;
-            const nextIdx = first.index;
-            if (programmaticTargetRef.current !== null) {
-                if (nextIdx === programmaticTargetRef.current) {
-                    programmaticTargetRef.current = null;
-                }
-                return;
-            }
-            if (nextIdx !== activeIndexRef.current) {
-                const target = slidesRef.current[nextIdx];
-                if (target) {
-                    onSelectSlideRef.current(nextIdx, target.accountId ?? null);
-                }
-            }
-        },
-    ).current;
+    const commitSlideIndex = useCallback((rawIndex: number) => {
+        const list = slidesRef.current;
+        if (!list.length) return;
+        const bounded = Math.max(0, Math.min(rawIndex, list.length - 1));
+        if (bounded !== activeIndexRef.current) {
+            onSelectSlideRef.current(bounded, list[bounded]?.accountId ?? null);
+        }
+    }, []);
 
     const handleLayout = useCallback(
         (e: LayoutChangeEvent) => {
@@ -692,6 +693,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
     const scrollToSlide = useCallback(
         (index: number, animated: boolean = true) => {
             if (!slides.length) return;
+            clearSettleTimer();
             const bounded = Math.max(0, Math.min(index, slides.length - 1));
             const clamped = Math.max(0, Math.min(bounded * itemWidth, maxSliderOffset));
             programmaticTargetRef.current = animated ? bounded : null;
@@ -704,7 +706,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
                 scheduleIdleToAccounts();
             }
         },
-        [activateDots, itemWidth, maxSliderOffset, onSelectSlide, scheduleIdleToAccounts, slideProgress, slides],
+        [activateDots, clearSettleTimer, itemWidth, maxSliderOffset, onSelectSlide, scheduleIdleToAccounts, slideProgress, slides],
     );
 
     useImperativeHandle(
@@ -727,31 +729,46 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
     });
 
     const handleScrollBeginDrag = useCallback(() => {
+        clearSettleTimer();
         programmaticTargetRef.current = null;
         activateDots();
-    }, [activateDots]);
+        const approxIndex = Math.round(slideProgress.value);
+        if (approxIndex !== activeIndexRef.current) {
+            commitSlideIndex(approxIndex);
+        }
+    }, [activateDots, clearSettleTimer, commitSlideIndex, slideProgress]);
 
     const handleMomentumScrollBegin = useCallback(() => {
+        clearSettleTimer();
         activateDots();
-    }, [activateDots]);
+    }, [activateDots, clearSettleTimer]);
 
-    const handleScrollEndDrag = useCallback(() => {
-        scheduleIdleToAccounts();
-    }, [scheduleIdleToAccounts]);
+    const handleScrollEndDrag = useCallback(
+        (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+            scheduleIdleToAccounts();
+            const offsetX = e.nativeEvent.contentOffset.x;
+            const width = e.nativeEvent.layoutMeasurement?.width || itemWidth;
+            clearSettleTimer();
+            settleTimerRef.current = setTimeout(() => {
+                settleTimerRef.current = null;
+                commitSlideIndex(Math.round(offsetX / width));
+            }, 80);
+        },
+        [clearSettleTimer, commitSlideIndex, itemWidth, scheduleIdleToAccounts],
+    );
 
     const handleMomentumScrollEnd = useCallback(
         (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+            clearSettleTimer();
             programmaticTargetRef.current = null;
             const { contentOffset, layoutMeasurement } = e.nativeEvent;
             const width = layoutMeasurement?.width || itemWidth;
             const nextIndex = Math.round(contentOffset.x / width);
             const bounded = Math.max(0, Math.min(nextIndex, slides.length - 1));
-            if (bounded !== activeIndex) {
-                onSelectSlide(bounded, slides[bounded]?.accountId ?? null);
-            }
+            commitSlideIndex(bounded);
             scheduleIdleToAccounts();
         },
-        [activeIndex, itemWidth, onSelectSlide, scheduleIdleToAccounts, slides],
+        [clearSettleTimer, commitSlideIndex, itemWidth, scheduleIdleToAccounts, slides.length],
     );
 
     const getTotalsForSlide = useCallback(
@@ -766,7 +783,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
 
     const flatListExtraData = useMemo(
         () => ({
-            palette,
+            isDark: palette.isDark,
             historyTotals,
             showStats,
             statsPeriod,
@@ -775,7 +792,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
             isFocused,
         }),
         [
-            palette,
+            palette.isDark,
             historyTotals,
             showStats,
             statsPeriod,
@@ -787,7 +804,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
 
     const renderSlide = useCallback(
         ({ item }: { item: BalanceSlide }) => (
-            <View style={{ width: itemWidth }}>
+            <View style={{ width: itemWidth, height: sliderHeight }}>
                 <SlideContent
                     item={item}
                     totals={getTotalsForSlide(item)}
@@ -809,13 +826,15 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
             itemWidth,
             palette.isDark,
             showStats,
+            sliderHeight,
         ],
     );
 
     return (
-        <View style={styles.wrapper} onLayout={handleLayout}>
+        <View style={[styles.wrapper, { height: sliderHeight }]} onLayout={handleLayout}>
             <Reanimated.FlatList
                 ref={sliderRef}
+                style={styles.sliderList}
                 data={slides}
                 extraData={flatListExtraData}
                 horizontal
@@ -837,15 +856,13 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
                 onScrollEndDrag={handleScrollEndDrag}
                 onMomentumScrollBegin={handleMomentumScrollBegin}
                 onMomentumScrollEnd={handleMomentumScrollEnd}
-                viewabilityConfig={viewabilityConfig}
-                onViewableItemsChanged={onViewableItemsChanged}
             />
 
             {slides.length > 1 || onOpenAccounts ? (
                 <MorphingPageControlPill
                     slides={slides}
                     slideProgress={slideProgress}
-                    palette={palette}
+                    isDark={palette.isDark}
                     showDots={showDots}
                     onSelectIndex={scrollToSlide}
                     onOpenAccounts={onOpenAccounts}
@@ -860,15 +877,17 @@ BalanceSlider.displayName = 'BalanceSlider';
 const styles = StyleSheet.create({
     wrapper: {
         width: '100%',
-        marginTop: -SWIPE_TOP_EXTENSION,
+    },
+    sliderList: {
+        flex: 1,
     },
     slideContainer: {
+        flex: 1,
         width: '100%',
         alignItems: 'center',
         justifyContent: 'center',
         paddingHorizontal: 24,
-        paddingTop: 64 + 28 + SWIPE_TOP_EXTENSION,
-        paddingBottom: 10 + 88 + IOS_PILL_HEIGHT + 4,
+        paddingBottom: IOS_PILL_HEIGHT + 12,
     },
     slideSubtitle: {
         fontFamily: APP_FONT_FAMILY,

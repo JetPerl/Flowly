@@ -386,6 +386,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+    minWidth: 0,
   },
   historyMeta: {
     fontFamily: APP_FONT_FAMILY,
@@ -447,6 +448,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
     letterSpacing: -0.15,
+    flexShrink: 1,
   },
   historyItemDivider: {
     height: StyleSheet.hairlineWidth,

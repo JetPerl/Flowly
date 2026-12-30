@@ -1,23 +1,26 @@
-import React from 'react';
+import React, { type ComponentProps } from 'react';
 import {
-  ActivityIndicator,
-  Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import CategoryIcon from '@/components/CategoryIcon';
-import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
-import { StatementParsingSkeleton } from '@/shared/ui';
+import {
+  APP_FONT_FAMILY,
+  SCREEN_HORIZONTAL_PADDING,
+  usePagePalette,
+  useThemeColors,
+} from '@/shared/theme';
+import { ModalPrimaryButton, StatementParsingSkeleton } from '@/shared/ui';
 import type { AccountResponse } from '@/types';
 import type { StatementUploadFile } from '@/types/statement';
 import {
   formatFileSize,
   formatMoney,
+  getAccountIconCircleBg,
   getFileFormatLabel,
 } from '../domain/statementImportHelpers';
 import { SUPPORTED_FORMAT_LABELS } from '../types';
@@ -27,7 +30,11 @@ export interface StatementUploadStepProps {
   selectedFile: StatementUploadFile | null;
   isParsing: boolean;
   canParse: boolean;
+  headerHeight: number;
+  listTopPadding: number;
   bottomInset: number;
+  onScroll: ComponentProps<typeof Animated.ScrollView>['onScroll'];
+  largeTitleNode: React.ReactNode;
   onOpenAccountPicker: () => void;
   onPickDocument: () => void;
   onParseStatement: () => void;
@@ -38,7 +45,11 @@ export function StatementUploadStep({
   selectedFile,
   isParsing,
   canParse,
+  headerHeight,
+  listTopPadding,
   bottomInset,
+  onScroll,
+  largeTitleNode,
   onOpenAccountPicker,
   onPickDocument,
   onParseStatement,
@@ -47,25 +58,34 @@ export function StatementUploadStep({
   const pagePalette = usePagePalette();
   const primaryColor = colors.primary;
   const successBg = colors.successSoft;
-  const neutralPillBg = colors.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)';
-  const activePillBg = colors.isDark ? '#FFFFFF' : pagePalette.textPrimary;
-  const activePillText = colors.isDark ? '#121417' : '#FFFFFF';
+  const neutralPillBg = colors.isDark
+    ? 'rgba(255, 255, 255, 0.08)'
+    : 'rgba(15, 23, 42, 0.06)';
   const blockThemeStyle = {
     backgroundColor: pagePalette.block,
     borderColor: pagePalette.blockBorder,
   };
 
   return (
-    <ScrollView
+    <Animated.ScrollView
       style={styles.scroll}
       contentContainerStyle={[
         styles.scrollContent,
-        { paddingBottom: Platform.OS === 'ios' ? 24 : bottomInset + 24 },
+        {
+          paddingTop: listTopPadding,
+          paddingBottom: Math.max(bottomInset, 24) + 24,
+        },
       ]}
-      contentInsetAdjustmentBehavior="automatic"
+      contentInsetAdjustmentBehavior="never"
+      automaticallyAdjustContentInsets={false}
+      scrollIndicatorInsets={{ top: headerHeight, bottom: bottomInset }}
+      scrollEventThrottle={16}
+      onScroll={onScroll}
       indicatorStyle={colors.isDark ? 'white' : 'black'}
       keyboardShouldPersistTaps="handled"
     >
+      {largeTitleNode}
+
       <Text style={[styles.sectionCaption, { color: pagePalette.textSecondary }]}>
         Счёт для импорта
       </Text>
@@ -76,12 +96,25 @@ export function StatementUploadStep({
           disabled={isParsing}
           style={styles.uploadAccountRow}
         >
-          <CategoryIcon
-            name={selectedAccount?.icon || 'wallet'}
-            color={selectedAccount?.color || colors.iconPrimary}
-            backgroundColor={colors.iconSurface}
-            size={40}
-          />
+          <View
+            style={[
+              styles.accountIconCircle,
+              {
+                backgroundColor: getAccountIconCircleBg(
+                  selectedAccount?.color,
+                  colors.isDark,
+                  colors.iconSurface,
+                ),
+              },
+            ]}
+          >
+            <CategoryIcon
+              name={selectedAccount?.icon || 'wallet'}
+              color={selectedAccount?.color || colors.iconPrimary}
+              backgroundColor="transparent"
+              size={32}
+            />
+          </View>
           <View style={styles.uploadAccountTextWrap}>
             <Text
               style={[styles.uploadAccountName, { color: pagePalette.textPrimary }]}
@@ -98,14 +131,20 @@ export function StatementUploadStep({
                 : 'Нажмите, чтобы выбрать или создать'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={pagePalette.textSecondary} />
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={pagePalette.textSecondary}
+          />
         </TouchableOpacity>
       </View>
       <Text style={[styles.sectionHelperText, { color: pagePalette.textSecondary }]}>
         Дубликаты и переводы между счетами проверятся автоматически
       </Text>
 
-      <Text style={[styles.sectionCaption, { color: pagePalette.textSecondary }]}>Выписка</Text>
+      <Text style={[styles.sectionCaption, { color: pagePalette.textSecondary }]}>
+        Выписка
+      </Text>
       <View style={[styles.blockCard, styles.uploadFileCardSpacing, blockThemeStyle]}>
         {selectedFile ? (
           <TouchableOpacity
@@ -134,7 +173,12 @@ export function StatementUploadStep({
               </Text>
             </View>
             <View style={[styles.replaceFilePill, { backgroundColor: neutralPillBg }]}>
-              <Text style={[styles.replaceFilePillText, { color: pagePalette.textPrimary }]}>
+              <Text
+                style={[
+                  styles.replaceFilePillText,
+                  { color: pagePalette.textPrimary },
+                ]}
+              >
                 Заменить
               </Text>
             </View>
@@ -147,18 +191,35 @@ export function StatementUploadStep({
             style={styles.emptyFileTrigger}
           >
             <View style={[styles.uploadIconCircle, { backgroundColor: neutralPillBg }]}>
-              <Ionicons name="cloud-upload-outline" size={24} color={pagePalette.textPrimary} />
+              <Ionicons
+                name="cloud-upload-outline"
+                size={24}
+                color={pagePalette.textPrimary}
+              />
             </View>
             <Text style={[styles.uploadFileTitle, { color: pagePalette.textPrimary }]}>
               Выбрать файл выписки
             </Text>
-            <Text style={[styles.uploadFileSubtitle, { color: pagePalette.textSecondary }]}>
+            <Text
+              style={[
+                styles.uploadFileSubtitle,
+                { color: pagePalette.textSecondary },
+              ]}
+            >
               Документ из банка или скриншот операций
             </Text>
             <View style={styles.formatChipsRow}>
               {SUPPORTED_FORMAT_LABELS.map(fmt => (
-                <View key={fmt} style={[styles.formatChip, { backgroundColor: neutralPillBg }]}>
-                  <Text style={[styles.formatChipText, { color: pagePalette.textSecondary }]}>
+                <View
+                  key={fmt}
+                  style={[styles.formatChip, { backgroundColor: neutralPillBg }]}
+                >
+                  <Text
+                    style={[
+                      styles.formatChipText,
+                      { color: pagePalette.textSecondary },
+                    ]}
+                  >
                     {fmt}
                   </Text>
                 </View>
@@ -168,33 +229,15 @@ export function StatementUploadStep({
         )}
       </View>
 
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPress={onParseStatement}
-        disabled={!canParse}
-        style={[
-          styles.primaryButton,
-          { backgroundColor: canParse ? activePillBg : neutralPillBg },
-        ]}
-      >
-        {isParsing ? (
-          <ActivityIndicator color={pagePalette.textSecondary} />
-        ) : (
-          <MaterialCommunityIcons
-            name="auto-fix"
-            size={19}
-            color={canParse ? activePillText : pagePalette.textSecondary}
-          />
-        )}
-        <Text
-          style={[
-            styles.primaryButtonText,
-            { color: canParse ? activePillText : pagePalette.textSecondary },
-          ]}
-        >
-          {isParsing ? 'Разбираем выписку...' : 'Распознать выписку'}
-        </Text>
-      </TouchableOpacity>
+      <View style={styles.primaryButtonWrap}>
+        <ModalPrimaryButton
+          label={isParsing ? 'Разбираем выписку...' : 'Распознать выписку'}
+          loading={isParsing}
+          disabled={!canParse}
+          onPress={onParseStatement}
+          accessibilityLabel="Распознать выписку"
+        />
+      </View>
 
       {isParsing ? (
         <>
@@ -204,7 +247,7 @@ export function StatementUploadStep({
           <StatementParsingSkeleton />
         </>
       ) : null}
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 
@@ -213,27 +256,30 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
   },
   blockCard: {
-    borderRadius: 22,
+    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   sectionCaption: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 13,
-    fontWeight: '600',
-    marginLeft: 6,
+    lineHeight: 18,
+    fontWeight: '400',
+    letterSpacing: -0.08,
+    marginLeft: 12,
     marginBottom: 8,
   },
   sectionHelperText: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 12,
-    lineHeight: 16,
-    marginLeft: 6,
-    marginRight: 6,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '400',
+    letterSpacing: -0.08,
+    marginLeft: 12,
+    marginRight: 12,
     marginTop: 7,
     marginBottom: 18,
   },
@@ -243,9 +289,17 @@ const styles = StyleSheet.create({
   uploadAccountRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
     paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 18,
+  },
+  accountIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   uploadAccountTextWrap: {
     flex: 1,
@@ -254,12 +308,16 @@ const styles = StyleSheet.create({
   uploadAccountName: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
-    fontWeight: '600',
+    lineHeight: 20,
+    fontWeight: '500',
     letterSpacing: -0.31,
   },
   uploadAccountMeta: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '400',
+    letterSpacing: -0.15,
     marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
@@ -283,13 +341,17 @@ const styles = StyleSheet.create({
   uploadFileTitle: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
-    fontWeight: '600',
+    lineHeight: 20,
+    fontWeight: '500',
     letterSpacing: -0.31,
     textAlign: 'center',
   },
   uploadFileSubtitle: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '400',
+    letterSpacing: -0.15,
     marginTop: 4,
     textAlign: 'center',
   },
@@ -315,9 +377,9 @@ const styles = StyleSheet.create({
   selectedFileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
     paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 18,
   },
   fileStatusBadge: {
     width: 40,
@@ -328,12 +390,17 @@ const styles = StyleSheet.create({
   },
   selectedFileName: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '500',
+    letterSpacing: -0.31,
   },
   selectedFileMeta: {
     fontFamily: APP_FONT_FAMILY,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '400',
+    letterSpacing: -0.15,
     marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
@@ -350,21 +417,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  primaryButton: {
+  primaryButtonWrap: {
     marginTop: 4,
     marginBottom: 12,
-    height: 54,
-    borderRadius: 999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  primaryButtonText: {
-    fontFamily: APP_FONT_FAMILY,
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.31,
   },
   parsingHint: {
     fontFamily: APP_FONT_FAMILY,
@@ -374,4 +429,3 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
 });
-

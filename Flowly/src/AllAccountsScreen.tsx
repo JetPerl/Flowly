@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  Alert,
   FlatList,
   Platform,
   Pressable,
@@ -9,6 +10,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
   type ListRenderItemInfo,
 } from 'react-native';
@@ -25,10 +27,15 @@ import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
+import {
+  useDeleteOperationMutation,
+  usePatchOperationMutation,
+} from '@/entities/operation/queries';
+import { useMainScreenSettingsStore } from '@/features/dashboard';
 import {
   MONTH_BAR_HEIGHT,
   OperationsMonthStrip,
@@ -54,6 +61,7 @@ import {
   SearchEmptyStateCard,
 } from '@/shared/ui';
 import { OperationIcon } from './components/operations';
+import { MainOperationContextMenu } from './screens/main/components/MainOperationContextMenu';
 import { getOperationTitle, type HistoryItem } from './utils';
 
 const NAV_ROW_HEIGHT = 44;
@@ -77,6 +85,7 @@ const UNIFIED_HEADER_INTERACTIVE_Y = 48;
 
 const AllAccountsScreen = () => {
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams<{ accountId?: string | string[] }>();
   const initialAccountIds = useMemo<number[] | null>(() => {
     const raw = Array.isArray(params.accountId)
@@ -90,10 +99,59 @@ const AllAccountsScreen = () => {
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const insets = useStableSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const rowWidth = Math.max(
+    240,
+    Math.round(
+      windowWidth - SCREEN_HORIZONTAL_PADDING * 2 - StyleSheet.hairlineWidth * 2,
+    ),
+  );
   const liquidGlassEnabled = useMemo(
     () => Platform.OS === 'ios' && isLiquidGlassAvailable(),
     [],
   );
+  const [contextMenuReady, setContextMenuReady] = useState(Platform.OS !== 'ios');
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    let done = false;
+    const markReady = () => {
+      if (done) return;
+      done = true;
+      setContextMenuReady(true);
+    };
+    const nav = navigation as unknown as {
+      addListener?: (
+        event: 'transitionEnd',
+        callback: (e: { data?: { closing?: boolean } }) => void,
+      ) => () => void;
+    };
+    const unsubscribe =
+      typeof nav.addListener === 'function'
+        ? nav.addListener('transitionEnd', event => {
+            if (!event?.data?.closing) {
+              markReady();
+            }
+          })
+        : undefined;
+    const fallbackTimer = setTimeout(markReady, 450);
+    return () => {
+      unsubscribe?.();
+      clearTimeout(fallbackTimer);
+    };
+  }, [navigation]);
+
+  const hiddenOperationIds = useMainScreenSettingsStore(
+    s => s.settings.hiddenOperationIds,
+  );
+  const hydrateScreenSettings = useMainScreenSettingsStore(s => s.hydrate);
+  const hideOperation = useMainScreenSettingsStore(s => s.hideOperation);
+  const deleteOperationMutation = useDeleteOperationMutation();
+  const patchOperationMutation = usePatchOperationMutation();
+
+  useEffect(() => {
+    void hydrateScreenSettings();
+  }, [hydrateScreenSettings]);
 
   const {
     accountsList,
@@ -112,7 +170,7 @@ const AllAccountsScreen = () => {
     hasQuery,
     handleRefresh,
     handleLoadMore,
-  } = useOperationsFeed(100, initialAccountIds);
+  } = useOperationsFeed(100, initialAccountIds, hiddenOperationIds);
 
   const [unifiedHeaderVisible, setUnifiedHeaderVisible] = useState(false);
   const [activeMonthKey, setActiveMonthKey] = useState<string | null>(null);
@@ -149,10 +207,10 @@ const AllAccountsScreen = () => {
     sectionsRef.current = sections;
   }, [sections]);
 
-  // Clear cached section heights whenever filtering/searching changes the card sizes
+  // Clear cached section heights whenever filtering/searching/hiding changes the card sizes
   useEffect(() => {
     sectionHeightsRef.current = {};
-  }, [searchQuery, selectedAccountIds]);
+  }, [hiddenOperationIds, searchQuery, selectedAccountIds]);
 
   useEffect(() => {
     return () => {
@@ -402,6 +460,75 @@ const AllAccountsScreen = () => {
     [accountsById, router],
   );
 
+  const handleDeleteOperation = useCallback(
+    async (item: HistoryItem) => {
+      const targetId =
+        (item.type === 'transfer' || Boolean(item.transferId)) &&
+        item.transferOperationIds &&
+        item.transferOperationIds.length > 0
+          ? item.transferOperationIds[0]
+          : item.id;
+      try {
+        void Haptics.selectionAsync().catch(() => {});
+        await deleteOperationMutation.mutateAsync(targetId);
+      } catch (e: unknown) {
+        Alert.alert(
+          'Ошибка удаления',
+          e instanceof Error ? e.message : 'Не удалось удалить операцию',
+        );
+      }
+    },
+    [deleteOperationMutation],
+  );
+
+  const handleTogglePinOperation = useCallback(
+    async (item: HistoryItem) => {
+      const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
+      const targetId =
+        isTransfer &&
+        item.transferOperationIds &&
+        item.transferOperationIds.length > 0
+          ? item.transferOperationIds[0]
+          : item.id;
+      try {
+        void Haptics.selectionAsync().catch(() => {});
+        await patchOperationMutation.mutateAsync({
+          id: targetId,
+          payload: { isPinned: !item.isPinned },
+        });
+      } catch (e: unknown) {
+        Alert.alert(
+          'Ошибка',
+          e instanceof Error
+            ? e.message
+            : 'Не удалось изменить закрепление операции',
+        );
+      }
+    },
+    [patchOperationMutation],
+  );
+
+  const handleDuplicateOperation = useCallback(
+    (item: HistoryItem) => {
+      router.push({
+        pathname: '/transactions/new',
+        params: {
+          operation: encodeOperationModalParam(item, accountsById),
+          duplicate: '1',
+        },
+      });
+    },
+    [accountsById, router],
+  );
+
+  const handleHideOperation = useCallback(
+    (item: HistoryItem) => {
+      void Haptics.selectionAsync().catch(() => {});
+      hideOperation(item.id);
+    },
+    [hideOperation],
+  );
+
   const openFiltersModal = useCallback(() => {
     setOperationsFilterSession({
       accounts: accountsList,
@@ -574,8 +701,8 @@ const AllAccountsScreen = () => {
     [colors.isDark],
   );
 
-  const renderOperationRow = useCallback(
-    (item: HistoryItem) => {
+  const renderOperationRowContent = useCallback(
+    (item: HistoryItem, { isPreview }: { isPreview: boolean }) => {
       const isTransfer = item.type === 'transfer' || Boolean(item.transferId);
       const title = getOperationTitle(item);
       const timeLabel = formatOperationTimeHHMM(item);
@@ -589,17 +716,12 @@ const AllAccountsScreen = () => {
       const hasFlags = Boolean(item.photoUrl || item.isPinned);
 
       return (
-        <TouchableOpacity
-          key={item.id}
-          style={styles.historyRow}
-          activeOpacity={0.7}
-          onPress={() => openOperationInModal(item)}
-        >
+        <View style={styles.historyRow}>
           <View style={styles.iconWrapper}>
             <OperationIcon
               item={item}
               accountsById={accountsById}
-              ringColor={cardBg}
+              ringColor={isPreview ? pagePalette.blockElevated : cardBg}
             />
           </View>
 
@@ -672,7 +794,7 @@ const AllAccountsScreen = () => {
               </Text>
             ) : null}
           </View>
-        </TouchableOpacity>
+        </View>
       );
     },
     [
@@ -681,7 +803,7 @@ const AllAccountsScreen = () => {
       colors.expense,
       colors.income,
       colors.textMain,
-      openOperationInModal,
+      pagePalette.blockElevated,
       secondaryTextColor,
     ],
   );
@@ -717,15 +839,41 @@ const AllAccountsScreen = () => {
             },
           ]}
         >
-          {section.items.map(op => renderOperationRow(op))}
+          {section.items.map(op => (
+            <MainOperationContextMenu
+              key={op.id}
+              item={op}
+              accountsById={accountsById}
+              isSlideActive
+              rowWidth={rowWidth}
+              enableLayoutAnimation={false}
+              useInlinePreview
+              previewSurfaceColor={cardBg}
+              deferNativeMenu={!contextMenuReady}
+              renderRow={renderOperationRowContent}
+              onPress={openOperationInModal}
+              onTogglePin={handleTogglePinOperation}
+              onDuplicate={handleDuplicateOperation}
+              onHide={handleHideOperation}
+              onDelete={handleDeleteOperation}
+            />
+          ))}
         </View>
       </View>
     ),
     [
+      accountsById,
       cardBg,
       colors.cardBorder,
       colors.textMain,
-      renderOperationRow,
+      contextMenuReady,
+      handleDeleteOperation,
+      handleDuplicateOperation,
+      handleHideOperation,
+      handleTogglePinOperation,
+      openOperationInModal,
+      renderOperationRowContent,
+      rowWidth,
       secondaryTextColor,
     ],
   );
@@ -972,11 +1120,16 @@ const AllAccountsScreen = () => {
       <Animated.FlatList
         ref={flatListRef}
         data={sections}
+        extraData={contextMenuReady}
         keyExtractor={keyExtractor}
         renderItem={renderDaySection}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={listEmpty}
         ListFooterComponent={listFooter}
+        initialNumToRender={4}
+        maxToRenderPerBatch={3}
+        updateCellsBatchingPeriod={50}
+        windowSize={5}
         contentContainerStyle={[
           styles.listContent,
           {
@@ -986,6 +1139,8 @@ const AllAccountsScreen = () => {
         ]}
         indicatorStyle={colors.isDark ? 'white' : 'black'}
         scrollIndicatorInsets={{ top: headerHeight, bottom: insets.bottom }}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
         onScroll={scrollHandler}
@@ -1313,6 +1468,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+    minWidth: 0,
   },
   historyMeta: {
     fontFamily: SF_PRO_FONT,

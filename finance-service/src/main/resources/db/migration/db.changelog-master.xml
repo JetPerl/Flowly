@@ -47,5 +47,6 @@
     <include file="2026/12/23/2026-12-23_add_user_profile_fields.sql" relativeToChangelogFile="true"/>
     <include file="2026/12/29/2026-12-29_drop_legacy_exchange_rates_table.sql" relativeToChangelogFile="true"/>
     <include file="2026/12/29/2026-12-29_drop_unused_legacy_tables.sql" relativeToChangelogFile="true"/>
+    <include file="2026/12/30/2026-12-30_add_users_onboarding_completed.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

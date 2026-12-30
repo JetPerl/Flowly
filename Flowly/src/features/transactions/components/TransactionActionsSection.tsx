@@ -272,19 +272,35 @@ function useLiquidGlassEnabled() {
 export interface SaveOperationButtonProps {
   isSaving: boolean;
   isDeleting: boolean;
+  disabled?: boolean;
   onSave: () => void;
 }
 
 export function SaveOperationButton({
   isSaving,
   isDeleting,
+  disabled = false,
   onSave,
 }: SaveOperationButtonProps) {
   const colors = useThemeColors();
   const liquidGlassEnabled = useLiquidGlassEnabled();
   const busy = isSaving || isDeleting;
-  const buttonBg = colors.isDark ? '#FFFFFF' : '#000000';
-  const buttonTextColor = colors.isDark ? '#121417' : '#FFFFFF';
+  const isDisabled = busy || disabled;
+  const showDisabledAppearance = disabled && !busy;
+  const buttonBg = showDisabledAppearance
+    ? colors.isDark
+      ? '#828283'
+      : '#888888'
+    : colors.isDark
+      ? '#FFFFFF'
+      : '#000000';
+  const buttonTextColor = showDisabledAppearance
+    ? colors.isDark
+      ? '#17181B'
+      : '#FBFBFB'
+    : colors.isDark
+      ? '#121417'
+      : '#FFFFFF';
   const glassColorScheme = colors.isDark ? 'light' : 'dark';
   const label = isSaving
     ? 'Сохраняем...'
@@ -295,13 +311,14 @@ export function SaveOperationButton({
   return (
     <Pressable
       onPress={onSave}
-      disabled={busy}
+      disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel="Сохранить операцию"
+      accessibilityState={{ disabled: isDisabled }}
       style={({ pressed }) => [
         styles.primaryButtonOuter,
         busy && styles.buttonBusy,
-        !liquidGlassEnabled && pressed && styles.pressedFallback,
+        !liquidGlassEnabled && pressed && !isDisabled && styles.pressedFallback,
       ]}
     >
       {liquidGlassEnabled ? (
@@ -310,7 +327,7 @@ export function SaveOperationButton({
           glassEffectStyle="regular"
           tintColor={buttonBg}
           colorScheme={glassColorScheme}
-          isInteractive={!busy}
+          isInteractive={!isDisabled}
           style={styles.operationPrimaryGlass}
         >
           <View

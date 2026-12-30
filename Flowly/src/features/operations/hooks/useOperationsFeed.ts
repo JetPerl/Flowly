@@ -34,12 +34,18 @@ const MAX_AUTO_LOAD_PAGES = 50;
 export function useOperationsFeed(
   pageSize = 100,
   initialAccountIds: number[] | null = null,
+  hiddenOperationIds?: readonly string[],
 ) {
   const queryClient = useQueryClient();
   const isOnline = useNetworkStore(s => s.isOnline);
   const { mainCurrency } = useMainCurrency();
   const mainCurrencyCode = (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase();
   const mainCurrencySymbol = getCurrencySymbol(mainCurrencyCode);
+
+  const hiddenOperationIdSet = useMemo(
+    () => new Set(hiddenOperationIds ?? []),
+    [hiddenOperationIds],
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -153,6 +159,9 @@ export function useOperationsFeed(
 
         const mergedItems = mergeTransferItems(mappedItems, DEFAULT_ACCENT)
           .filter(item => {
+            if (hiddenOperationIdSet.size > 0 && hiddenOperationIdSet.has(item.id)) {
+              return false;
+            }
             if (!selectedAccountSet) return true;
             const fromMatch =
               typeof item.accountId === 'number' &&
@@ -207,6 +216,7 @@ export function useOperationsFeed(
     return daySections;
   }, [
     accountsById,
+    hiddenOperationIdSet,
     mainCurrencyCode,
     mainCurrencySymbol,
     ratesMap,

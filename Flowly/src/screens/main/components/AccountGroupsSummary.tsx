@@ -24,14 +24,14 @@ type AccountGroupsSummaryProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
+export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = React.memo(function AccountGroupsSummaryInner({
   totalBalance,
   currency,
   currencySymbol,
   groups,
   formatCurrency,
   style,
-}) => {
+}) {
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const hasValidBalance =
@@ -106,7 +106,7 @@ export const AccountGroupsSummary: React.FC<AccountGroupsSummaryProps> = ({
       ) : null}
     </SurfaceCard>
   );
-};
+});
 
 const styles = StyleSheet.create({
   cardContent: {

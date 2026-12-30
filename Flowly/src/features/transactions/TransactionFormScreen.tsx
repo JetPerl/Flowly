@@ -38,6 +38,12 @@ import {
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
+import {
+  FIRST_OPERATION_TOUR_STEPS,
+  SpotlightTourOverlay,
+  getTourStepProgress,
+  useFirstOperationTourStore,
+} from '@/features/onboarding';
 import { AMOUNT_KEYPAD_HEIGHT, AmountKeypad } from './components/AmountKeypad';
 import { AmountSection } from './components/AmountSection';
 import {
@@ -74,6 +80,27 @@ export function TransactionFormScreen() {
   const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const activeTourStep = useFirstOperationTourStore(s => s.activeStep);
+  const tourHasOperationsBlock = useFirstOperationTourStore(
+    s => s.hasOperationsBlock,
+  );
+  const advanceTourStep = useFirstOperationTourStore(s => s.advanceStep);
+  const completeTour = useFirstOperationTourStore(s => s.completeTour);
+  const dismissTour = useFirstOperationTourStore(s => s.dismissTour);
+
+  const tourContainerRef = useRef<ComponentRef<typeof View>>(null);
+  const segmentAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const amountAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const detailsAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const actionsAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const saveButtonAnchorRef = useRef<ComponentRef<typeof View>>(null);
+
+  const txTourMeta =
+    activeTourStep &&
+    FIRST_OPERATION_TOUR_STEPS[activeTourStep].phase === 'transaction'
+      ? FIRST_OPERATION_TOUR_STEPS[activeTourStep]
+      : null;
 
   const handleScroll = useAnimatedScrollHandler({
     onScroll: event => {
@@ -206,6 +233,51 @@ export function TransactionFormScreen() {
   const dismissCustomKeypad = useCallback(() => {
     setIsKeypadOpen(false);
   }, []);
+
+  useEffect(() => {
+    if (!txTourMeta) return;
+    setIsKeypadOpen(false);
+    Keyboard.dismiss();
+    if (txTourMeta.step === 'tx-type' || txTourMeta.step === 'tx-amount') {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    } else if (txTourMeta.step === 'tx-actions') {
+      scrollRef.current?.scrollToEnd({ animated: false });
+    }
+  }, [txTourMeta]);
+
+  useEffect(() => {
+    return () => {
+      const current = useFirstOperationTourStore.getState().activeStep;
+      if (
+        current &&
+        FIRST_OPERATION_TOUR_STEPS[current].phase === 'transaction'
+      ) {
+        useFirstOperationTourStore.getState().dismissTour();
+      }
+    };
+  }, []);
+
+  const activeTxTourTargetRef = useMemo(() => {
+    if (!txTourMeta) return segmentAnchorRef;
+    switch (txTourMeta.step) {
+      case 'tx-type':
+        return segmentAnchorRef;
+      case 'tx-amount':
+        return amountAnchorRef;
+      case 'tx-details':
+        return detailsAnchorRef;
+      case 'tx-actions':
+        return actionsAnchorRef;
+      case 'tx-save':
+        return saveButtonAnchorRef;
+      default:
+        return segmentAnchorRef;
+    }
+  }, [txTourMeta]);
+
+  const txTourProgress = txTourMeta
+    ? getTourStepProgress(txTourMeta.step, tourHasOperationsBlock)
+    : { current: 1, total: 9 };
 
   const openCustomKeypad = useCallback(() => {
     Keyboard.dismiss();
@@ -532,7 +604,11 @@ export function TransactionFormScreen() {
         }}
       />
 
-      <View style={[styles.container, { backgroundColor: modalBg }]}>
+      <View
+        ref={tourContainerRef}
+        collapsable={false}
+        style={[styles.container, { backgroundColor: modalBg }]}
+      >
         <Animated.ScrollView
           ref={scrollRef}
           style={styles.scroll}
@@ -551,7 +627,7 @@ export function TransactionFormScreen() {
             },
           ]}
         >
-          <View style={styles.segmentWrap}>
+          <View ref={segmentAnchorRef} collapsable={false} style={styles.segmentWrap}>
             <NativeSegmentedControl
               values={OPERATION_LABELS}
               selectedIndex={form.selectedSegmentIndex}
@@ -563,70 +639,76 @@ export function TransactionFormScreen() {
             />
           </View>
 
-          {form.isTransfer ? (
-            <TransferCardsSection
-              sourceAccount={form.draft.account}
-              targetAccount={form.draft.targetAccount}
-              sourceBalance={form.sourceAccountBalance}
-              targetBalance={form.targetAccountBalance}
-              sourceExpression={expression}
-              targetExpression={targetExpression}
-              sourceCurrencySymbol={form.sourceCurrencySymbol}
-              targetCurrencySymbol={form.targetCurrencySymbol}
-              activeField={form.activeTransferField}
-              isKeypadOpen={keypadVisible}
-              sourceShakeTrigger={shakeTrigger}
-              targetShakeTrigger={targetShakeTrigger}
-              onPressSourceAmount={handlePressSourceAmount}
-              onPressTargetAmount={handlePressTargetAmount}
-              onOpenSourceAccountPicker={handleOpenAccountPicker}
-              onOpenTargetAccountPicker={handleOpenTargetAccountPicker}
-              onSwapAccounts={handleSwapTransferAccounts}
-            />
-          ) : (
-            <AmountSection
-              type={form.draft.type === 'income' ? 'income' : 'expense'}
-              account={form.draft.account}
-              expression={expression}
-              currencySymbol={form.amountCurrencySymbol}
-              shakeTrigger={shakeTrigger}
-              isKeypadOpen={keypadVisible}
-              onPressAmount={openCustomKeypad}
-              onOpenAccountPicker={handleOpenAccountPicker}
-            />
-          )}
+          <View ref={amountAnchorRef} collapsable={false}>
+            {form.isTransfer ? (
+              <TransferCardsSection
+                sourceAccount={form.draft.account}
+                targetAccount={form.draft.targetAccount}
+                sourceBalance={form.sourceAccountBalance}
+                targetBalance={form.targetAccountBalance}
+                sourceExpression={expression}
+                targetExpression={targetExpression}
+                sourceCurrencySymbol={form.sourceCurrencySymbol}
+                targetCurrencySymbol={form.targetCurrencySymbol}
+                activeField={form.activeTransferField}
+                isKeypadOpen={keypadVisible}
+                sourceShakeTrigger={shakeTrigger}
+                targetShakeTrigger={targetShakeTrigger}
+                onPressSourceAmount={handlePressSourceAmount}
+                onPressTargetAmount={handlePressTargetAmount}
+                onOpenSourceAccountPicker={handleOpenAccountPicker}
+                onOpenTargetAccountPicker={handleOpenTargetAccountPicker}
+                onSwapAccounts={handleSwapTransferAccounts}
+              />
+            ) : (
+              <AmountSection
+                type={form.draft.type === 'income' ? 'income' : 'expense'}
+                account={form.draft.account}
+                expression={expression}
+                currencySymbol={form.amountCurrencySymbol}
+                shakeTrigger={shakeTrigger}
+                isKeypadOpen={keypadVisible}
+                onPressAmount={openCustomKeypad}
+                onOpenAccountPicker={handleOpenAccountPicker}
+              />
+            )}
+          </View>
 
-          <TransactionDetailsSection
-            draft={form.draft}
-            isTransfer={form.isTransfer}
-            formattedDateLabel={form.formattedDateLabel}
-            safeDate={form.safeDate}
-            datePickerVisible={form.datePickerVisible}
-            noteInputRef={noteInputRef}
-            onOpenCategoryPicker={handleOpenCategoryPicker}
-            onToggleDatePicker={handleToggleDatePicker}
-            onDateChange={form.handleDateChange}
-            onTimeChange={form.handleTimeChange}
-            onOpenTagsPicker={handleOpenTagsPicker}
-            onRecipientChange={form.setRecipient}
-            onRecipientFocus={dismissCustomKeypad}
-            onNoteChange={form.setNote}
-            onNoteFocus={dismissCustomKeypad}
-          />
+          <View ref={detailsAnchorRef} collapsable={false}>
+            <TransactionDetailsSection
+              draft={form.draft}
+              isTransfer={form.isTransfer}
+              formattedDateLabel={form.formattedDateLabel}
+              safeDate={form.safeDate}
+              datePickerVisible={form.datePickerVisible}
+              noteInputRef={noteInputRef}
+              onOpenCategoryPicker={handleOpenCategoryPicker}
+              onToggleDatePicker={handleToggleDatePicker}
+              onDateChange={form.handleDateChange}
+              onTimeChange={form.handleTimeChange}
+              onOpenTagsPicker={handleOpenTagsPicker}
+              onRecipientChange={form.setRecipient}
+              onRecipientFocus={dismissCustomKeypad}
+              onNoteChange={form.setNote}
+              onNoteFocus={dismissCustomKeypad}
+            />
+          </View>
 
-          <TransactionActionsSection
-            isSaving={form.isSaving}
-            isDeleting={form.isDeleting}
-            isPinned={form.isPinned}
-            canModifyExisting={form.canModifyExisting}
-            resolvedPhotoUri={form.resolvedPhotoUri}
-            onDuplicate={form.handleDuplicate}
-            onTogglePinned={form.togglePinned}
-            onTakePhoto={form.handleTakePhoto}
-            onPickPhoto={form.handlePickPhoto}
-            onRemovePhoto={form.handleRemovePhoto}
-            onDelete={form.handleDelete}
-          />
+          <View ref={actionsAnchorRef} collapsable={false}>
+            <TransactionActionsSection
+              isSaving={form.isSaving}
+              isDeleting={form.isDeleting}
+              isPinned={form.isPinned}
+              canModifyExisting={form.canModifyExisting}
+              resolvedPhotoUri={form.resolvedPhotoUri}
+              onDuplicate={form.handleDuplicate}
+              onTogglePinned={form.togglePinned}
+              onTakePhoto={form.handleTakePhoto}
+              onPickPhoto={form.handlePickPhoto}
+              onRemovePhoto={form.handleRemovePhoto}
+              onDelete={form.handleDelete}
+            />
+          </View>
 
           <Animated.View style={bottomSpacerAnimatedStyle} />
         </Animated.ScrollView>
@@ -700,11 +782,14 @@ export function TransactionFormScreen() {
               />
             </View>
 
-            <SaveOperationButton
-              isSaving={form.isSaving}
-              isDeleting={form.isDeleting}
-              onSave={handleSavePress}
-            />
+            <View ref={saveButtonAnchorRef} collapsable={false}>
+              <SaveOperationButton
+                isSaving={form.isSaving}
+                isDeleting={form.isDeleting}
+                disabled={!form.hasUnsavedChanges}
+                onSave={handleSavePress}
+              />
+            </View>
           </Animated.View>
 
           <Animated.View
@@ -720,6 +805,31 @@ export function TransactionFormScreen() {
             />
           </Animated.View>
         </View>
+
+        {txTourMeta ? (
+          <SpotlightTourOverlay
+            visible
+            containerRef={tourContainerRef}
+            targetRef={activeTxTourTargetRef}
+            stepKey={txTourMeta.step}
+            stepNumber={txTourProgress.current}
+            totalSteps={txTourProgress.total}
+            title={txTourMeta.title}
+            body={txTourMeta.body}
+            primaryLabel={txTourMeta.primaryLabel}
+            sfSymbol={txTourMeta.sfSymbol}
+            ionicon={txTourMeta.ionicon}
+            borderRadius={txTourMeta.borderRadius}
+            padding={txTourMeta.padding}
+            preferredPlacement={txTourMeta.preferredPlacement}
+            topInset={64}
+            bottomInset={Math.max(insets.bottom, 16) + 12}
+            onPrimaryPress={
+              txTourMeta.step === 'tx-save' ? completeTour : advanceTourStep
+            }
+            onDismiss={dismissTour}
+          />
+        ) : null}
       </View>
     </>
   );

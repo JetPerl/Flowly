@@ -62,6 +62,7 @@ class UserServiceImplTest extends AbstractServiceTest {
                 .gender(Gender.MALE)
                 .country("Беларусь")
                 .avatarUrl("/uploads/avatars/a.jpg")
+                .onboardingCompleted(true)
                 .createdAt(createdAt)
                 .build();
 
@@ -77,6 +78,7 @@ class UserServiceImplTest extends AbstractServiceTest {
         assertEquals(Gender.MALE, result.gender());
         assertEquals("Беларусь", result.country());
         assertEquals("/uploads/avatars/a.jpg", result.avatarUrl());
+        assertEquals(Boolean.TRUE, result.onboardingCompleted());
         assertEquals(createdAt, result.createdAt());
     }
 
@@ -101,7 +103,8 @@ class UserServiceImplTest extends AbstractServiceTest {
                 Gender.MALE,
                 "  Беларусь ",
                 null,
-                null
+                null,
+                true
         ));
 
         assertEquals("user@flowly.dev", updated.email());
@@ -110,6 +113,7 @@ class UserServiceImplTest extends AbstractServiceTest {
         assertEquals(birthDate, updated.birthDate());
         assertEquals(Gender.MALE, updated.gender());
         assertEquals("Беларусь", updated.country());
+        assertEquals(Boolean.TRUE, updated.onboardingCompleted());
     }
 
     @Test
@@ -136,7 +140,8 @@ class UserServiceImplTest extends AbstractServiceTest {
                 null,
                 "",
                 true,
-                true
+                true,
+                null
         ));
 
         assertNull(updated.fullName());
@@ -154,14 +159,14 @@ class UserServiceImplTest extends AbstractServiceTest {
         assertThrows(
                 BusinessValidationException.class,
                 () -> userService.updateCurrentUser(new UserUpdateRequest(
-                        null, null, LocalDate.now().plusDays(1), null, null, null, null
+                        null, null, LocalDate.now().plusDays(1), null, null, null, null, null
                 ))
         );
 
         assertThrows(
                 BusinessValidationException.class,
                 () -> userService.updateCurrentUser(new UserUpdateRequest(
-                        null, null, LocalDate.of(1899, 12, 31), null, null, null, null
+                        null, null, LocalDate.of(1899, 12, 31), null, null, null, null, null
                 ))
         );
     }
