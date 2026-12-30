@@ -140,7 +140,8 @@ export default function BalanceInputModal() {
 
   const signPillBg = modalPalette.isDark ? modalPalette.blockElevated : '#E6E6E6';
   const bottomBarPaddingBottom = Math.max(insets.bottom + 4, 14);
-  const bottomBlurHeight = 38 + 6 + 54 + 6;
+  const closedBottomBarPadding = Math.max(insets.bottom + 14, 28);
+  const bottomBlurHeight = 38 + 6 + 54 + closedBottomBarPadding;
 
   return (
     <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
@@ -191,7 +192,10 @@ export default function BalanceInputModal() {
 
       <View pointerEvents="box-none" style={styles.bottomDock}>
         <View style={styles.confirmButtonWrap}>
-          <BottomFeatheredBlur height={bottomBlurHeight} />
+          <BottomFeatheredBlur
+            height={bottomBlurHeight}
+            bottomOffset={-closedBottomBarPadding}
+          />
           <ModalPrimaryButton label="Готово" onPress={handleConfirm} />
         </View>
 

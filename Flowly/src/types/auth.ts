@@ -49,6 +49,7 @@ export interface UserProfile {
   gender?: UserGender | null;
   country?: string | null;
   avatarUrl?: string | null;
+  onboardingCompleted?: boolean;
   createdAt?: string;
 }
 
@@ -60,6 +61,7 @@ export interface UpdateUserProfileRequest {
   country?: string | null;
   clearBirthDate?: boolean;
   clearGender?: boolean;
+  onboardingCompleted?: boolean;
 }
 
 export const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d)\S{8,72}$/;

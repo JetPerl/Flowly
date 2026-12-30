@@ -32,9 +32,12 @@ public record UserUpdateRequest(
         Boolean clearBirthDate,
 
         @Schema(description = "Очистить пол", nullable = true)
-        Boolean clearGender
+        Boolean clearGender,
+
+        @Schema(description = "Отметить прохождение первичного инструктажа", example = "true", nullable = true)
+        Boolean onboardingCompleted
 ) {
     public UserUpdateRequest(String baseCurrency) {
-        this(baseCurrency, null, null, null, null, null, null);
+        this(baseCurrency, null, null, null, null, null, null, null);
     }
 }

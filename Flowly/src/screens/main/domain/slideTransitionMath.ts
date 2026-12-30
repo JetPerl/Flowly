@@ -1,9 +1,11 @@
-export const SLIDE_DISSOLVE_HALF_SPAN = 0.85;
+export const SLIDE_DISSOLVE_HALF_SPAN = 0.54;
+export const SLIDE_DISSOLVE_SHIFT_PX = 14;
 
 /**
- * Worklet-safe smoothstep parallel cross-dissolve driven by `BalanceSlider`'s
- * continuous `slideProgress`. At midpoint (0.50) both slides sit at ~0.37 opacity
- * so outgoing and incoming content overlap smoothly without dipping to empty.
+ * Worklet-safe smoothstep sequential cross-dissolve driven by `BalanceSlider`'s
+ * continuous `slideProgress`. Tightening the half-span to 0.54 keeps outgoing
+ * and incoming text from overlapping at midpoint (opacity ~0.016 at 0.5) while
+ * staying responsive during slow drags.
  */
 export function computeSlideDissolveOpacity(
   slideProgress: number,
@@ -32,6 +34,39 @@ export function computeSlideDissolveOpacity(
 
   const t = 1 - dist / SLIDE_DISSOLVE_HALF_SPAN;
   return t * t * (3 - 2 * t);
+}
+
+/**
+ * Worklet-safe directional horizontal glide paired with `computeSlideDissolveOpacity`.
+ * Dragging left (0 -> 1) slides outgoing slide 0 toward `-shiftPx` and incoming
+ * slide 1 from `+shiftPx` toward `0`.
+ */
+export function computeSlideDissolveTranslateX(
+  slideProgress: number,
+  slideIndex: number,
+  shiftPx: number = SLIDE_DISSOLVE_SHIFT_PX,
+  contentSignatures?: readonly string[],
+): number {
+  'worklet';
+
+  if (shiftPx === 0) return 0;
+
+  let effectiveProgress = slideProgress;
+  if (contentSignatures && contentSignatures.length > 0) {
+    const maxIndex = contentSignatures.length - 1;
+    const clamped = Math.max(0, Math.min(slideProgress, maxIndex));
+    effectiveProgress = clamped;
+
+    const lo = Math.floor(clamped);
+    const hi = Math.min(lo + 1, maxIndex);
+    if (lo !== hi && contentSignatures[lo] === contentSignatures[hi]) {
+      return 0;
+    }
+  }
+
+  const signedDist = slideIndex - effectiveProgress;
+  const normalized = Math.max(-1, Math.min(1, signedDist / SLIDE_DISSOLVE_HALF_SPAN));
+  return normalized * shiftPx;
 }
 
 /**

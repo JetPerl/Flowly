@@ -10,5 +10,6 @@ export * from './skeletonColors';
 export * from './Skeleton';
 export * from './SkeletonPresets';
 export * from './SearchEmptyStateCard';
+export * from './SelectableIconCircle';
 export { SurfaceCard } from '@/components/SurfaceCard';
 

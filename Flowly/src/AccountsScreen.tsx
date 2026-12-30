@@ -29,7 +29,6 @@ import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
-import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from './components/CategoryIcon';
 import { ACCOUNT_TYPE_LABELS } from './components/crud/entityConstants';
@@ -56,6 +55,7 @@ import {
 import {
   getModalSaveAccentColor,
   PickerListSkeleton,
+  SelectableIconCircle,
   useToast,
 } from './shared/ui';
 import type { AccountResponse } from './types/account';
@@ -106,7 +106,6 @@ interface AccountItemRowProps {
   isEditing: boolean;
   editProgress: SharedValue<number>;
   colors: ThemeColors;
-  cardBg: string;
   textPrimary: string;
   textSecondary: string;
   onPress: (account: AccountResponse) => void;
@@ -120,7 +119,6 @@ const AccountItemRow = memo(function AccountItemRowInner({
   isEditing,
   editProgress,
   colors,
-  cardBg,
   textPrimary,
   textSecondary,
   onPress,
@@ -205,25 +203,19 @@ const AccountItemRow = memo(function AccountItemRowInner({
           </TouchableOpacity>
         </Animated.View>
 
-        <View style={styles.iconBadgeHost}>
-          <View style={[styles.iconCircle, { backgroundColor: iconCircleBg }]}>
-            <CategoryIcon
-              name={account.icon || 'wallet'}
-              color={account.color || colors.iconPrimary}
-              backgroundColor="transparent"
-              size={30}
-            />
-          </View>
-          {isSelected && !isEditing ? (
-            <View style={[styles.selectedBadgeRing, { backgroundColor: cardBg }]}>
-              <View
-                style={[styles.selectedBadgeInner, { backgroundColor: textPrimary }]}
-              >
-                <FontAwesome6 name="check" size={8} color={cardBg} />
-              </View>
-            </View>
-          ) : null}
-        </View>
+        <SelectableIconCircle
+          size={44}
+          circleBackgroundColor={iconCircleBg}
+          selected={isSelected && !isEditing}
+          style={styles.iconBadgeHost}
+        >
+          <CategoryIcon
+            name={account.icon || 'wallet'}
+            color={account.color || colors.iconPrimary}
+            backgroundColor="transparent"
+            size={30}
+          />
+        </SelectableIconCircle>
         <View style={styles.rowTextWrap}>
           <Text style={[styles.rowTitle, { color: textPrimary }]} numberOfLines={1}>
             {label}
@@ -628,7 +620,6 @@ const AccountsScreen = () => {
         isEditing={isEditing}
         editProgress={editProgress}
         colors={colors}
-        cardBg={cardBg}
         textPrimary={pagePalette.textPrimary}
         textSecondary={secondaryTextColor}
         onPress={handleAccountPress}
@@ -637,7 +628,6 @@ const AccountsScreen = () => {
       />
     ),
     [
-      cardBg,
       colors,
       editProgress,
       handleAccountLongPress,
@@ -793,37 +783,18 @@ const AccountsScreen = () => {
                   onPress={handleSelectAllAccounts}
                 >
                   <View style={styles.rowLeft}>
-                    <View style={styles.iconBadgeHost}>
-                      <View
-                        style={[
-                          styles.iconCircle,
-                          { backgroundColor: colors.iconSurface },
-                        ]}
-                      >
-                        <Ionicons
-                          name="wallet-outline"
-                          size={22}
-                          color={colors.iconPrimary}
-                        />
-                      </View>
-                      {activeAccountId === null ? (
-                        <View
-                          style={[
-                            styles.selectedBadgeRing,
-                            { backgroundColor: cardBg },
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.selectedBadgeInner,
-                              { backgroundColor: pagePalette.textPrimary },
-                            ]}
-                          >
-                            <FontAwesome6 name="check" size={8} color={cardBg} />
-                          </View>
-                        </View>
-                      ) : null}
-                    </View>
+                    <SelectableIconCircle
+                      size={44}
+                      circleBackgroundColor={colors.iconSurface}
+                      selected={activeAccountId === null}
+                      style={styles.iconBadgeHost}
+                    >
+                      <Ionicons
+                        name="wallet-outline"
+                        size={22}
+                        color={colors.iconPrimary}
+                      />
+                    </SelectableIconCircle>
                     <View style={styles.rowTextWrap}>
                       <Text
                         style={[
@@ -897,7 +868,6 @@ const AccountsScreen = () => {
                     isEditing={false}
                     editProgress={editProgress}
                     colors={colors}
-                    cardBg={cardBg}
                     textPrimary={pagePalette.textPrimary}
                     textSecondary={secondaryTextColor}
                     onPress={handleAccountPress}
@@ -1086,33 +1056,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   iconBadgeHost: {
-    position: 'relative',
     marginRight: 14,
-    flexShrink: 0,
-  },
-  iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedBadgeRing: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedBadgeInner: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   rowTextWrap: {
     flex: 1,

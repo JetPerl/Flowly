@@ -12,6 +12,7 @@ import SegmentedControl from '@react-native-segmented-control/segmented-control'
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
 import {
+  DEFAULT_CATEGORY_COLOR,
   ENTITY_COLORS,
   getIconPackSections,
   resolveTagIconGlyph,
@@ -95,10 +96,16 @@ export default function AppearancePickerModal() {
         : entity === 'tag'
           ? 'tag'
           : 'other-1';
-  const initialColor =
-    typeof params.selectedColor === 'string' && params.selectedColor.trim()
+  const supportsDefaultColor = entity === 'category' || entity === 'tag';
+  const rawSelectedColor =
+    typeof params.selectedColor === 'string'
       ? params.selectedColor.trim()
-      : ENTITY_COLORS[5];
+      : '';
+  const initialColor = rawSelectedColor
+    ? rawSelectedColor
+    : supportsDefaultColor
+      ? DEFAULT_CATEGORY_COLOR
+      : ENTITY_COLORS[0];
 
   const resolveAppearancePicker = usePickerSessionStore(s => s.resolveAppearancePicker);
   const cancelAppearancePicker = usePickerSessionStore(s => s.cancelAppearancePicker);
@@ -244,6 +251,54 @@ export default function AppearancePickerModal() {
 
         {activeTab === 'color' ? (
           <View style={styles.colorGrid}>
+            {supportsDefaultColor ? (
+              <TouchableOpacity
+                key="default-category-color"
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Стандартный цвет"
+                accessibilityState={{
+                  selected: normalizedSelectedColor === DEFAULT_CATEGORY_COLOR,
+                }}
+                onPress={() => handlePickColor(DEFAULT_CATEGORY_COLOR)}
+                style={styles.colorSlot}
+              >
+                <View
+                  style={[
+                    styles.colorHalo,
+                    normalizedSelectedColor === DEFAULT_CATEGORY_COLOR &&
+                      styles.colorHaloSelected,
+                    normalizedSelectedColor === DEFAULT_CATEGORY_COLOR && {
+                      borderColor: modalPalette.isDark
+                        ? 'rgba(255, 255, 255, 0.35)'
+                        : 'rgba(15, 23, 42, 0.22)',
+                      backgroundColor: modalBg,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.colorDot,
+                      styles.defaultColorDot,
+                      {
+                        borderColor: modalPalette.isDark
+                          ? 'rgba(255, 255, 255, 0.28)'
+                          : 'rgba(15, 23, 42, 0.18)',
+                      },
+                    ]}
+                  >
+                    <View style={styles.defaultColorSplitWrap}>
+                      <View
+                        style={[styles.defaultColorHalf, styles.defaultColorLight]}
+                      />
+                      <View
+                        style={[styles.defaultColorHalf, styles.defaultColorDark]}
+                      />
+                    </View>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            ) : null}
             {ENTITY_COLORS.map(hex => {
               const isSelected = hex.toUpperCase() === normalizedSelectedColor;
               return (
@@ -395,6 +450,26 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
+  },
+  defaultColorDot: {
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  defaultColorSplitWrap: {
+    width: '100%',
+    height: '100%',
+    flexDirection: 'row',
+    transform: [{ rotate: '45deg' }, { scale: 1.5 }],
+  },
+  defaultColorHalf: {
+    flex: 1,
+    height: '100%',
+  },
+  defaultColorLight: {
+    backgroundColor: '#FFFFFF',
+  },
+  defaultColorDark: {
+    backgroundColor: '#212121',
   },
   sectionBlock: {
     marginBottom: 22,

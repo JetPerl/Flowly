@@ -24,6 +24,7 @@ import { getRates } from '@/entities/rates/api';
 import { useRatesQuery } from '@/entities/rates/queries';
 import { API_BASE_URL, getUserFacingErrorMessage } from '@/services/http';
 import { pickAndPrepareReceiptPhoto } from '@/services/media/imageService';
+import { useFirstOperationTourStore } from '@/features/onboarding/store/firstOperationTourStore';
 import { useToast } from '@/shared/ui';
 import { DEFAULT_MAIN_CURRENCY, getCurrencySymbol } from '@/utils/currency';
 import { sanitizeNumericInput } from '@/utils/formatters';
@@ -167,6 +168,9 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     }
     return null;
   }, [params?.type]);
+  const [initialTypeApplied, setInitialTypeApplied] = useState(
+    () => !initialTypeFromParams || isEditingRoute,
+  );
 
   const initialAccountIdFromParams = useMemo(() => {
     const raw = params?.accountId;
@@ -332,11 +336,14 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
   }, [isTransfer, setCategory]);
 
   useEffect(() => {
-    if (!initialTypeFromParams) return;
-    if (params?.operation || params?.operationId) return;
+    if (!initialTypeFromParams || params?.operation || params?.operationId) {
+      setInitialTypeApplied(true);
+      return;
+    }
     initialDefaultCategoryIdRef.current = null;
     setType(initialTypeFromParams);
     setCategory(undefined);
+    setInitialTypeApplied(true);
   }, [initialTypeFromParams, params?.operation, params?.operationId, setCategory, setType]);
 
   // Preselect default account, target account (on transfer), and category from TanStack Query cache
@@ -422,7 +429,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   useEffect(() => {
     if (isEditingRoute && !hydratedBaseline) return;
-    if (!isEditingRoute && initialTypeFromParams && draft.type !== initialTypeFromParams) {
+    if (!isEditingRoute && !initialTypeApplied) {
       return;
     }
     if (
@@ -448,7 +455,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
     draft.category,
     draft.type,
     hydratedBaseline,
-    initialTypeFromParams,
+    initialTypeApplied,
     isEditingRoute,
     isTransfer,
     setCategory,
@@ -783,7 +790,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
 
   const hasUnsavedChanges = useMemo(() => {
     if (!baselineSnapshot) return false;
-    if (!isEditingRoute && initialTypeFromParams && draft.type !== initialTypeFromParams) {
+    if (!isEditingRoute && !initialTypeApplied) {
       return false;
     }
     return hasTransactionFormChanges(currentSnapshot, baselineSnapshot, {
@@ -793,9 +800,8 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
   }, [
     baselineSnapshot,
     currentSnapshot,
-    draft.type,
     hasPendingExpression,
-    initialTypeFromParams,
+    initialTypeApplied,
     isDuplicated,
     isEditingRoute,
   ]);
@@ -1016,6 +1022,7 @@ export function useTransactionForm(options?: UseTransactionFormOptions) {
       const saved = await saveOperationToServer(amountValue);
       if (saved) {
         await saveDraft();
+        useFirstOperationTourStore.getState().completeTour();
         setAllowCloseWithoutPrompt(true);
         disableClosePrevention();
         router.back();

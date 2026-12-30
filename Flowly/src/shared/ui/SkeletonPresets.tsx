@@ -1,5 +1,10 @@
 import React from 'react';
-import { StyleSheet, View, type DimensionValue } from 'react-native';
+import {
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type DimensionValue,
+} from 'react-native';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import {
   SCREEN_HORIZONTAL_PADDING,
@@ -69,8 +74,13 @@ export function OperationRowSkeleton({
 }
 
 export function MainScreenHeroSkeleton() {
+  const { height: windowHeight } = useWindowDimensions();
+  const heroHeight = Math.round(
+    Math.min(340, Math.max(250, windowHeight * 0.36)),
+  );
+
   return (
-    <SkeletonGroup tone="hero" style={styles.heroWrap}>
+    <SkeletonGroup tone="hero" style={[styles.heroWrap, { height: heroHeight }]}>
       <Skeleton width={116} height={18} borderRadius={9} />
       <Skeleton
         width={196}
@@ -642,8 +652,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingTop: 92,
-    paddingBottom: 138,
+    paddingBottom: 48,
     position: 'relative',
   },
   heroBalanceGap: {

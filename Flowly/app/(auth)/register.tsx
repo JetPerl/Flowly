@@ -15,7 +15,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import Svg, { Path } from 'react-native-svg';
 import { useAuth } from '../../src/auth/AuthContext';
 import { validatePasswordRules } from '../../src/types/auth';
 import { APP_FONT_FAMILY, usePagePalette, useThemeColors } from '@/shared/theme';
@@ -76,6 +78,7 @@ export default function RegisterScreen() {
   const activeBtnText = pagePalette.isDark ? '#0B0D10' : '#FFFFFF';
   const disabledBtnBg = pagePalette.isDark ? '#242426' : '#E2E6EC';
   const disabledBtnText = pagePalette.textSecondary;
+  const checkboxCheckedBg = pagePalette.isDark ? '#FFFFFF' : pagePalette.textPrimary;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: pagePalette.background }]}>
@@ -209,6 +212,7 @@ export default function RegisterScreen() {
             <View style={styles.consentRow}>
               <Pressable
                 onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
                   setAcceptedLegal(prev => !prev);
                   if (error) setError(null);
                 }}
@@ -218,22 +222,26 @@ export default function RegisterScreen() {
                 accessibilityLabel="Принять Условия использования и Политику конфиденциальности"
                 style={[
                   styles.checkbox,
-                  {
-                    borderColor: acceptedLegal
-                      ? activeBtnBg
-                      : pagePalette.textSecondary,
-                    backgroundColor: acceptedLegal
-                      ? activeBtnBg
-                      : 'transparent',
-                  },
+                  acceptedLegal
+                    ? {
+                        backgroundColor: checkboxCheckedBg,
+                        borderColor: checkboxCheckedBg,
+                      }
+                    : pagePalette.isDark
+                      ? styles.checkboxUncheckedDark
+                      : styles.checkboxUncheckedLight,
                 ]}
               >
                 {acceptedLegal ? (
-                  <Ionicons
-                    name="checkmark"
-                    size={15}
-                    color={activeBtnText}
-                  />
+                  <Svg width={12} height={12} viewBox="0 0 14 14" fill="none">
+                    <Path
+                      d="M2.8 7.3L5.6 10.1L11.2 4.2"
+                      stroke={pagePalette.isDark ? '#121417' : '#FFFFFF'}
+                      strokeWidth={2.4}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </Svg>
                 ) : null}
               </Pressable>
               <Text
@@ -371,13 +379,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   checkbox: {
-    width: 22,
-    height: 22,
+    width: 20,
+    height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
     marginTop: 1,
+  },
+  checkboxUncheckedDark: {
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.32)',
+  },
+  checkboxUncheckedLight: {
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(15, 23, 42, 0.28)',
   },
   consentText: {
     flex: 1,

@@ -24,7 +24,7 @@ import {
   computeHistoryTotals,
   computeMonthlyExpenseTrend,
   computeWalletSummary,
-  selectLatestOperations,
+  type MonthlyExpenseTrendResult,
 } from '../domain/dashboardSelectors';
 import type {
   OperationsMaxCount,
@@ -53,7 +53,6 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
   const mainCurrencyCode = (mainCurrency || DEFAULT_MAIN_CURRENCY).toUpperCase();
   const mainCurrencySymbol = getCurrencySymbol(mainCurrencyCode);
 
-  const [activeAccountId, setActiveAccountId] = useState<number | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -147,18 +146,16 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     [mapSectionsFromApi, rawHistorySections],
   );
 
-  const activeHistorySections = useMemo(
-    () =>
-      activeAccountId === null
-        ? allHistorySections
-        : mapSectionsFromApi(rawHistorySections, activeAccountId),
-    [activeAccountId, allHistorySections, mapSectionsFromApi, rawHistorySections],
-  );
-
   const sliderData = useMemo(
     () => buildBalanceSlides(accountsList, walletBalance, mainCurrencyCode),
     [accountsList, mainCurrencyCode, walletBalance],
   );
+
+  const safeActiveSlideIndex =
+    sliderData.length > 0
+      ? Math.max(0, Math.min(activeSlideIndex, sliderData.length - 1))
+      : 0;
+  const activeAccountId = sliderData[safeActiveSlideIndex]?.accountId ?? null;
 
   const accountIds = useMemo(
     () => accountsList.map(acc => acc.id),
@@ -188,28 +185,10 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     return { startMs: start.getTime(), label };
   }, []);
 
-  const monthlyExpenseTrend = useMemo(
-    () => computeMonthlyExpenseTrend(activeHistorySections, ratesMap, mainCurrencyCode),
-    [activeHistorySections, mainCurrencyCode, ratesMap],
-  );
-
   const accountGroups = useMemo(
     () => computeAccountGroups(accountsList, ratesMap, mainCurrencyCode),
     [accountsList, mainCurrencyCode, ratesMap],
   );
-
-  const latestOperations = useMemo(() => {
-    if (hiddenOperationIdSet.size === 0) {
-      return selectLatestOperations(activeHistorySections, operationsMaxCount);
-    }
-    const filtered = activeHistorySections
-      .map(section => ({
-        ...section,
-        items: section.items.filter(item => !hiddenOperationIdSet.has(item.id)),
-      }))
-      .filter(section => section.items.length > 0);
-    return selectLatestOperations(filtered, operationsMaxCount);
-  }, [activeHistorySections, hiddenOperationIdSet, operationsMaxCount]);
 
   const { latestOperationsBySlide, hasMoreOperationsBySlide } = useMemo(() => {
     const itemsBySlide: HistoryItem[][] = [];
@@ -254,34 +233,55 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     };
   }, [allHistorySections, hiddenOperationIdSet, operationsMaxCount, sliderData]);
 
+  const monthlyExpenseTrendsBySlide = useMemo<MonthlyExpenseTrendResult[]>(() => {
+    const allTrend = computeMonthlyExpenseTrend(
+      allHistorySections,
+      ratesMap,
+      mainCurrencyCode,
+    );
+    return sliderData.map(slide => {
+      if (slide.accountId === null) {
+        return allTrend;
+      }
+      const filteredSections: HistorySection[] = [];
+      for (const section of allHistorySections) {
+        const items = section.items.filter(
+          item =>
+            item.accountId === slide.accountId ||
+            item.relatedAccountId === slide.accountId,
+        );
+        if (items.length > 0) {
+          filteredSections.push({ ...section, items });
+        }
+      }
+      return computeMonthlyExpenseTrend(
+        filteredSections,
+        ratesMap,
+        mainCurrencyCode,
+      );
+    });
+  }, [allHistorySections, mainCurrencyCode, ratesMap, sliderData]);
+
   const monthlyExpenseTotalsBySlide = useMemo<number[]>(
-    () =>
-      sliderData.map(slide => {
-        if (slide.accountId === null) {
-          return computeMonthlyExpenseTrend(
-            allHistorySections,
-            ratesMap,
-            mainCurrencyCode,
-          ).total;
-        }
-        const filteredSections: HistorySection[] = [];
-        for (const section of allHistorySections) {
-          const items = section.items.filter(
-            item =>
-              item.accountId === slide.accountId ||
-              item.relatedAccountId === slide.accountId,
-          );
-          if (items.length > 0) {
-            filteredSections.push({ ...section, items });
-          }
-        }
-        return computeMonthlyExpenseTrend(
-          filteredSections,
-          ratesMap,
-          mainCurrencyCode,
-        ).total;
-      }),
-    [allHistorySections, mainCurrencyCode, ratesMap, sliderData],
+    () => monthlyExpenseTrendsBySlide.map(trend => trend.total),
+    [monthlyExpenseTrendsBySlide],
+  );
+
+  const monthlyExpenseTrend = useMemo<MonthlyExpenseTrendResult>(() => {
+    const active = monthlyExpenseTrendsBySlide[safeActiveSlideIndex];
+    if (active) return active;
+    if (monthlyExpenseTrendsBySlide[0]) return monthlyExpenseTrendsBySlide[0];
+    return computeMonthlyExpenseTrend([], ratesMap, mainCurrencyCode);
+  }, [
+    mainCurrencyCode,
+    monthlyExpenseTrendsBySlide,
+    ratesMap,
+    safeActiveSlideIndex,
+  ]);
+
+  const latestOperations = useMemo(
+    () => latestOperationsBySlide[safeActiveSlideIndex] ?? [],
+    [latestOperationsBySlide, safeActiveSlideIndex],
   );
 
   const handleRefresh = useCallback(async () => {
@@ -324,7 +324,6 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     activeSlideIndex,
     setActiveSlideIndex,
     activeAccountId,
-    setActiveAccountId,
     refreshing,
     handleRefresh,
     isInitialAccountsLoading,
@@ -340,5 +339,6 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     latestOperationsBySlide,
     hasMoreOperationsBySlide,
     monthlyExpenseTotalsBySlide,
+    monthlyExpenseTrendsBySlide,
   };
 }

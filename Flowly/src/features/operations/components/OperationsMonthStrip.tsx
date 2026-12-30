@@ -4,20 +4,21 @@ import React, {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
 } from 'react';
 import {
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
+  withDecay,
   withSequence,
   withSpring,
   withTiming,
@@ -44,6 +45,7 @@ const PRESS_SPRING_OUT = { damping: 18, stiffness: 320, mass: 0.6 };
 const GLIDE_X_SPRING = { damping: 22, stiffness: 250, mass: 0.78 };
 const GLIDE_WIDTH_SPRING = { damping: 24, stiffness: 270, mass: 0.78 };
 const TRAVEL_PULSE_DOWN_SPRING = { damping: 16, stiffness: 210, mass: 0.72 };
+const SCROLL_SPRING = { damping: 24, stiffness: 260, mass: 0.8 };
 
 export interface OperationsMonthStripProps {
   tabs: readonly MonthTabItem[];
@@ -147,7 +149,6 @@ export function OperationsMonthStrip({
     [],
   );
 
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const layoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const barWidthRef = useRef(0);
   const contentWidthRef = useRef(0);
@@ -161,6 +162,10 @@ export function OperationsMonthStrip({
 
   const [hasIndicatorLayout, setHasIndicatorLayout] = useState(false);
 
+  const scrollX = useSharedValue(0);
+  const barWidthSV = useSharedValue(0);
+  const contentWidthSV = useSharedValue(0);
+  const panStartX = useSharedValue(0);
   const indicatorX = useSharedValue(0);
   const indicatorWidth = useSharedValue(INITIAL_INDICATOR_WIDTH);
   const travelPulse = useSharedValue(0);
@@ -198,16 +203,22 @@ export function OperationsMonthStrip({
     [indicatorWidth, indicatorX, travelPulse],
   );
 
-  const centerMonthTab = useCallback((monthKey: string, animated: boolean) => {
-    const layout = layoutsRef.current[monthKey];
-    const barWidth = barWidthRef.current;
-    if (!layout || !scrollRef.current || barWidth <= 0) return;
+  const centerMonthTab = useCallback(
+    (monthKey: string, animated: boolean): boolean => {
+      const layout = layoutsRef.current[monthKey];
+      const barWidth = barWidthRef.current;
+      const contentWidth = contentWidthRef.current;
+      if (!layout || barWidth <= 0 || contentWidth <= 0) return false;
 
-    const rawX = layout.x + layout.width / 2 - barWidth / 2;
-    const maxScrollX = Math.max(0, contentWidthRef.current - barWidth);
-    const clampedX = Math.max(0, Math.min(rawX, maxScrollX > 0 ? maxScrollX : rawX));
-    scrollRef.current.scrollTo({ x: clampedX, animated });
-  }, []);
+      const rawX = layout.x + layout.width / 2 - barWidth / 2;
+      const maxScrollX = Math.max(0, contentWidth - barWidth);
+      const clampedX = Math.max(0, Math.min(rawX, maxScrollX));
+      cancelAnimation(scrollX);
+      scrollX.value = animated ? withSpring(clampedX, SCROLL_SPRING) : clampedX;
+      return true;
+    },
+    [scrollX],
+  );
 
   const handleMeasurePill = useCallback(
     (monthKey: string, x: number, width: number) => {
@@ -225,8 +236,9 @@ export function OperationsMonthStrip({
           );
         }
         if (!hasCenteredOnceRef.current) {
-          centerMonthTab(monthKey, false);
-          hasCenteredOnceRef.current = true;
+          if (centerMonthTab(monthKey, false)) {
+            hasCenteredOnceRef.current = true;
+          }
         }
       }
     },
@@ -236,12 +248,16 @@ export function OperationsMonthStrip({
   useEffect(() => {
     if (tabs.length === 0) {
       layoutsRef.current = {};
+      contentWidthRef.current = 0;
+      contentWidthSV.value = 0;
+      cancelAnimation(scrollX);
+      scrollX.value = 0;
       hasPositionedIndicatorRef.current = false;
       hasCenteredOnceRef.current = false;
       prevIndicatorMonthKeyRef.current = null;
       setHasIndicatorLayout(false);
     }
-  }, [tabs.length]);
+  }, [contentWidthSV, scrollX, tabs.length]);
 
   useEffect(() => {
     if (!activeMonthKey) return;
@@ -252,13 +268,56 @@ export function OperationsMonthStrip({
 
     const shouldAnimateScroll = hasCenteredOnceRef.current && isVisible;
     const frameId = requestAnimationFrame(() => {
-      centerMonthTab(activeMonthKey, shouldAnimateScroll);
-      if (layoutsRef.current[activeMonthKey] && barWidthRef.current > 0) {
+      if (centerMonthTab(activeMonthKey, shouldAnimateScroll)) {
         hasCenteredOnceRef.current = true;
       }
     });
     return () => cancelAnimationFrame(frameId);
   }, [activeMonthKey, centerMonthTab, isVisible, moveIndicatorToLayout, tabs.length]);
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(isVisible)
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-10, 10])
+        .onStart(() => {
+          cancelAnimation(scrollX);
+          panStartX.value = scrollX.value;
+        })
+        .onUpdate(e => {
+          const maxScroll = Math.max(0, contentWidthSV.value - barWidthSV.value);
+          const raw = panStartX.value - e.translationX;
+          if (raw < 0) {
+            scrollX.value = raw * 0.3;
+          } else if (raw > maxScroll) {
+            scrollX.value = maxScroll + (raw - maxScroll) * 0.3;
+          } else {
+            scrollX.value = raw;
+          }
+        })
+        .onEnd(e => {
+          const maxScroll = Math.max(0, contentWidthSV.value - barWidthSV.value);
+          if (scrollX.value < 0) {
+            scrollX.value = withSpring(0, SCROLL_SPRING);
+          } else if (scrollX.value > maxScroll) {
+            scrollX.value = withSpring(maxScroll, SCROLL_SPRING);
+          } else if (maxScroll > 0 && Math.abs(e.velocityX) > 20) {
+            scrollX.value = withDecay({
+              velocity: -e.velocityX,
+              deceleration: 0.992,
+              clamp: [0, maxScroll],
+              rubberBandEffect: true,
+              rubberBandFactor: 0.55,
+            });
+          }
+        }),
+    [barWidthSV, contentWidthSV, isVisible, panStartX, scrollX],
+  );
+
+  const trackAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -scrollX.value }],
+  }));
 
   const indicatorAnimatedStyle = useAnimatedStyle(() => {
     const scaleX = 1 + activePressProgress.value * 0.04 + travelPulse.value * 0.06;
@@ -308,46 +367,93 @@ export function OperationsMonthStrip({
     <View
       style={styles.container}
       onLayout={e => {
-        barWidthRef.current = e.nativeEvent.layout.width;
+        const nextBarWidth = e.nativeEvent.layout.width;
+        barWidthRef.current = nextBarWidth;
+        barWidthSV.value = nextBarWidth;
         if (activeMonthKey) {
-          centerMonthTab(activeMonthKey, false);
+          if (centerMonthTab(activeMonthKey, false)) {
+            hasCenteredOnceRef.current = true;
+          }
+        } else {
+          const maxScroll = Math.max(0, contentWidthRef.current - nextBarWidth);
+          if (scrollX.value > maxScroll) {
+            cancelAnimation(scrollX);
+            scrollX.value = maxScroll;
+          }
         }
       }}
     >
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        decelerationRate="fast"
-        contentContainerStyle={styles.content}
-        onContentSizeChange={width => {
-          contentWidthRef.current = width;
-          if (activeMonthKey && !hasCenteredOnceRef.current) {
-            centerMonthTab(activeMonthKey, false);
-          }
-        }}
-      >
-        {/* Single gliding & morphing Liquid Glass capsule behind the month labels.
-            Kept at ancestor opacity = 1 on iOS 26 so UIGlassEffect always stays renderable. */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.floatingIndicator,
-            indicatorAnimatedStyle,
-            !liquidGlassEnabled && fallbackOpacityStyle,
-          ]}
-        >
-          {liquidGlassEnabled ? (
-            <GlassView
-              key={colors.isDark ? 'month-glass-dark' : 'month-glass-light'}
-              glassEffectStyle={showIndicatorGlass ? 'regular' : 'none'}
-              colorScheme={colors.isDark ? 'dark' : 'light'}
-              tintColor={activeGlassTint}
-              isInteractive={false}
-              style={styles.floatingGlassFill}
+      <GestureDetector gesture={panGesture}>
+        <View style={styles.gestureHost}>
+          <Animated.View
+            style={[styles.content, trackAnimatedStyle]}
+            onLayout={e => {
+              const nextContentWidth = e.nativeEvent.layout.width;
+              contentWidthRef.current = nextContentWidth;
+              contentWidthSV.value = nextContentWidth;
+              if (activeMonthKeyRef.current && !hasCenteredOnceRef.current) {
+                if (centerMonthTab(activeMonthKeyRef.current, false)) {
+                  hasCenteredOnceRef.current = true;
+                }
+              } else {
+                const maxScroll = Math.max(0, nextContentWidth - barWidthRef.current);
+                if (scrollX.value > maxScroll) {
+                  cancelAnimation(scrollX);
+                  scrollX.value = maxScroll;
+                }
+              }
+            }}
+          >
+            {/* Single gliding & morphing Liquid Glass capsule behind the month labels.
+                Kept at ancestor opacity = 1 on iOS 26 so UIGlassEffect always stays renderable. */}
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.floatingIndicator,
+                indicatorAnimatedStyle,
+                !liquidGlassEnabled && fallbackOpacityStyle,
+              ]}
             >
-              {showIndicatorGlass ? (
-                <>
+              {liquidGlassEnabled ? (
+                <GlassView
+                  key={colors.isDark ? 'month-glass-dark' : 'month-glass-light'}
+                  glassEffectStyle={showIndicatorGlass ? 'regular' : 'none'}
+                  colorScheme={colors.isDark ? 'dark' : 'light'}
+                  tintColor={activeGlassTint}
+                  isInteractive={false}
+                  style={styles.floatingGlassFill}
+                >
+                  {showIndicatorGlass ? (
+                    <>
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.pressGlow,
+                          { backgroundColor: pressGlowBg },
+                          indicatorGlowStyle,
+                        ]}
+                      />
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.liquidRim,
+                          { borderColor: rimBorderColor },
+                          indicatorRimStyle,
+                        ]}
+                      />
+                    </>
+                  ) : null}
+                </GlassView>
+              ) : hasIndicatorLayout ? (
+                <View
+                  style={[
+                    styles.floatingFallbackFill,
+                    {
+                      backgroundColor: fallbackActiveBg,
+                      borderColor: pagePalette.blockBorder,
+                    },
+                  ]}
+                >
                   <Animated.View
                     pointerEvents="none"
                     style={[
@@ -356,53 +462,26 @@ export function OperationsMonthStrip({
                       indicatorGlowStyle,
                     ]}
                   />
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.liquidRim,
-                      { borderColor: rimBorderColor },
-                      indicatorRimStyle,
-                    ]}
-                  />
-                </>
+                </View>
               ) : null}
-            </GlassView>
-          ) : hasIndicatorLayout ? (
-            <View
-              style={[
-                styles.floatingFallbackFill,
-                {
-                  backgroundColor: fallbackActiveBg,
-                  borderColor: pagePalette.blockBorder,
-                },
-              ]}
-            >
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.pressGlow,
-                  { backgroundColor: pressGlowBg },
-                  indicatorGlowStyle,
-                ]}
-              />
-            </View>
-          ) : null}
-        </Animated.View>
+            </Animated.View>
 
-        {tabs.map(tab => (
-          <MonthPill
-            key={tab.monthKey}
-            tab={tab}
-            isActive={tab.monthKey === activeMonthKey}
-            textMain={pagePalette.textPrimary}
-            textSecondary={pagePalette.textSecondary}
-            revealProgress={revealProgress}
-            activePressProgress={activePressProgress}
-            onPress={onSelectTab}
-            onMeasure={handleMeasurePill}
-          />
-        ))}
-      </ScrollView>
+            {tabs.map(tab => (
+              <MonthPill
+                key={tab.monthKey}
+                tab={tab}
+                isActive={tab.monthKey === activeMonthKey}
+                textMain={pagePalette.textPrimary}
+                textSecondary={pagePalette.textSecondary}
+                revealProgress={revealProgress}
+                activePressProgress={activePressProgress}
+                onPress={onSelectTab}
+                onMeasure={handleMeasurePill}
+              />
+            ))}
+          </Animated.View>
+        </View>
+      </GestureDetector>
     </View>
   );
 }
@@ -410,9 +489,18 @@ export function OperationsMonthStrip({
 const styles = StyleSheet.create({
   container: {
     height: MONTH_BAR_HEIGHT,
+    overflow: 'hidden',
     justifyContent: 'center',
   },
+  gestureHost: {
+    flex: 1,
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   content: {
+    flexDirection: 'row',
+    flexShrink: 0,
     minHeight: MONTH_BAR_HEIGHT,
     paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
     alignItems: 'center',
@@ -465,6 +553,7 @@ const styles = StyleSheet.create({
   },
   pillWrapper: {
     zIndex: 1,
+    flexShrink: 0,
   },
   pillTouch: {
     height: PILL_HEIGHT,

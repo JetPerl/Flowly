@@ -17,6 +17,7 @@ import { QueryProvider } from '@/core/query';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { MainCurrencyProvider } from '@/currency/CurrencyContext';
 import { AvatarProvider } from '@/avatar/AvatarContext';
+import { needsOnboarding } from '@/features/onboarding';
 import { SecurityCodeProvider } from '@/security/SecurityCodeProvider';
 import {
   APP_FONT_FAMILY,
@@ -39,7 +40,14 @@ function RootNavigator() {
   const modalPalette = useModalPalette();
   const router = useRouter();
   const segments = useSegments();
-  const { isAuthenticated, initializing, bootstrapError, retryBootstrap } = useAuth();
+  const {
+    isAuthenticated,
+    initializing,
+    bootstrapError,
+    retryBootstrap,
+    user,
+  } = useAuth();
+  const requiresOnboarding = isAuthenticated && needsOnboarding(user);
   const liquidGlassEnabled = useMemo(() => {
     if (Platform.OS !== 'ios') return false;
     try {
@@ -68,14 +76,31 @@ function RootNavigator() {
   useEffect(() => {
     if (initializing || bootstrapError) return;
     const inAuthGroup = segments[0] === '(auth)';
+    const inOnboarding = segments[0] === 'onboarding';
+    const inModalGroup = segments[0] === '(modal)';
     const isPublicRoute =
       segments[0] === 'privacy-policy' || segments[0] === 'terms-of-service';
     if (!isAuthenticated && !inAuthGroup && !isPublicRoute) {
       router.replace('/(auth)/welcome');
-    } else if (isAuthenticated && inAuthGroup) {
+    } else if (
+      isAuthenticated &&
+      requiresOnboarding &&
+      !inOnboarding &&
+      !inModalGroup &&
+      !isPublicRoute
+    ) {
+      router.replace('/onboarding');
+    } else if (isAuthenticated && !requiresOnboarding && (inAuthGroup || inOnboarding)) {
       router.replace('/(tabs)');
     }
-  }, [bootstrapError, initializing, isAuthenticated, router, segments]);
+  }, [
+    bootstrapError,
+    initializing,
+    isAuthenticated,
+    requiresOnboarding,
+    router,
+    segments,
+  ]);
 
   if (initializing) {
     return <AppLaunchSplash />;
@@ -98,12 +123,16 @@ function RootNavigator() {
 
   const rootSegment: string | undefined = segments[0];
   const inAuthGroup = rootSegment === '(auth)';
+  const inOnboarding = rootSegment === 'onboarding';
+  const inModalGroup = rootSegment === '(modal)';
   const isPublicRoute =
     rootSegment === 'privacy-policy' || rootSegment === 'terms-of-service';
   const routeMismatch =
     !rootSegment ||
     (!isPublicRoute &&
-      ((isAuthenticated && inAuthGroup) || (!isAuthenticated && !inAuthGroup)));
+      ((!isAuthenticated && !inAuthGroup) ||
+        (isAuthenticated && requiresOnboarding && !inOnboarding && !inModalGroup) ||
+        (isAuthenticated && !requiresOnboarding && (inAuthGroup || inOnboarding))));
 
   return (
     <ThemeProvider value={navTheme}>
@@ -132,6 +161,14 @@ function RootNavigator() {
         <Stack.Protected guard={isAuthenticated} redirectTo="/(auth)/welcome">
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
+            name="onboarding"
+            options={{
+              headerShown: false,
+              gestureEnabled: false,
+              animation: 'fade',
+            }}
+          />
+          <Stack.Screen
             name="(modal)"
             options={{
               presentation: 'modal',
@@ -155,7 +192,13 @@ function RootNavigator() {
             }}
           />
           <Stack.Screen name="all-accounts" />
-          <Stack.Screen name="statement-import" />
+          <Stack.Screen
+            name="statement-import"
+            options={{
+              animation: 'slide_from_right',
+              headerShown: Platform.OS === 'ios',
+            }}
+          />
           <Stack.Screen
             name="main-screen-settings"
             options={{

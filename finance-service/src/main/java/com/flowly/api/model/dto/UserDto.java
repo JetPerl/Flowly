@@ -32,6 +32,9 @@ public record UserDto(
         @Schema(description = "Относительный URL аватара", example = "/uploads/avatars/avatar.jpg", nullable = true)
         String avatarUrl,
 
+        @Schema(description = "Пройден ли первичный инструктаж", example = "true")
+        Boolean onboardingCompleted,
+
         @Schema(description = "Дата и время регистрации", example = "2026-10-01T12:00:00Z")
         OffsetDateTime createdAt
 ) {

@@ -64,6 +64,51 @@ export const ENTITY_COLORS: readonly string[] = [
   '#C6C96E',
 ];
 
+export const DEFAULT_CATEGORY_COLOR = '';
+
+const CATEGORY_COLOR_LABELS: Record<string, string> = {
+  '#22252A': 'Графитовый',
+  '#8E959E': 'Серый',
+  '#C4BCA6': 'Песочный',
+  '#CFA783': 'Бежевый',
+  '#FBC76F': 'Медовый',
+  '#F5DA34': 'Жёлтый',
+  '#F5961C': 'Оранжевый',
+  '#9A6D48': 'Коричневый',
+  '#BA4A42': 'Терракотовый',
+  '#EB5528': 'Коралловый',
+  '#DC0D35': 'Красный',
+  '#EC628F': 'Розовый',
+  '#DC0C82': 'Малиновый',
+  '#AF67B5': 'Сиреневый',
+  '#8B0A7A': 'Сливовый',
+  '#7D32AD': 'Фиолетовый',
+  '#9A5DF0': 'Лавандовый',
+  '#3848E5': 'Индиго',
+  '#115DA6': 'Тёмно-синий',
+  '#1392DF': 'Голубой',
+  '#22B6DB': 'Бирюзовый',
+  '#1AB78D': 'Изумрудный',
+  '#2E9F4E': 'Зелёный',
+  '#22B52A': 'Ярко-зелёный',
+  '#9AD634': 'Салатовый',
+  '#C6C96E': 'Оливковый',
+};
+
+export function normalizeCategoryColor(value?: string | null): string {
+  if (typeof value !== 'string') return DEFAULT_CATEGORY_COLOR;
+  const trimmed = value.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed)
+    ? trimmed.toUpperCase()
+    : DEFAULT_CATEGORY_COLOR;
+}
+
+export function getCategoryColorLabel(value?: string | null): string {
+  const normalized = normalizeCategoryColor(value);
+  if (!normalized) return 'Стандартный';
+  return CATEGORY_COLOR_LABELS[normalized] ?? normalized;
+}
+
 export const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
   value: AccountType;
   label: string;

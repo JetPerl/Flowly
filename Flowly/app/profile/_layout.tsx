@@ -79,15 +79,8 @@ export default function ProfileStackLayout() {
       <Stack.Screen
         name="statement-import"
         options={{
-          title: 'Импорт выписки',
-          headerTransparent: Platform.OS === 'ios',
-          headerStyle: {
-            backgroundColor:
-              Platform.OS === 'ios' ? 'transparent' : pagePalette.background,
-          },
-          ...(Platform.OS === 'ios'
-            ? { scrollEdgeEffects: { top: 'soft' as const } }
-            : {}),
+          title: '',
+          headerShown: Platform.OS === 'ios',
         }}
       />
       <Stack.Screen

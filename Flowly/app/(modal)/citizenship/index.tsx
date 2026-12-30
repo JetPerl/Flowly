@@ -195,7 +195,7 @@ export default function CitizenshipPickerScreen() {
 
   const bottomBarPaddingBottom = Math.max(insets.bottom + 14, 28);
   const dockClearance = 60 + bottomBarPaddingBottom;
-  const bottomBlurHeight = 38 + 12 + 54 + bottomBarPaddingBottom;
+  const bottomBlurHeight = 38 + 6 + 54 + bottomBarPaddingBottom;
 
   const handleShowInfo = useCallback(() => {
     Alert.alert(
@@ -374,7 +374,10 @@ export default function CitizenshipPickerScreen() {
           },
         ]}
       >
-        <BottomFeatheredBlur height={bottomBlurHeight} />
+        <BottomFeatheredBlur
+          height={bottomBlurHeight}
+          bottomOffset={-bottomBarPaddingBottom}
+        />
         <ModalPrimaryButton
           label={ctaLabel}
           onPress={handleApply}
@@ -460,6 +463,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
-    paddingTop: 12,
+    paddingTop: 6,
   },
 });

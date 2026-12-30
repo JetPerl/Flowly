@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  Alert,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -20,12 +21,16 @@ import Sortable, {
   type SortableGridDragEndCallback,
   type SortableGridRenderItem,
 } from 'react-native-sortables';
+import * as Haptics from 'expo-haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import CategoryIcon from '@/components/CategoryIcon';
 import { ACCOUNT_TYPE_LABELS } from '@/components/crud/entityConstants';
 import { useTransactionDraft } from '@/context/_TransactionDraftContext';
-import { useAccountsQuery, useReorderAccountsMutation } from '@/entities/account/queries';
+import {
+  useAccountsQuery,
+  useDeleteAccountMutation,
+  useReorderAccountsMutation,
+} from '@/entities/account/queries';
 import { usePickerSessionStore } from '@/features/pickers';
 import {
   MODAL_PALETTE_DARK,
@@ -41,6 +46,7 @@ import {
   getModalSaveAccentColor,
   PickerListSkeleton,
   SearchEmptyStateCard,
+  SelectableIconCircle,
   useToast,
 } from '@/shared/ui';
 import type { AccountResponse } from '@/types/account';
@@ -85,6 +91,8 @@ interface AccountRowProps {
   editProgress: SharedValue<number>;
   colors: ThemeColors;
   onPress: (account: AccountResponse) => void;
+  onLongPress: (account: AccountResponse) => void;
+  onDelete: (account: AccountResponse) => void;
 }
 
 const AccountRow = memo(({
@@ -95,11 +103,11 @@ const AccountRow = memo(({
   editProgress,
   colors,
   onPress,
+  onLongPress,
+  onDelete,
 }: AccountRowProps) => {
   const rowModalPalette = colors.isDark ? MODAL_PALETTE_DARK : MODAL_PALETTE_LIGHT;
   const selectedRowBg = rowModalPalette.selectedRow;
-  const badgeBg = rowModalPalette.textPrimary;
-  const badgeCheckColor = rowModalPalette.block;
 
   const label = account.name || 'Счёт';
   const balance = formatBalance(account.balance, account.currency);
@@ -107,17 +115,23 @@ const AccountRow = memo(({
     typeof balance.value === 'number' && balance.value < 0
       ? colors.danger
       : colors.textMain;
-  const subtitleParts = [
-    account.type ? ACCOUNT_TYPE_LABELS[account.type] : null,
-    account.currency ? account.currency.toUpperCase() : null,
-  ].filter(Boolean);
+  const subtitle = account.type ? ACCOUNT_TYPE_LABELS[account.type] : null;
   const iconCircleBg = getAccountCircleBg(
     account.color,
     colors.isDark,
     colors.iconSurface,
   );
 
-  const editHandleStyle = useAnimatedStyle(() => {
+  const deleteSlotStyle = useAnimatedStyle(() => {
+    const p = editProgress.value;
+    return {
+      opacity: p,
+      width: 32 * p,
+      overflow: 'hidden',
+    };
+  });
+
+  const handleWrapStyle = useAnimatedStyle(() => {
     const p = editProgress.value;
     return {
       opacity: p,
@@ -130,52 +144,55 @@ const AccountRow = memo(({
     onPress(account);
   }, [account, onPress]);
 
+  const handleLongPress = useCallback(() => {
+    if (isEditing) return;
+    onLongPress(account);
+  }, [account, isEditing, onLongPress]);
+
+  const handleDeletePress = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onDelete(account);
+  }, [account, onDelete]);
+
   return (
     <TouchableOpacity
       style={[
         styles.accountRow,
-        isSelected && { backgroundColor: selectedRowBg },
+        isSelected && !isEditing && { backgroundColor: selectedRowBg },
       ]}
       activeOpacity={0.7}
       onPress={handlePress}
+      onLongPress={handleLongPress}
     >
       <View style={styles.rowLeft}>
-        <View style={styles.iconBadgeHost}>
-          <View
-            style={[
-              styles.iconCircle,
-              { backgroundColor: iconCircleBg },
-            ]}
+        <Animated.View
+          pointerEvents={isEditing ? 'auto' : 'none'}
+          style={[styles.deleteSlot, deleteSlotStyle]}
+        >
+          <TouchableOpacity
+            onPress={handleDeletePress}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Удалить ${label}`}
+            style={styles.deleteButton}
           >
-            <CategoryIcon
-              name={account.icon || 'wallet'}
-              color={account.color || colors.iconPrimary}
-              backgroundColor="transparent"
-              size={28}
-            />
-          </View>
-          {isSelected ? (
-            <View
-              style={[
-                styles.selectedBadgeRing,
-                { backgroundColor: rowModalPalette.block },
-              ]}
-            >
-              <View
-                style={[
-                  styles.selectedBadgeInner,
-                  { backgroundColor: badgeBg },
-                ]}
-              >
-                <FontAwesome6
-                  name="check"
-                  size={8}
-                  color={badgeCheckColor}
-                />
-              </View>
-            </View>
-          ) : null}
-        </View>
+            <Ionicons name="remove-circle" size={22} color={colors.danger} />
+          </TouchableOpacity>
+        </Animated.View>
+
+        <SelectableIconCircle
+          size={44}
+          circleBackgroundColor={iconCircleBg}
+          selected={isSelected && !isEditing}
+          style={styles.iconBadgeHost}
+        >
+          <CategoryIcon
+            name={account.icon || 'wallet'}
+            color={account.color || colors.iconPrimary}
+            backgroundColor="transparent"
+            size={32}
+          />
+        </SelectableIconCircle>
         <View style={styles.rowTextWrap}>
           <Text
             style={[styles.rowTitle, { color: rowModalPalette.textPrimary }]}
@@ -183,45 +200,42 @@ const AccountRow = memo(({
           >
             {label}
           </Text>
-          {subtitleParts.length > 0 ? (
+          {subtitle ? (
             <Text
               style={[styles.rowSubtitle, { color: rowModalPalette.textSecondary }]}
               numberOfLines={1}
             >
-              {subtitleParts.join(' · ')}
+              {subtitle}
             </Text>
           ) : null}
         </View>
       </View>
       <View style={styles.rowRight}>
-        <Text
-          style={[styles.rowBalance, { color: balanceColor }]}
-          numberOfLines={1}
-        >
-          {balance.label}
-        </Text>
-        {isSortable ? (
-          <Animated.View
-            style={[styles.handleWrap, editHandleStyle]}
-            pointerEvents={isEditing ? 'auto' : 'none'}
+        {isEditing ? (
+          isSortable ? (
+            <Animated.View
+              style={[styles.handleWrap, handleWrapStyle]}
+              pointerEvents="auto"
+            >
+              <Sortable.Handle>
+                <View style={styles.dragHandle}>
+                  <Ionicons
+                    name="reorder-three-outline"
+                    size={24}
+                    color={rowModalPalette.textSecondary}
+                  />
+                </View>
+              </Sortable.Handle>
+            </Animated.View>
+          ) : null
+        ) : (
+          <Text
+            style={[styles.rowBalance, { color: balanceColor }]}
+            numberOfLines={1}
           >
-            <Sortable.Handle>
-              <View style={styles.dragHandle}>
-                <Ionicons
-                  name="reorder-three-outline"
-                  size={22}
-                  color={colors.textSecondary}
-                />
-              </View>
-            </Sortable.Handle>
-          </Animated.View>
-        ) : isEditing ? (
-          <Ionicons
-            name="chevron-forward"
-            size={17}
-            color={rowModalPalette.textSecondary}
-          />
-        ) : null}
+            {balance.label}
+          </Text>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -249,6 +263,7 @@ export default function TransactionAccountScreen() {
   const resolveAccountPicker = usePickerSessionStore(s => s.resolveAccountPicker);
   const cancelAccountPicker = usePickerSessionStore(s => s.cancelAccountPicker);
   const accountsQuery = useAccountsQuery();
+  const deleteAccountMutation = useDeleteAccountMutation();
   const reorderAccountsMutation = useReorderAccountsMutation();
   const [isEditing, setIsEditing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -276,6 +291,12 @@ export default function TransactionAccountScreen() {
     [accountsQuery.data],
   );
   const loading = accountsQuery.isLoading && accounts.length === 0;
+
+  useEffect(() => {
+    if (accounts.length === 0 && isEditing) {
+      setIsEditing(false);
+    }
+  }, [accounts.length, isEditing]);
 
   const accentColor = colors.income || DEFAULT_ACCENT;
 
@@ -312,6 +333,51 @@ export default function TransactionAccountScreen() {
       });
     },
     [router],
+  );
+
+  const confirmDeleteAccount = useCallback(
+    (account: AccountResponse) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      const name = account.name?.trim() || 'без названия';
+      Alert.alert(
+        'Удалить счёт?',
+        `Счёт «${name}» будет удалён без возможности восстановления.`,
+        [
+          { text: 'Отмена', style: 'cancel' },
+          {
+            text: 'Удалить',
+            style: 'destructive',
+            onPress: () => {
+              void deleteAccountMutation
+                .mutateAsync(account.id)
+                .then(() => {
+                  if (draft.account?.id === account.id) {
+                    setAccount(undefined);
+                  }
+                  if (draft.targetAccount?.id === account.id) {
+                    setTargetAccount(undefined);
+                  }
+                })
+                .catch((e: unknown) => {
+                  const msg =
+                    e instanceof Error ? e.message : 'Не удалось удалить счёт';
+                  showToast({ message: msg, tone: 'error' });
+                });
+            },
+          },
+        ],
+        { userInterfaceStyle: colors.isDark ? 'dark' : 'light' },
+      );
+    },
+    [
+      colors.isDark,
+      deleteAccountMutation,
+      draft.account?.id,
+      draft.targetAccount?.id,
+      setAccount,
+      setTargetAccount,
+      showToast,
+    ],
   );
 
   const handleSelectAccount = useCallback(
@@ -385,12 +451,12 @@ export default function TransactionAccountScreen() {
       createModalHeaderButtons({
         tintColor: colors.textMain,
         onClose: () => router.back(),
-        onAdd: handleOpenCreate,
-        onEdit: () => setIsEditing(prev => !prev),
+        onAdd: isEditing ? undefined : handleOpenCreate,
+        onEdit: accounts.length > 0 ? () => setIsEditing(prev => !prev) : undefined,
         isEditing,
         saveAccentColor,
       }),
-    [colors.textMain, handleOpenCreate, isEditing, router, saveAccentColor],
+    [accounts.length, colors.textMain, handleOpenCreate, isEditing, router, saveAccentColor],
   );
 
   const searchBarOptions = useMemo(
@@ -423,12 +489,14 @@ export default function TransactionAccountScreen() {
         editProgress={editProgress}
         colors={colors}
         onPress={handleSelectAccount}
+        onLongPress={confirmDeleteAccount}
+        onDelete={confirmDeleteAccount}
       />
     ),
-    [colors, editProgress, handleSelectAccount, isEditing],
+    [colors, confirmDeleteAccount, editProgress, handleSelectAccount, isEditing],
   );
 
-  const useSortable = isEditing && !isSearching && visibleAccounts.length > 1;
+  const useSortable = isEditing && !isSearching && visibleAccounts.length > 0;
 
   return (
     <View style={[styles.container, { backgroundColor: modalPalette.background }]}>
@@ -533,6 +601,8 @@ export default function TransactionAccountScreen() {
                       editProgress={editProgress}
                       colors={colors}
                       onPress={handleSelectAccount}
+                      onLongPress={confirmDeleteAccount}
+                      onDelete={confirmDeleteAccount}
                     />
                   );
                 })
@@ -577,36 +647,19 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     minWidth: 0,
     marginRight: 12,
   },
   iconBadgeHost: {
-    position: 'relative',
-    alignItems: 'center',
+    marginRight: 16,
+  },
+  deleteSlot: {
+    alignItems: 'flex-start',
     justifyContent: 'center',
   },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedBadgeRing: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 17,
-    height: 17,
-    borderRadius: 8.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedBadgeInner: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+  deleteButton: {
+    width: 24,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -635,12 +688,12 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   handleWrap: {
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'center',
   },
   dragHandle: {
-    width: 32,
-    height: 32,
+    width: 30,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },

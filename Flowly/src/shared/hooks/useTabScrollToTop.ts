@@ -55,7 +55,7 @@ export function scrollNodeToTop(
 export function useTabScrollToTop<T extends ScrollableTarget>(
   scrollRef: RefObject<T | null>,
   onBeforeScrollToTop?: () => void,
-  topOffset = 0,
+  topOffset: number | (() => number) = 0,
 ): void {
   const navigation = useNavigation();
   const onBeforeRef = useRef(onBeforeScrollToTop);
@@ -78,7 +78,11 @@ export function useTabScrollToTop<T extends ScrollableTarget>(
             return;
           }
           onBeforeRef.current?.();
-          scrollNodeToTop(scrollRef.current, topOffsetRef.current);
+          const resolvedTopOffset =
+            typeof topOffsetRef.current === 'function'
+              ? topOffsetRef.current()
+              : topOffsetRef.current;
+          scrollNodeToTop(scrollRef.current, resolvedTopOffset);
         });
         unsubscribers.push(unsubscribe);
       }

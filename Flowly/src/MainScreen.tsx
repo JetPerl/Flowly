@@ -1,5 +1,4 @@
 import React, {
-  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -17,8 +16,11 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -38,6 +40,12 @@ import {
   usePatchOperationMutation,
 } from '@/entities/operation/queries';
 import { encodeOperationModalParam } from '@/entities/operation/navigationPayload';
+import {
+  FIRST_OPERATION_TOUR_STEPS,
+  SpotlightTourOverlay,
+  getTourStepProgress,
+  useFirstOperationTourStore,
+} from '@/features/onboarding';
 import {
   useDashboardData,
   useMainScreenSettingsStore,
@@ -241,10 +249,35 @@ const MainScreen = () => {
   );
   const hideOperation = useMainScreenSettingsStore(s => s.hideOperation);
 
+  const activeTourStep = useFirstOperationTourStore(s => s.activeStep);
+  const setTourHasOperationsBlock = useFirstOperationTourStore(
+    s => s.setHasOperationsBlock,
+  );
+  const advanceTourStep = useFirstOperationTourStore(s => s.advanceStep);
+  const enterTransactionTourPhase = useFirstOperationTourStore(
+    s => s.enterTransactionPhase,
+  );
+  const dismissTour = useFirstOperationTourStore(s => s.dismissTour);
+
+  const tourRootRef = useRef<ComponentRef<typeof View>>(null);
+  const balanceAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const quickActionsRowRef = useRef<ComponentRef<typeof View>>(null);
+  const topupActionRef = useRef<ComponentRef<typeof View>>(null);
+  const operationsCardAnchorRef = useRef<ComponentRef<typeof View>>(null);
+
   useEffect(() => {
     void hydrateScreenSettings();
   }, [hydrateScreenSettings]);
 
+  const { width: windowWidth } = useWindowDimensions();
+  const operationsRowWidth = useMemo(
+    () =>
+      Math.max(
+        240,
+        windowWidth - SCREEN_HORIZONTAL_PADDING * 2 - StyleSheet.hairlineWidth * 2,
+      ),
+    [windowWidth],
+  );
   const {
     mainCurrencyCode,
     mainCurrencySymbol,
@@ -255,7 +288,6 @@ const MainScreen = () => {
     sliderData,
     activeSlideIndex,
     setActiveSlideIndex,
-    setActiveAccountId,
     refreshing,
     handleRefresh,
     isInitialAccountsLoading,
@@ -270,6 +302,7 @@ const MainScreen = () => {
     latestOperationsBySlide,
     hasMoreOperationsBySlide,
     monthlyExpenseTotalsBySlide,
+    monthlyExpenseTrendsBySlide,
   } = useDashboardData({
     sliderStatsPeriod: screenSettings.sliderStatsPeriod,
     operationsMaxCount: screenSettings.operationsMaxCount,
@@ -294,17 +327,14 @@ const MainScreen = () => {
   const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const balanceSliderRef = useRef<BalanceSliderHandle>(null);
   const scrollY = useRef(new Animated.Value(-iosNativeHeaderInset)).current;
+  const topRestOffsetRef = useRef(-iosNativeHeaderInset);
+  const hasUserScrolledRef = useRef(false);
   const slideProgress = useSharedValue(0);
-  const activeSlideIndexSV = useSharedValue(0);
   const isSearchActiveSV = useSharedValue(false);
   const heroBottomYSV = useSharedValue(340);
   const swipeStartXSV = useSharedValue(0);
   const swipeStartYSV = useSharedValue(0);
   const swipeStartTimeSV = useSharedValue(0);
-
-  useEffect(() => {
-    activeSlideIndexSV.value = activeSlideIndex;
-  }, [activeSlideIndex, activeSlideIndexSV]);
 
   const handleSearchActiveChange = useCallback(
     (active: boolean) => {
@@ -370,7 +400,35 @@ const MainScreen = () => {
     MAIN_SEARCH_ACTIVE_HEIGHT +
     MAIN_HEADER_BOTTOM_PADDING;
 
-  useTabScrollToTop(scrollRef, undefined, -iosNativeHeaderInset);
+  const handleScrollListener = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (Platform.OS !== 'ios' || hasUserScrolledRef.current) return;
+      const y = event.nativeEvent?.contentOffset?.y;
+      if (typeof y === 'number' && Number.isFinite(y) && y < 0) {
+        topRestOffsetRef.current = y;
+      }
+    },
+    [],
+  );
+
+  const handleScrollToTop = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (Platform.OS !== 'ios') return;
+      const y = event.nativeEvent?.contentOffset?.y;
+      if (typeof y === 'number' && Number.isFinite(y) && y < 0) {
+        topRestOffsetRef.current = y;
+      }
+    },
+    [],
+  );
+
+  const handleScrollBeginDrag = useCallback(() => {
+    hasUserScrolledRef.current = true;
+  }, []);
+
+  const getTabScrollTopOffset = useCallback(() => topRestOffsetRef.current, []);
+
+  useTabScrollToTop(scrollRef, undefined, getTabScrollTopOffset);
 
   const allOperations = useMemo(
     () => allHistorySections.flatMap(sec => sec.items),
@@ -383,6 +441,11 @@ const MainScreen = () => {
         buildFlowlyPalette(slide.color || DEFAULT_MAIN_BACKDROP_COLOR, colorScheme),
       ),
     [sliderData, colorScheme],
+  );
+
+  const slidePrimaryColors = useMemo(
+    () => slidePalettes.map(p => p.primary),
+    [slidePalettes],
   );
 
   const palette =
@@ -531,10 +594,9 @@ const MainScreen = () => {
   );
 
   const renderOperationsSlide = useCallback(
-    (index: number) => {
+    (index: number, isSlideActive: boolean) => {
       const items = latestOperationsBySlide[index] ?? [];
       const hasMore = hasMoreOperationsBySlide[index] ?? false;
-      const isSlideActive = index === activeSlideIndex;
       return (
         <View>
           <LayoutAnimationConfig skipEntering skipExiting>
@@ -564,6 +626,7 @@ const MainScreen = () => {
                   displayAttributes={screenSettings.operationAttributes}
                   operationsMaxCount={screenSettings.operationsMaxCount}
                   isSlideActive={isSlideActive}
+                  rowWidth={operationsRowWidth}
                   onPress={openOperationInModal}
                   onChangeMaxCount={setOperationsMaxCount}
                   onTogglePin={handleTogglePinOperation}
@@ -607,7 +670,6 @@ const MainScreen = () => {
     },
     [
       accountsById,
-      activeSlideIndex,
       handleDeleteOperation,
       handleDuplicateOperation,
       handleHideOperation,
@@ -616,6 +678,7 @@ const MainScreen = () => {
       latestOperationsBySlide,
       openAllOperations,
       openOperationInModal,
+      operationsRowWidth,
       palette.textMain,
       palette.textSecondary,
       screenSettings.operationAttributes,
@@ -648,7 +711,7 @@ const MainScreen = () => {
             try {
               await deleteAccountMutation.mutateAsync(activeSlideAccountId);
               setActiveSlideIndex(0);
-              setActiveAccountId(null);
+              balanceSliderRef.current?.scrollToIndex(0, false);
             } catch (e: unknown) {
               Alert.alert(
                 'Ошибка удаления',
@@ -663,7 +726,6 @@ const MainScreen = () => {
     activeSlideAccount?.name,
     activeSlideAccountId,
     deleteAccountMutation,
-    setActiveAccountId,
     setActiveSlideIndex,
   ]);
 
@@ -688,6 +750,13 @@ const MainScreen = () => {
     router.push('/profile');
   }, [router]);
 
+  const handleSelectSlide = useCallback(
+    (idx: number) => {
+      setActiveSlideIndex(idx);
+    },
+    [setActiveSlideIndex],
+  );
+
   const openProfileGesture = useMemo(
     () =>
       Gesture.Pan()
@@ -702,7 +771,7 @@ const MainScreen = () => {
           swipeStartTimeSV.value = Date.now();
           if (
             isSearchActiveSV.value ||
-            (activeSlideIndexSV.value > 0 && x > 36 && y < heroBottomYSV.value)
+            (slideProgress.value > 0.15 && x > 36 && y < heroBottomYSV.value)
           ) {
             manager.fail();
           }
@@ -733,10 +802,10 @@ const MainScreen = () => {
           }
         }),
     [
-      activeSlideIndexSV,
       heroBottomYSV,
       isSearchActiveSV,
       openProfileFromSwipe,
+      slideProgress,
       swipeStartTimeSV,
       swipeStartXSV,
       swipeStartYSV,
@@ -890,8 +959,63 @@ const MainScreen = () => {
     ],
   );
 
+  const mainTourMeta =
+    activeTourStep &&
+    FIRST_OPERATION_TOUR_STEPS[activeTourStep].phase === 'main'
+      ? FIRST_OPERATION_TOUR_STEPS[activeTourStep]
+      : null;
+
+  const hasOperationsTourBlock =
+    !showEmptyAccountsCta && visibleOrderedBlocks.includes('operations');
+
+  useEffect(() => {
+    setTourHasOperationsBlock(hasOperationsTourBlock);
+  }, [hasOperationsTourBlock, setTourHasOperationsBlock]);
+
+  useEffect(() => {
+    if (!mainTourMeta || !isScreenFocused) return;
+    if (mainTourMeta.step === 'main-balance') {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [isScreenFocused, mainTourMeta]);
+
+  const handleTourOpenFirstOperation = useCallback(() => {
+    enterTransactionTourPhase();
+    router.push({
+      pathname: '/transactions/new',
+      params:
+        activeSlideAccountId !== null
+          ? { type: 'income', accountId: String(activeSlideAccountId) }
+          : { type: 'income', skipDefaultAccount: '1' },
+    });
+  }, [activeSlideAccountId, enterTransactionTourPhase, router]);
+
+  const activeMainTourTargetRef = useMemo(() => {
+    if (!mainTourMeta) return balanceAnchorRef;
+    switch (mainTourMeta.step) {
+      case 'main-balance':
+        return balanceAnchorRef;
+      case 'main-quick-actions':
+        return quickActionsRowRef;
+      case 'main-operations':
+        return operationsCardAnchorRef;
+      case 'main-create-operation':
+        return topupActionRef;
+      default:
+        return balanceAnchorRef;
+    }
+  }, [mainTourMeta]);
+
+  const mainTourProgress = mainTourMeta
+    ? getTourStepProgress(mainTourMeta.step, hasOperationsTourBlock)
+    : { current: 1, total: 8 };
+
   return (
-    <View style={[styles.safe, { backgroundColor: palette.baseSurface }]}>
+    <View
+      ref={tourRootRef}
+      collapsable={false}
+      style={[styles.safe, { backgroundColor: palette.baseSurface }]}
+    >
       <StatusBar barStyle={palette.isDark ? 'light-content' : 'dark-content'} />
 
       <GestureDetector gesture={openProfileGesture}>
@@ -920,11 +1044,14 @@ const MainScreen = () => {
           contentInsetAdjustmentBehavior={
             Platform.OS === 'ios' ? 'automatic' : 'never'
           }
+          scrollToOverflowEnabled={Platform.OS === 'ios'}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
+          onScrollBeginDrag={handleScrollBeginDrag}
+          onScrollToTop={handleScrollToTop}
           onScroll={Animated.event(
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-            { useNativeDriver: true },
+            { useNativeDriver: true, listener: handleScrollListener },
           )}
           refreshControl={
             <RefreshControl
@@ -944,39 +1071,38 @@ const MainScreen = () => {
               styles.heroContent,
               {
                 paddingTop:
-                  Platform.OS === 'ios'
-                    ? MAIN_HEADER_BOTTOM_PADDING
-                    : Math.max(108, headerTotalHeight),
+                  Platform.OS === 'ios' ? 0 : insets.top + MAIN_HEADER_ROW_HEIGHT,
               },
             ]}
           >
             {isInitialAccountsLoading ? (
               <MainScreenHeroSkeleton />
             ) : (
-              <BalanceSlider
-                ref={balanceSliderRef}
-                slides={sliderData}
-                activeIndex={activeSlideIndex}
-                slideProgress={slideProgress}
-                onSelectSlide={(idx, accId) => {
-                  setActiveSlideIndex(idx);
-                  startTransition(() => {
-                    setActiveAccountId(accId);
-                  });
-                }}
-                historyTotals={historyTotals}
-                showStats={screenSettings.showSliderStats}
-                statsPeriod={screenSettings.sliderStatsPeriod}
-                isTotalsLoading={isInitialOperationsLoading}
-                hasRatesLoaded={hasRatesLoaded}
-                isFocused={isScreenFocused}
-                formatCurrency={formatCurrency}
-                getCurrencySymbol={getCurrencySymbol}
-                palette={palette}
-                onOpenAccounts={handleOpenAccounts}
-              />
+              <View ref={balanceAnchorRef} collapsable={false}>
+                <BalanceSlider
+                  ref={balanceSliderRef}
+                  slides={sliderData}
+                  activeIndex={activeSlideIndex}
+                  slideProgress={slideProgress}
+                  onSelectSlide={handleSelectSlide}
+                  historyTotals={historyTotals}
+                  showStats={screenSettings.showSliderStats}
+                  statsPeriod={screenSettings.sliderStatsPeriod}
+                  isTotalsLoading={isInitialOperationsLoading}
+                  hasRatesLoaded={hasRatesLoaded}
+                  isFocused={isScreenFocused}
+                  formatCurrency={formatCurrency}
+                  getCurrencySymbol={getCurrencySymbol}
+                  palette={palette}
+                  onOpenAccounts={handleOpenAccounts}
+                />
+              </View>
             )}
-            <QuickActions actions={quickActions} />
+            <QuickActions
+              actions={quickActions}
+              rowRef={quickActionsRowRef}
+              firstActionRef={topupActionRef}
+            />
           </View>
 
           <View style={styles.contentWrapper}>
@@ -1106,25 +1232,28 @@ const MainScreen = () => {
 
                   if (blockId === 'operations') {
                     return (
-                      <SurfaceCard
+                      <View
                         key="operations"
+                        ref={operationsCardAnchorRef}
+                        collapsable={false}
                         style={spacingStyle}
-                        contentStyle={styles.historyCardContent}
                       >
-                        {isInitialOperationsLoading ? (
-                          <MainScreenOperationsSkeleton
-                            count={screenSettings.operationsMaxCount}
-                          />
-                        ) : (
-                          <SlideDissolveContainer
-                            slideProgress={slideProgress}
-                            activeIndex={activeSlideIndex}
-                            slideKeys={slideKeys}
-                            contentSignatures={operationsSlideSignatures}
-                            renderSlide={renderOperationsSlide}
-                          />
-                        )}
-                      </SurfaceCard>
+                        <SurfaceCard contentStyle={styles.historyCardContent}>
+                          {isInitialOperationsLoading ? (
+                            <MainScreenOperationsSkeleton
+                              count={screenSettings.operationsMaxCount}
+                            />
+                          ) : (
+                            <SlideDissolveContainer
+                              slideProgress={slideProgress}
+                              activeIndex={activeSlideIndex}
+                              slideKeys={slideKeys}
+                              contentSignatures={operationsSlideSignatures}
+                              renderSlide={renderOperationsSlide}
+                            />
+                          )}
+                        </SurfaceCard>
+                      </View>
                     );
                   }
 
@@ -1149,6 +1278,8 @@ const MainScreen = () => {
                           activeSlideIndex={activeSlideIndex}
                           slideKeys={slideKeys}
                           totalsBySlide={monthlyExpenseTotalsBySlide}
+                          trendsBySlide={monthlyExpenseTrendsBySlide}
+                          primaryColorsBySlide={slidePrimaryColors}
                           monthLabel={monthMeta.label}
                           monthStartMs={monthMeta.startMs}
                           total={monthlyExpenseTrend.total}
@@ -1243,6 +1374,38 @@ const MainScreen = () => {
         />
         </View>
       </GestureDetector>
+
+      {mainTourMeta ? (
+        <SpotlightTourOverlay
+          visible={Boolean(isScreenFocused && !isInitialAccountsLoading)}
+          containerRef={tourRootRef}
+          targetRef={activeMainTourTargetRef}
+          stepKey={mainTourMeta.step}
+          stepNumber={mainTourProgress.current}
+          totalSteps={mainTourProgress.total}
+          title={mainTourMeta.title}
+          body={mainTourMeta.body}
+          primaryLabel={mainTourMeta.primaryLabel}
+          sfSymbol={mainTourMeta.sfSymbol}
+          ionicon={mainTourMeta.ionicon}
+          borderRadius={mainTourMeta.borderRadius}
+          padding={mainTourMeta.padding}
+          preferredPlacement={mainTourMeta.preferredPlacement}
+          topInset={insets.top + 8}
+          bottomInset={Math.max(insets.bottom, 16) + 74}
+          onPrimaryPress={
+            mainTourMeta.step === 'main-create-operation'
+              ? handleTourOpenFirstOperation
+              : advanceTourStep
+          }
+          onTargetPress={
+            mainTourMeta.step === 'main-create-operation'
+              ? handleTourOpenFirstOperation
+              : undefined
+          }
+          onDismiss={dismissTour}
+        />
+      ) : null}
     </View>
   );
 };
@@ -1267,19 +1430,16 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   scrollContent: {
-    flexGrow: 1,
     paddingHorizontal: 0,
-    paddingBottom: Platform.OS === 'ios' ? 84 : 8,
+    paddingBottom: Platform.OS === 'ios' ? 0 : 8,
   },
   heroContent: {
-    paddingTop: 108,
-    paddingBottom: 24,
+    paddingBottom: 12,
   },
   contentWrapper: {
     paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
-    marginTop: -24,
-    paddingTop: 12,
-    paddingBottom: 24,
+    paddingTop: 0,
+    paddingBottom: 20,
   },
   cardSpacing: {
     marginBottom: 14,

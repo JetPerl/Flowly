@@ -8,7 +8,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState, DeviceEventEmitter } from 'react-native';
+import { AppState, DeviceEventEmitter, type AppStateStatus } from 'react-native';
 import { clearQueryCache, queryClient, queryKeys } from '@/core/query';
 import {
   AUTH_PROFILE_SYNCED_EVENT,
@@ -53,8 +53,13 @@ import {
 } from '@/api/auth.api';
 import { fetchCurrentUser } from '@/entities/user/api';
 import { clearCurrencyFavorites } from '@/currency/currencyStorage';
+import {
+  clearLastAppEntryAt,
+  saveLastAppEntryAt,
+} from '@/features/profile/domain/lastAppEntry';
 import { setSentryUser } from '@/core/monitoring';
 import { useConverterStore } from '@/features/converter/converterStore';
+import { useFirstOperationTourStore } from '@/features/onboarding/store/firstOperationTourStore';
 import type {
   ChangePasswordRequest,
   DeleteAccountRequest,
@@ -69,6 +74,7 @@ type AuthContextValue = {
   initializing: boolean;
   bootstrapError: string | null;
   user: UserProfile | null;
+  lastAppEntryAt: number | null;
   login: (payload: LoginRequest) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
@@ -96,11 +102,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [lastAppEntryAt, setLastAppEntryAt] = useState<number | null>(null);
   const [activeUserKey, setActiveUserKey] = useState<string | null>(null);
   const activeUserKeyRef = useRef<string | null>(null);
   activeUserKeyRef.current = activeUserKey;
+  const appStateRef = useRef<AppStateStatus | string | null | undefined>(
+    AppState.currentState,
+  );
   const sessionCheckInFlightRef = useRef(false);
   const lastSessionCheckAtRef = useRef(0);
+
+  const recordAppEntry = useCallback(() => {
+    const now = Date.now();
+    setLastAppEntryAt(now);
+    void saveLastAppEntryAt(now);
+  }, []);
 
   const clearUserPersistedState = useCallback(async (userKey: string | null) => {
     await Promise.allSettled([
@@ -111,9 +127,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAllCachedMedia(),
       useConverterStore.getState().reset(),
       clearCurrencyFavorites(),
+      clearLastAppEntryAt(),
     ]);
     clearQueryCache();
+    useFirstOperationTourStore.getState().dismissTour();
     setActiveUserKey(null);
+    setLastAppEntryAt(null);
   }, []);
 
   const activateUserPersistence = useCallback(async (userKey: string | null) => {
@@ -237,8 +256,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    recordAppEntry();
+    appStateRef.current = AppState.currentState;
     const sub = AppState.addEventListener('change', nextState => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
       if (nextState === 'active') {
+        if (prevState === 'background') {
+          recordAppEntry();
+        }
         verifyActiveSession(true).catch(() => {});
       }
     });
@@ -251,7 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sub.remove();
       unsubNetwork();
     };
-  }, [isAuthenticated, verifyActiveSession]);
+  }, [isAuthenticated, recordAppEntry, verifyActiveSession]);
 
   const runBootstrap = useCallback(async () => {
     setInitializing(true);
@@ -454,6 +480,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : payload.gender !== undefined
             ? { gender: payload.gender }
             : {}),
+        ...(payload.onboardingCompleted !== undefined
+          ? { onboardingCompleted: Boolean(payload.onboardingCompleted) }
+          : {}),
       };
       setUser(optimistic);
       queryClient.setQueryData(queryKeys.user.me(), optimistic);
@@ -520,6 +549,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initializing,
       bootstrapError,
       user,
+      lastAppEntryAt,
       login,
       register,
       logout,
@@ -540,6 +570,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       deleteAccount,
       initializing,
       isAuthenticated,
+      lastAppEntryAt,
       login,
       logout,
       logoutAll,
