@@ -8,7 +8,6 @@ import React, {
 } from 'react';
 import {
   Alert,
-  Animated,
   Keyboard,
   Platform,
   RefreshControl,
@@ -25,7 +24,11 @@ import {
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
+  Extrapolation,
   LayoutAnimationConfig,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -50,6 +53,7 @@ import {
   useDashboardData,
   useMainScreenSettingsStore,
 } from '@/features/dashboard';
+import { useReportFilterStore } from '@/features/reports';
 import { useTabScrollToTop } from '@/shared/hooks/useTabScrollToTop';
 import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilityStore';
 import { useMainAccountSelectionStore } from '@/shared/navigation/mainAccountSelectionStore';
@@ -324,11 +328,12 @@ const MainScreen = () => {
 
   const iosNativeHeaderInset =
     Platform.OS === 'ios' ? insets.top + MAIN_HEADER_ROW_HEIGHT : 0;
-  const scrollRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  const scrollRef = useRef<ComponentRef<typeof Reanimated.ScrollView>>(null);
   const balanceSliderRef = useRef<BalanceSliderHandle>(null);
-  const scrollY = useRef(new Animated.Value(-iosNativeHeaderInset)).current;
+  const scrollY = useSharedValue(-iosNativeHeaderInset);
   const topRestOffsetRef = useRef(-iosNativeHeaderInset);
-  const hasUserScrolledRef = useRef(false);
+  const hasUserScrolledSV = useSharedValue(false);
+  const lastTopRestSV = useSharedValue(-iosNativeHeaderInset);
   const slideProgress = useSharedValue(0);
   const isSearchActiveSV = useSharedValue(false);
   const heroBottomYSV = useSharedValue(340);
@@ -362,15 +367,9 @@ const MainScreen = () => {
     MAIN_HEADER_ROW_HEIGHT +
     MAIN_HEADER_BOTTOM_PADDING;
   const androidHeaderVeilHeight = headerTotalHeight + 36;
-  const androidHeaderVeilOpacity = useMemo(
-    () =>
-      scrollY.interpolate({
-        inputRange: [4, 36],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [scrollY],
-  );
+  const androidHeaderVeilAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [4, 36], [0, 1], Extrapolation.CLAMP),
+  }));
   const androidHeaderVeilColors = useMemo<
     [string, string, string, string, string, string]
   >(
@@ -400,16 +399,28 @@ const MainScreen = () => {
     MAIN_SEARCH_ACTIVE_HEIGHT +
     MAIN_HEADER_BOTTOM_PADDING;
 
-  const handleScrollListener = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (Platform.OS !== 'ios' || hasUserScrolledRef.current) return;
-      const y = event.nativeEvent?.contentOffset?.y;
-      if (typeof y === 'number' && Number.isFinite(y) && y < 0) {
-        topRestOffsetRef.current = y;
+  const recordTopRestOffset = useCallback((y: number) => {
+    topRestOffsetRef.current = y;
+  }, []);
+
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: event => {
+      const y = event.contentOffset.y;
+      scrollY.value = y;
+      if (
+        Platform.OS === 'ios' &&
+        !hasUserScrolledSV.value &&
+        y < 0 &&
+        Math.abs(y - lastTopRestSV.value) > 0.5
+      ) {
+        lastTopRestSV.value = y;
+        scheduleOnRN(recordTopRestOffset, y);
       }
     },
-    [],
-  );
+    onBeginDrag: () => {
+      hasUserScrolledSV.value = true;
+    },
+  });
 
   const handleScrollToTop = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -417,14 +428,11 @@ const MainScreen = () => {
       const y = event.nativeEvent?.contentOffset?.y;
       if (typeof y === 'number' && Number.isFinite(y) && y < 0) {
         topRestOffsetRef.current = y;
+        lastTopRestSV.value = y;
       }
     },
-    [],
+    [lastTopRestSV],
   );
-
-  const handleScrollBeginDrag = useCallback(() => {
-    hasUserScrolledRef.current = true;
-  }, []);
 
   const getTabScrollTopOffset = useCallback(() => topRestOffsetRef.current, []);
 
@@ -524,6 +532,18 @@ const MainScreen = () => {
     );
   }, [activeSlideAccountId, router]);
 
+  const handleOpenSliderReport = useCallback(
+    (metric: 'income' | 'expense', accountId: number | null) => {
+      void Haptics.selectionAsync().catch(() => {});
+      useReportFilterStore.getState().setSelectedAccountId(accountId);
+      router.push({
+        pathname: '/report-detail',
+        params: { metric },
+      });
+    },
+    [router],
+  );
+
   const handleDeleteOperation = useCallback(
     async (item: HistoryItem) => {
       const targetId =
@@ -597,6 +617,9 @@ const MainScreen = () => {
     (index: number, isSlideActive: boolean) => {
       const items = latestOperationsBySlide[index] ?? [];
       const hasMore = hasMoreOperationsBySlide[index] ?? false;
+      const emptyMutedColor = themeColors.isDark
+        ? 'rgba(255, 255, 255, 0.42)'
+        : 'rgba(15, 23, 42, 0.42)';
       return (
         <View>
           <LayoutAnimationConfig skipEntering skipExiting>
@@ -608,13 +631,9 @@ const MainScreen = () => {
                 exiting={isSlideActive ? OPERATION_ROW_EXITING : undefined}
                 style={styles.emptyRow}
               >
-                <Ionicons
-                  name="calendar-outline"
-                  size={24}
-                  color={palette.textSecondary}
-                />
-                <Text style={[styles.emptyTitle, { color: palette.textMain }]}>
-                  Операции отсутствуют
+                <Ionicons name="time" size={22} color={emptyMutedColor} />
+                <Text style={[styles.emptyTitle, { color: emptyMutedColor }]}>
+                  Нет операций
                 </Text>
               </Reanimated.View>
             ) : (
@@ -679,13 +698,12 @@ const MainScreen = () => {
       openAllOperations,
       openOperationInModal,
       operationsRowWidth,
-      palette.textMain,
-      palette.textSecondary,
       screenSettings.operationAttributes,
       screenSettings.operationsMaxCount,
       setOperationsMaxCount,
       themeColors.actionLink,
       themeColors.divider,
+      themeColors.isDark,
     ],
   );
 
@@ -1033,7 +1051,7 @@ const MainScreen = () => {
           />
         ) : null}
 
-        <Animated.ScrollView
+        <Reanimated.ScrollView
           ref={scrollRef}
           style={styles.scroll}
           showsVerticalScrollIndicator={false}
@@ -1047,12 +1065,8 @@ const MainScreen = () => {
           scrollToOverflowEnabled={Platform.OS === 'ios'}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
-          onScrollBeginDrag={handleScrollBeginDrag}
           onScrollToTop={handleScrollToTop}
-          onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-            { useNativeDriver: true, listener: handleScrollListener },
-          )}
+          onScroll={scrollHandler}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1095,6 +1109,7 @@ const MainScreen = () => {
                   getCurrencySymbol={getCurrencySymbol}
                   palette={palette}
                   onOpenAccounts={handleOpenAccounts}
+                  onPressStat={handleOpenSliderReport}
                 />
               </View>
             )}
@@ -1323,7 +1338,7 @@ const MainScreen = () => {
               </>
             )}
           </View>
-        </Animated.ScrollView>
+        </Reanimated.ScrollView>
 
         {Platform.OS === 'ios' ? (
           <HeroParallaxHeader
@@ -1339,14 +1354,12 @@ const MainScreen = () => {
         ) : null}
 
         {Platform.OS !== 'ios' ? (
-          <Animated.View
+          <Reanimated.View
             pointerEvents="none"
             style={[
               styles.androidHeaderVeil,
-              {
-                height: androidHeaderVeilHeight,
-                opacity: androidHeaderVeilOpacity,
-              },
+              { height: androidHeaderVeilHeight },
+              androidHeaderVeilAnimatedStyle,
             ]}
           >
             <LinearGradient
@@ -1355,7 +1368,7 @@ const MainScreen = () => {
               locations={[0, 0.45, 0.66, 0.8, 0.91, 1]}
               style={StyleSheet.absoluteFill}
             />
-          </Animated.View>
+          </Reanimated.View>
         ) : null}
 
         <MainSearchChrome
@@ -1453,15 +1466,16 @@ const styles = StyleSheet.create({
   emptyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
+    gap: 16,
+    paddingVertical: 19,
+    paddingHorizontal: 20,
   },
   emptyTitle: {
     fontFamily: APP_FONT_FAMILY,
     fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.31,
+    lineHeight: 21,
+    fontWeight: '400',
+    letterSpacing: -0.25,
   },
   viewAllButton: {
     marginHorizontal: 16,

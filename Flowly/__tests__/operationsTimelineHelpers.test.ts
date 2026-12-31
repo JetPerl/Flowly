@@ -1,6 +1,7 @@
 import {
   PINNED_MONTH_KEY,
   PINNED_SECTION_ID,
+  buildMeasuredSectionBottoms,
   buildMonthTabsFromSections,
   computeSectionTopOffset,
   formatDayHeaderRu,
@@ -9,6 +10,7 @@ import {
   formatOperationTimeHHMM,
   resolveActiveMonthAtScrollOffset,
   resolveTopSectionAtScrollOffset,
+  resolveTopSectionIndexFromBottoms,
   type DayFeedSection,
 } from '@/features/operations/domain/operationsTimelineHelpers';
 import type { HistoryItem } from '@/utils/operationHelpers';
@@ -142,6 +144,38 @@ describe('features/operations/domain/operationsTimelineHelpers', () => {
       { monthKey: '2026-06', label: 'Июнь', firstSectionIndex: 1 },
     ]);
     expect(resolveActiveMonthAtScrollOffset(sections, heights, 200, 220)).toBe('2026-06');
+  });
+
+  it('builds prefix-sum bottoms and matches resolveTopSectionAtScrollOffset via binary search', () => {
+    const sections: DayFeedSection[] = [
+      { id: 'd1', monthKey: '2026-06', dateLabel: '22 июня', totalLabel: '', items: [] },
+      { id: 'd2', monthKey: '2026-06', dateLabel: '15 июня', totalLabel: '', items: [] },
+      { id: 'd3', monthKey: '2026-04', dateLabel: '4 апреля', totalLabel: '', items: [] },
+      { id: 'd4', monthKey: '2024-01', dateLabel: '10 января 2024 г.', totalLabel: '', items: [] },
+    ];
+    const heights: Record<string, number> = {
+      d1: 120,
+      d2: 140,
+      d3: 160,
+      d4: 180,
+    };
+    const topOffset = 220;
+    const bottoms = buildMeasuredSectionBottoms(sections, heights);
+    expect(bottoms).toEqual([120, 260, 420, 600]);
+
+    for (const probeY of [100, 220, 221, 339, 340, 479, 480, 639, 640, 819, 820, 1400]) {
+      const expected = resolveTopSectionAtScrollOffset(sections, heights, topOffset, probeY);
+      const idx = resolveTopSectionIndexFromBottoms(bottoms, sections.length, topOffset, probeY);
+      expect(sections[idx]?.id ?? null).toBe(expected?.id ?? null);
+    }
+
+    // Stops prefix sum at first unmeasured section and returns -1 past measured prefix
+    const partialBottoms = buildMeasuredSectionBottoms(sections, { d1: 120, d2: 140 });
+    expect(partialBottoms).toEqual([120, 260]);
+    expect(resolveTopSectionIndexFromBottoms(partialBottoms, sections.length, topOffset, 300)).toBe(0);
+    expect(resolveTopSectionIndexFromBottoms(partialBottoms, sections.length, topOffset, 479)).toBe(1);
+    expect(resolveTopSectionIndexFromBottoms(partialBottoms, sections.length, topOffset, 480)).toBe(-1);
+    expect(resolveTopSectionIndexFromBottoms([], 0, topOffset, 300)).toBe(-1);
   });
 });
 

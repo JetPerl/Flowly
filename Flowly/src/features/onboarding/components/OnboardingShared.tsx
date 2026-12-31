@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState, type ComponentRef } from 'react';
+import React, { memo, useRef, useState, type ComponentRef } from 'react';
 import {
   Platform,
   Pressable,
@@ -7,17 +7,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import Animated, {
-  Easing,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
-import { APP_FONT_FAMILY, SCREEN_HORIZONTAL_PADDING } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  MOTION_CSS_EASING,
+  MOTION_DURATION,
+  SCREEN_HORIZONTAL_PADDING,
+} from '@/shared/theme';
 import { BottomFeatheredBlur, ModalPrimaryButton } from '@/shared/ui';
 
 export function useOnboardingBottomMetrics() {
@@ -159,21 +158,8 @@ export const OnboardingFloatingTextField = memo(
     const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
     const [focused, setFocused] = useState(false);
 
+    const reducedMotion = Boolean(useReducedMotion());
     const isFloated = !editable || focused || value.length > 0;
-    const labelProgress = useSharedValue(isFloated ? 1 : 0);
-
-    useEffect(() => {
-      labelProgress.value = withTiming(isFloated ? 1 : 0, {
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-      });
-    }, [isFloated, labelProgress]);
-
-    const labelAnimatedStyle = useAnimatedStyle(() => ({
-      top: interpolate(labelProgress.value, [0, 1], [19, 9]),
-      fontSize: interpolate(labelProgress.value, [0, 1], [16, 12]),
-      lineHeight: interpolate(labelProgress.value, [0, 1], [22, 16]),
-    }));
 
     return (
       <Pressable
@@ -188,8 +174,16 @@ export const OnboardingFloatingTextField = memo(
             numberOfLines={1}
             style={[
               styles.floatingLabel,
-              { color: labelColor },
-              labelAnimatedStyle,
+              {
+                color: labelColor,
+                transform: [
+                  { translateY: isFloated ? -10 : 0 },
+                  { scale: isFloated ? 0.75 : 1 },
+                ],
+                transitionProperty: 'transform',
+                transitionDuration: reducedMotion ? 0 : MOTION_DURATION.fast,
+                transitionTimingFunction: MOTION_CSS_EASING.decelerate,
+              },
             ]}
           >
             {label}
@@ -297,9 +291,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+    top: 19,
     fontFamily: APP_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '400',
     letterSpacing: -0.2,
+    transformOrigin: 'left top',
   },
   fieldInput: {
     fontFamily: APP_FONT_FAMILY,

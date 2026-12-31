@@ -10,10 +10,10 @@ import {
 } from 'react-native';
 import Animated, {
   cancelAnimation,
-  Easing,
   interpolate,
   useAnimatedStyle,
   useDerivedValue,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSpring,
@@ -30,7 +30,11 @@ import {
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { APP_FONT_FAMILY, buildFlowlyPalette } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  MOTION_EASING,
+  buildFlowlyPalette,
+} from '@/shared/theme';
 import { FlowlyLogo } from '@/shared/ui';
 import { SECURITY_CODE_LENGTH } from '../constants';
 import { buildUserInitials, type LockScreenUser } from '../lockScreenHelpers';
@@ -56,6 +60,7 @@ const KEYPAD_ROWS = [
  */
 export const SecurityBackdrop: React.FC = () => {
   const { width, height } = useWindowDimensions();
+  const reducedMotion = Boolean(useReducedMotion());
   const palette = useMemo(
     () => buildFlowlyPalette(DEFAULT_MAIN_BACKDROP_COLOR, 'dark'),
     [],
@@ -65,13 +70,21 @@ export const SecurityBackdrop: React.FC = () => {
   const driftB = useSharedValue(0);
 
   useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(driftA);
+      cancelAnimation(driftB);
+      driftA.value = 0;
+      driftB.value = 0;
+      return;
+    }
+
     driftA.value = withRepeat(
-      withTiming(1, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
+      withTiming(1, { duration: 7500, easing: MOTION_EASING.ambient }),
       -1,
       true,
     );
     driftB.value = withRepeat(
-      withTiming(1, { duration: 10500, easing: Easing.inOut(Easing.sin) }),
+      withTiming(1, { duration: 10500, easing: MOTION_EASING.ambient }),
       -1,
       true,
     );
@@ -79,7 +92,7 @@ export const SecurityBackdrop: React.FC = () => {
       cancelAnimation(driftA);
       cancelAnimation(driftB);
     };
-  }, [driftA, driftB]);
+  }, [driftA, driftB, reducedMotion]);
 
   const glow1Center = useDerivedValue(() =>
     vec(width * 0.84 - driftA.value * 36, -height * 0.03 + driftB.value * 26),

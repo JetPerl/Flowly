@@ -5,35 +5,55 @@ import {
     type StyleProp,
     type ViewStyle,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { usePagePalette } from '@/shared/theme';
 import { useThemeColors } from '../theme/useThemeColors';
 
 type Props = {
     children: React.ReactNode;
     style?: StyleProp<ViewStyle>;
     contentStyle?: StyleProp<ViewStyle>;
+    layout?: React.ComponentProps<typeof Animated.View>['layout'];
+    variant?: 'gradient' | 'solid';
 };
 
 export const SurfaceCard: React.FC<Props> = ({
     children,
     style,
     contentStyle,
+    layout,
+    variant = 'gradient',
 }) => {
     const colors = useThemeColors();
+    const pagePalette = usePagePalette();
 
     const gradientColors = colors.isDark
         ? (['rgba(255, 255, 255, 0.085)', 'rgba(255, 255, 255, 0.04)'] as const)
         : (['rgba(255, 255, 255, 0.78)', 'rgba(255, 255, 255, 0.62)'] as const);
 
-    return (
-        <View
-            style={[
-                styles.outer,
-                colors.isDark ? styles.outerDark : styles.outerLight,
-                style,
-            ]}
-        >
-            <View style={styles.innerClip}>
+    const isSolid = variant === 'solid';
+    const outerStyle = [
+        styles.outer,
+        isSolid
+            ? [
+                  styles.solidRadius,
+                  {
+                      backgroundColor: pagePalette.block,
+                      borderColor: pagePalette.blockBorder,
+                  },
+              ]
+            : colors.isDark
+              ? styles.outerDark
+              : styles.outerLight,
+        style,
+    ];
+
+    const clipStyle = [styles.innerClip, isSolid && styles.solidRadius];
+
+    const innerContent = (
+        <>
+            {variant === 'gradient' ? (
                 <LinearGradient
                     colors={gradientColors}
                     start={{ x: 0.15, y: 0 }}
@@ -41,8 +61,24 @@ export const SurfaceCard: React.FC<Props> = ({
                     style={StyleSheet.absoluteFill}
                     pointerEvents="none"
                 />
-                <View style={contentStyle}>{children}</View>
-            </View>
+            ) : null}
+            <View style={contentStyle}>{children}</View>
+        </>
+    );
+
+    if (layout) {
+        return (
+            <Animated.View layout={layout} style={outerStyle}>
+                <Animated.View layout={layout} style={clipStyle}>
+                    {innerContent}
+                </Animated.View>
+            </Animated.View>
+        );
+    }
+
+    return (
+        <View style={outerStyle}>
+            <View style={clipStyle}>{innerContent}</View>
         </View>
     );
 };
@@ -51,6 +87,9 @@ const styles = StyleSheet.create({
     outer: {
         borderRadius: 24,
         borderWidth: StyleSheet.hairlineWidth,
+    },
+    solidRadius: {
+        borderRadius: 22,
     },
     outerDark: {
         backgroundColor: 'rgba(18, 22, 32, 0.42)',

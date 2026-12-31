@@ -243,3 +243,59 @@ export function resolveActiveMonthAtScrollOffset(
   return null;
 }
 
+/**
+ * Builds prefix-sum bottom offsets for the consecutive measured prefix of sections.
+ * Stops at the first unmeasured section so callers can detect unmeasured regions in O(1).
+ */
+export function buildMeasuredSectionBottoms(
+  sections: readonly DayFeedSection[],
+  sectionHeightsById: Readonly<Record<string, number | undefined>>,
+): number[] {
+  const bottoms: number[] = [];
+  let cursor = 0;
+  for (let i = 0; i < sections.length; i += 1) {
+    const h = sectionHeightsById[sections[i].id];
+    if (typeof h !== 'number' || !Number.isFinite(h) || h <= 0) {
+      break;
+    }
+    cursor += h;
+    bottoms.push(cursor);
+  }
+  return bottoms;
+}
+
+/**
+ * Worklet-safe O(log N) binary search over prefix-sum section bottoms.
+ * Returns -1 when the probe lies in an unmeasured section tail or when there are no sections.
+ */
+export function resolveTopSectionIndexFromBottoms(
+  bottoms: readonly number[],
+  totalSections: number,
+  contentTopOffset: number,
+  probeY: number,
+): number {
+  'worklet';
+  if (totalSections <= 0) return -1;
+  if (probeY <= contentTopOffset) return 0;
+
+  const count = bottoms.length;
+  if (count === 0) return -1;
+
+  const relativeY = probeY - contentTopOffset;
+  if (relativeY >= bottoms[count - 1]) {
+    return count === totalSections ? totalSections - 1 : -1;
+  }
+
+  let lo = 0;
+  let hi = count - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bottoms[mid] > relativeY) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}
+

@@ -9,7 +9,6 @@ import React, {
 import {
   BackHandler,
   Keyboard,
-  type LayoutChangeEvent,
   Platform,
   ScrollView,
   StyleSheet,
@@ -19,7 +18,7 @@ import {
 } from 'react-native';
 import Reanimated, {
   Easing,
-  Extrapolation,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -34,7 +33,7 @@ import {
   usePagePalette,
   useThemeColors,
 } from '@/shared/theme';
-import { SearchEmptyStateCard } from '@/shared/ui';
+import { CollapsibleSection, SearchEmptyStateCard } from '@/shared/ui';
 import type { AccountResponse } from '@/types/account';
 import type { HistoryItem } from '@/utils/operationHelpers';
 import CategoryIcon from '../../../components/CategoryIcon';
@@ -52,88 +51,6 @@ const EMPTY_SEARCH_RESULTS = {
   operations: [] as HistoryItem[],
   totalAccounts: 0,
   totalOperations: 0,
-};
-const EXPAND_DURATION_MS = 300;
-const COLLAPSE_DURATION_MS = 240;
-const EXPAND_EASING = Easing.bezier(0.22, 1, 0.36, 1);
-const COLLAPSE_EASING = Easing.out(Easing.cubic);
-
-type CollapsibleExtraRowsProps = {
-  expanded: boolean;
-  resetKey: string;
-  children: React.ReactNode;
-};
-
-const CollapsibleExtraRows: React.FC<CollapsibleExtraRowsProps> = ({
-  expanded,
-  resetKey,
-  children,
-}) => {
-  const measuredHeight = useSharedValue(0);
-  const expandProgress = useSharedValue(expanded ? 1 : 0);
-  const prevResetKeyRef = useRef(resetKey);
-
-  useEffect(() => {
-    if (prevResetKeyRef.current !== resetKey) {
-      prevResetKeyRef.current = resetKey;
-      expandProgress.value = expanded ? 1 : 0;
-      return;
-    }
-
-    expandProgress.value = withTiming(expanded ? 1 : 0, {
-      duration: expanded ? EXPAND_DURATION_MS : COLLAPSE_DURATION_MS,
-      easing: expanded ? EXPAND_EASING : COLLAPSE_EASING,
-    });
-  }, [expandProgress, expanded, resetKey]);
-
-  const handleLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextHeight = event.nativeEvent.layout.height;
-      if (nextHeight > 0 && Math.abs(measuredHeight.value - nextHeight) > 0.5) {
-        measuredHeight.value = nextHeight;
-      }
-    },
-    [measuredHeight],
-  );
-
-  const clipAnimatedStyle = useAnimatedStyle(() => ({
-    height: measuredHeight.value * expandProgress.value,
-  }));
-
-  const contentAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      expandProgress.value,
-      [0, 0.25, 1],
-      [0, 0.4, 1],
-      Extrapolation.CLAMP,
-    ),
-    transform: [
-      {
-        translateY: interpolate(
-          expandProgress.value,
-          [0, 1],
-          [-6, 0],
-          Extrapolation.CLAMP,
-        ),
-      },
-    ],
-  }));
-
-  return (
-    <Reanimated.View
-      pointerEvents={expanded ? 'auto' : 'none'}
-      accessibilityElementsHidden={!expanded}
-      importantForAccessibility={expanded ? 'yes' : 'no-hide-descendants'}
-      style={[styles.collapsibleClip, clipAnimatedStyle]}
-    >
-      <Reanimated.View
-        onLayout={handleLayout}
-        style={[styles.collapsibleInner, contentAnimatedStyle]}
-      >
-        {children}
-      </Reanimated.View>
-    </Reanimated.View>
-  );
 };
 
 type MainSearchOverlayProps = {
@@ -177,18 +94,15 @@ export const MainSearchOverlay: React.FC<MainSearchOverlayProps> = React.memo(({
   const colors = useThemeColors();
   const pagePalette = usePagePalette();
   const insets = useStableSafeAreaInsets();
-  const [rendered, setRendered] = useState(visible);
-  const [extrasReady, setExtrasReady] = useState(visible);
+  const [isMounted, setIsMounted] = useState(visible);
   const [accountsExpanded, setAccountsExpanded] = useState(false);
   const [operationsExpanded, setOperationsExpanded] = useState(false);
   const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
   const progress = useSharedValue(visible ? 1 : 0);
+  const animGenRef = useRef(0);
   const frozenQueryRef = useRef(query);
 
-  if (visible && !rendered) {
-    setRendered(true);
-  }
-  const shouldRender = rendered || visible;
+  const shouldRender = visible || isMounted;
 
   if (visible) {
     frozenQueryRef.current = query;
@@ -197,48 +111,51 @@ export const MainSearchOverlay: React.FC<MainSearchOverlayProps> = React.memo(({
   const deferredQuery = useDeferredValue(effectiveQuery);
 
   useEffect(() => {
-    if (!visible && !rendered) {
+    if (!visible && !isMounted) {
       setAccountsExpanded(false);
       setOperationsExpanded(false);
-      setExtrasReady(false);
     }
-  }, [rendered, visible]);
+  }, [isMounted, visible]);
 
   useEffect(() => {
     setAccountsExpanded(false);
     setOperationsExpanded(false);
   }, [query]);
 
+  const handleCloseComplete = useCallback((gen: number) => {
+    if (gen === animGenRef.current) {
+      setIsMounted(false);
+    }
+  }, []);
+
   useEffect(() => {
+    const gen = (animGenRef.current += 1);
+
     if (visible) {
+      setIsMounted(true);
+      progress.value = withTiming(1, {
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else {
       progress.value = withTiming(
-        1,
+        0,
         {
-          duration: 240,
-          easing: Easing.out(Easing.cubic),
+          duration: 200,
+          easing: Easing.inOut(Easing.cubic),
         },
         finished => {
           if (finished) {
-            scheduleOnRN(setExtrasReady, true);
+            scheduleOnRN(handleCloseComplete, gen);
           }
         },
       );
-      return;
     }
 
-    progress.value = withTiming(
-      0,
-      {
-        duration: 200,
-        easing: Easing.inOut(Easing.cubic),
-      },
-      finished => {
-        if (finished) {
-          scheduleOnRN(setRendered, false);
-        }
-      },
-    );
-  }, [progress, visible]);
+    return () => {
+      cancelAnimation(progress);
+    };
+  }, [handleCloseComplete, progress, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -461,13 +378,16 @@ export const MainSearchOverlay: React.FC<MainSearchOverlayProps> = React.memo(({
             </View>
             <View style={[styles.searchCard, cardSurfaceStyle]}>
               {previewAccounts.map(renderAccountRow)}
-              {canExpandAccounts && (extrasReady || accountsExpanded) ? (
-                <CollapsibleExtraRows
+              {canExpandAccounts ? (
+                <CollapsibleSection
                   expanded={accountsExpanded}
+                  lazy
+                  unmountOnCollapse
                   resetKey={effectiveQuery}
+                  contentSlidePx={6}
                 >
                   {extraAccounts.map(renderAccountRow)}
-                </CollapsibleExtraRows>
+                </CollapsibleSection>
               ) : null}
             </View>
           </View>
@@ -504,10 +424,13 @@ export const MainSearchOverlay: React.FC<MainSearchOverlayProps> = React.memo(({
                   dateDisplay="full"
                 />
               ))}
-              {canExpandOperations && (extrasReady || operationsExpanded) ? (
-                <CollapsibleExtraRows
+              {canExpandOperations ? (
+                <CollapsibleSection
                   expanded={operationsExpanded}
+                  lazy
+                  unmountOnCollapse
                   resetKey={effectiveQuery}
+                  contentSlidePx={6}
                 >
                   {extraOperations.map(item => (
                     <OperationRow
@@ -535,7 +458,7 @@ export const MainSearchOverlay: React.FC<MainSearchOverlayProps> = React.memo(({
                       </Text>
                     </TouchableOpacity>
                   ) : null}
-                </CollapsibleExtraRows>
+                </CollapsibleSection>
               ) : null}
             </View>
           </View>
@@ -594,15 +517,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     paddingVertical: 6,
-  },
-  collapsibleClip: {
-    overflow: 'hidden',
-  },
-  collapsibleInner: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
   },
   accountRow: {
     flexDirection: 'row',

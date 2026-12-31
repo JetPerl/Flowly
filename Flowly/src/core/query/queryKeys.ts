@@ -18,6 +18,8 @@ export const queryKeys = {
   },
   rates: {
     all: ['rates'] as const,
+    history: (from: string, to: string, period: string) =>
+      ['rates', 'history', from, to, period] as const,
   },
   currencies: {
     all: ['currencies'] as const,

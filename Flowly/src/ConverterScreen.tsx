@@ -11,17 +11,20 @@ import {
   View,
 } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   Extrapolation,
   interpolate,
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
+import { useTabScrollToTop } from '@/shared/hooks/useTabScrollToTop';
 import Sortable, {
   type SortableGridDragEndCallback,
   type SortableGridRenderItem,
@@ -40,13 +43,19 @@ import {
   useRemoveConverterCurrencyMutation,
   useReorderConverterCurrenciesMutation,
 } from '@/entities/currency/queries';
-import { useRatesQuery } from '@/entities/rates/queries';
+import { useRateHistoryQuery, useRatesQuery } from '@/entities/rates/queries';
 import {
+  CurrencyPairIcon,
+  buildRateHistoryLineSeries,
   convertConverterAmount,
   formatConverterExpression,
   formatConverterValue,
+  formatExchangeRate,
+  formatRateDeltaPercentOnly,
+  resolveDefaultChartPair,
   useConverterStore,
 } from '@/features/converter';
+import { OverviewLinePreview } from '@/features/reports/components/ReportOverviewMiniCharts';
 import {
   AMOUNT_KEYPAD_HEIGHT,
   AmountKeypad,
@@ -154,7 +163,7 @@ const ConverterCurrencyRow = memo(function ConverterCurrencyRowInner({
 
   const handleDeletePress = useCallback(() => {
     if (!canDelete) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     onDelete(code);
   }, [canDelete, code, onDelete]);
 
@@ -332,6 +341,7 @@ const ConverterScreen = () => {
   expressionRef.current = expression;
   const freshFocusRef = useRef<boolean>(true);
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
+  useTabScrollToTop(scrollableRef);
 
   useEffect(() => {
     if (!hydrated || currencies.length === 0) return;
@@ -351,17 +361,29 @@ const ConverterScreen = () => {
     }
   }, [activeCurrency, clearLastAdded, currencies, lastAddedCurrency]);
 
+  const reducedMotion = Boolean(useReducedMotion());
   const scrollY = useSharedValue(0);
   const unifiedRevealProgress = useSharedValue(0);
   const bottomDockProgress = useSharedValue(0);
   const editProgress = useSharedValue(0);
 
   useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(bottomDockProgress);
+      bottomDockProgress.value = keypadVisible ? 1 : 0;
+      return;
+    }
     bottomDockProgress.value = withTiming(keypadVisible ? 1 : 0, {
       duration: 240,
       easing: Easing.out(Easing.cubic),
     });
-  }, [bottomDockProgress, keypadVisible]);
+  }, [bottomDockProgress, keypadVisible, reducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(bottomDockProgress);
+    };
+  }, [bottomDockProgress]);
 
   useEffect(() => {
     editProgress.value = withTiming(isEditing ? 1 : 0, {
@@ -374,6 +396,7 @@ const ConverterScreen = () => {
   const listTopPadding = headerHeight + LIST_TOP_GAP;
   const headerFeatherHeight = headerHeight + 40;
   const bottomSafePadding = Math.max(insets.bottom + 4, 14);
+  const totalKeypadDockHeight = AMOUNT_KEYPAD_HEIGHT + bottomSafePadding;
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: event => {
@@ -422,9 +445,70 @@ const ConverterScreen = () => {
     ],
   }));
 
-  const keypadSafeAreaAnimatedStyle = useAnimatedStyle(() => ({
-    height: bottomDockProgress.value * bottomSafePadding,
+  const keypadDockAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: (1 - bottomDockProgress.value) * totalKeypadDockHeight },
+    ],
   }));
+
+  const chartPair = useMemo(
+    () =>
+      resolveDefaultChartPair(currencies, activeCurrency, normalizedMainCurrency),
+    [activeCurrency, currencies, normalizedMainCurrency],
+  );
+  const chartHistoryQuery = useRateHistoryQuery(
+    chartPair.from,
+    chartPair.to,
+    '1m',
+    hydrated,
+  );
+  const chartFallbackRate = useMemo(
+    () => convertConverterAmount(1, chartPair.from, chartPair.to, ratesMap),
+    [chartPair.from, chartPair.to, ratesMap],
+  );
+  const chartSparklineSeries = useMemo(
+    () =>
+      buildRateHistoryLineSeries(
+        chartHistoryQuery.data,
+        chartFallbackRate,
+        '1m',
+      ),
+    [chartFallbackRate, chartHistoryQuery.data],
+  );
+  const chartDeltaPct = chartHistoryQuery.data?.changePercent ?? null;
+  const chartDisplayRate =
+    chartHistoryQuery.data && chartHistoryQuery.data.currentRate > 0
+      ? chartHistoryQuery.data.currentRate
+      : chartFallbackRate;
+  const chartAccentColor =
+    chartDeltaPct !== null && chartDeltaPct > 1e-6
+      ? '#22C55E'
+      : chartDeltaPct !== null && chartDeltaPct < -1e-6
+        ? '#FF4D5E'
+        : colors.isDark
+          ? '#60A5FA'
+          : '#2563EB';
+  const chartDeltaBadgeBg =
+    chartDeltaPct !== null && chartDeltaPct > 1e-6
+      ? colors.isDark
+        ? 'rgba(34, 197, 94, 0.16)'
+        : 'rgba(34, 197, 94, 0.12)'
+      : chartDeltaPct !== null && chartDeltaPct < -1e-6
+        ? colors.isDark
+          ? 'rgba(255, 77, 94, 0.16)'
+          : 'rgba(255, 77, 94, 0.12)'
+        : colors.isDark
+          ? 'rgba(255, 255, 255, 0.08)'
+          : 'rgba(15, 23, 42, 0.06)';
+
+  const handleOpenRateChart = useCallback(() => {
+    setKeypadVisible(false);
+    Haptics.selectionAsync().catch(() => {});
+    router.push({
+      pathname: '/converter/chart',
+      params: { from: chartPair.from, to: chartPair.to },
+    });
+  }, [chartPair.from, chartPair.to, router]);
 
   const handleOpenAddSheet = useCallback(() => {
     setKeypadVisible(false);
@@ -439,7 +523,7 @@ const ConverterScreen = () => {
   const handleSelectRow = useCallback(
     (code: string) => {
       if (isEditing) return;
-      Haptics.selectionAsync().catch(() => {});
+      Haptics.selectionAsync().catch(() => { });
       if (code !== activeCurrency) {
         const currentValue = evaluateAmountExpression(expressionRef.current);
         let nextExpression = '';
@@ -468,7 +552,7 @@ const ConverterScreen = () => {
   const confirmRemoveCurrency = useCallback(
     (code: string) => {
       if (currencies.length <= 1) return;
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => { });
       const name = getCurrencyName(code) || code;
       Alert.alert(
         'Удалить валюту?',
@@ -563,7 +647,7 @@ const ConverterScreen = () => {
     const result = applyCalculatorKey(expressionRef.current, key);
     if (result.rejected) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
-        () => {},
+        () => { },
       );
     }
     if (result.expression !== expressionRef.current) {
@@ -619,7 +703,9 @@ const ConverterScreen = () => {
   const screenBg = pagePalette.background;
   const cardBg = pagePalette.block;
   const secondaryTextColor = pagePalette.textSecondary;
-  const blurTint = colors.isDark ? 'dark' : 'default';
+  const blurTint = colors.isDark
+    ? 'systemChromeMaterialDark'
+    : 'systemChromeMaterialLight';
   const pillBg = colors.isDark ? '#FFFFFF' : '#18181B';
   const pillFg = colors.isDark ? '#18181B' : '#FFFFFF';
   const saveAccentColor = getModalSaveAccentColor(colors.isDark);
@@ -637,6 +723,8 @@ const ConverterScreen = () => {
 
     if (isEditing) {
       return {
+        title: '',
+        headerTitle: '',
         unstable_headerRightItems: () => [
           {
             type: 'button' as const,
@@ -654,6 +742,8 @@ const ConverterScreen = () => {
     }
 
     return {
+      title: '',
+      headerTitle: '',
       unstable_headerRightItems: () => [
         {
           type: 'button' as const,
@@ -700,25 +790,25 @@ const ConverterScreen = () => {
     () =>
       colors.isDark
         ? [
-            'rgba(0, 0, 0, 0.88)',
-            'rgba(0, 0, 0, 0.72)',
-            'rgba(0, 0, 0, 0.48)',
-            'rgba(0, 0, 0, 0.28)',
-            'rgba(0, 0, 0, 0.14)',
-            'rgba(0, 0, 0, 0.06)',
-            'rgba(0, 0, 0, 0.02)',
-            'rgba(0, 0, 0, 0)',
-          ]
+          'rgba(0, 0, 0, 0.88)',
+          'rgba(0, 0, 0, 0.72)',
+          'rgba(0, 0, 0, 0.48)',
+          'rgba(0, 0, 0, 0.28)',
+          'rgba(0, 0, 0, 0.14)',
+          'rgba(0, 0, 0, 0.06)',
+          'rgba(0, 0, 0, 0.02)',
+          'rgba(0, 0, 0, 0)',
+        ]
         : [
-            'rgba(245, 246, 250, 0.88)',
-            'rgba(245, 246, 250, 0.72)',
-            'rgba(245, 246, 250, 0.48)',
-            'rgba(245, 246, 250, 0.28)',
-            'rgba(245, 246, 250, 0.14)',
-            'rgba(245, 246, 250, 0.06)',
-            'rgba(245, 246, 250, 0.02)',
-            'rgba(245, 246, 250, 0)',
-          ],
+          'rgba(245, 246, 250, 0.88)',
+          'rgba(245, 246, 250, 0.72)',
+          'rgba(245, 246, 250, 0.48)',
+          'rgba(245, 246, 250, 0.28)',
+          'rgba(245, 246, 250, 0.14)',
+          'rgba(245, 246, 250, 0.06)',
+          'rgba(245, 246, 250, 0.02)',
+          'rgba(245, 246, 250, 0)',
+        ],
     [colors.isDark],
   );
 
@@ -728,21 +818,21 @@ const ConverterScreen = () => {
     () =>
       colors.isDark
         ? [
-            'rgba(0, 0, 0, 0.98)',
-            'rgba(0, 0, 0, 0.94)',
-            'rgba(0, 0, 0, 0.72)',
-            'rgba(0, 0, 0, 0.34)',
-            'rgba(0, 0, 0, 0.08)',
-            'rgba(0, 0, 0, 0)',
-          ]
+          'rgba(0, 0, 0, 0.98)',
+          'rgba(0, 0, 0, 0.94)',
+          'rgba(0, 0, 0, 0.72)',
+          'rgba(0, 0, 0, 0.34)',
+          'rgba(0, 0, 0, 0.08)',
+          'rgba(0, 0, 0, 0)',
+        ]
         : [
-            'rgba(245, 246, 250, 0.98)',
-            'rgba(245, 246, 250, 0.94)',
-            'rgba(245, 246, 250, 0.72)',
-            'rgba(245, 246, 250, 0.34)',
-            'rgba(245, 246, 250, 0.08)',
-            'rgba(245, 246, 250, 0)',
-          ],
+          'rgba(245, 246, 250, 0.98)',
+          'rgba(245, 246, 250, 0.94)',
+          'rgba(245, 246, 250, 0.72)',
+          'rgba(245, 246, 250, 0.34)',
+          'rgba(245, 246, 250, 0.08)',
+          'rgba(245, 246, 250, 0)',
+        ],
     [colors.isDark],
   );
 
@@ -832,7 +922,7 @@ const ConverterScreen = () => {
       >
         <Pressable onPress={handleDismissKeypad} style={styles.dismissArea}>
           <Animated.View style={[styles.largeTitleWrap, largeTitleAnimatedStyle]}>
-            <Text style={[styles.largeTitle, { color: colors.textMain }]}>
+            <Text style={[styles.largeTitle, { color: pagePalette.textPrimary }]}>
               Конвертер
             </Text>
             <Text style={[styles.subtitle, { color: secondaryTextColor }]}>
@@ -915,6 +1005,99 @@ const ConverterScreen = () => {
               ))
             )}
           </View>
+
+          {!isEditing && hydrated ? (
+            <Pressable
+              onPress={handleOpenRateChart}
+              accessibilityRole="button"
+              accessibilityLabel={`Открыть график курса ${chartPair.from} к ${chartPair.to}`}
+              style={({ pressed }) => [
+                styles.rateChartCard,
+                {
+                  backgroundColor: cardBg,
+                  borderColor: colors.cardBorder,
+                },
+                pressed && styles.pressedFallback,
+              ]}
+            >
+              <View style={styles.rateChartLeft}>
+                <View style={styles.rateChartPairRow}>
+                  <CurrencyPairIcon
+                    fromCurrency={chartPair.from}
+                    toCurrency={chartPair.to}
+                    size={36}
+                    flagSize={20}
+                    ringColor={cardBg}
+                  />
+                  <Text
+                    style={[
+                      styles.rateChartPairLabel,
+                      { color: secondaryTextColor },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {`${chartPair.from} → ${chartPair.to}`}
+                  </Text>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={14}
+                    color={secondaryTextColor}
+                  />
+                </View>
+
+                <Text
+                  style={[
+                    styles.rateChartValue,
+                    { color: pagePalette.textPrimary },
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {chartDisplayRate !== null && chartDisplayRate > 0
+                    ? `${formatExchangeRate(chartDisplayRate)} ${chartPair.to}`
+                    : '—'}
+                </Text>
+
+                <View style={styles.rateChartMetaRow}>
+                  {chartDeltaPct !== null ? (
+                    <View
+                      style={[
+                        styles.rateChartDeltaBadge,
+                        { backgroundColor: chartDeltaBadgeBg },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.rateChartDeltaText,
+                          { color: chartAccentColor },
+                        ]}
+                      >
+                        {formatRateDeltaPercentOnly(chartDeltaPct)}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.rateChartPeriodHint,
+                      { color: secondaryTextColor },
+                    ]}
+                  >
+                    1 мес.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rateChartSparkline}>
+                <OverviewLinePreview
+                  series={chartSparklineSeries}
+                  width={132}
+                  height={74}
+                  color={chartAccentColor}
+                />
+              </View>
+            </Pressable>
+          ) : null}
         </Pressable>
       </Animated.ScrollView>
 
@@ -961,7 +1144,7 @@ const ConverterScreen = () => {
             { paddingTop: insets.top, height: headerHeight },
           ]}
         >
-          <Text style={[styles.compactTitle, { color: colors.textMain }]}>
+          <Text style={[styles.compactTitle, { color: pagePalette.textPrimary }]}>
             Конвертер
           </Text>
         </View>
@@ -1027,13 +1210,20 @@ const ConverterScreen = () => {
       ) : null}
 
       {/* Docked custom calculator keypad from the operations modal */}
-      <View
+      <Animated.View
         pointerEvents={keypadVisible ? 'box-none' : 'none'}
-        style={[styles.keypadDock, { backgroundColor: screenBg }]}
+        style={[
+          styles.keypadDock,
+          {
+            height: totalKeypadDockHeight,
+            paddingBottom: bottomSafePadding,
+            backgroundColor: screenBg,
+          },
+          keypadDockAnimatedStyle,
+        ]}
       >
         <AmountKeypad visible={keypadVisible} onKeyPress={handleKeypadPress} />
-        <Animated.View style={keypadSafeAreaAnimatedStyle} />
-      </View>
+      </Animated.View>
     </View>
   );
 };
@@ -1041,6 +1231,7 @@ const ConverterScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    overflow: 'hidden',
   },
   scroll: {
     flex: 1,
@@ -1174,7 +1365,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 22,
     fontWeight: '600',
-    letterSpacing: -0.41,
+    letterSpacing: -0.43,
   },
   androidHeaderBar: {
     position: 'absolute',
@@ -1206,6 +1397,71 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+    zIndex: 20,
+  },
+  rateChartCard: {
+    marginTop: 14,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  rateChartLeft: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  rateChartPairRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rateChartPairLabel: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  rateChartValue: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 20,
+    lineHeight: 24,
+    fontWeight: '700',
+    letterSpacing: -0.35,
+    fontVariant: ['tabular-nums'],
+  },
+  rateChartMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rateChartDeltaBadge: {
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  rateChartDeltaText: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  rateChartPeriodHint: {
+    fontFamily: APP_FONT_FAMILY,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  rateChartSparkline: {
+    width: 132,
+    height: 74,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
 

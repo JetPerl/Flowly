@@ -5,7 +5,9 @@ import com.flowly.currency.controller.CurrencyController;
 import com.flowly.currency.controller.InternalRateController;
 import com.flowly.currency.controller.InternalUserCleanupController;
 import com.flowly.currency.controller.RateController;
+import com.flowly.currency.model.response.RateHistoryResponse;
 import com.flowly.currency.service.CurrencyCatalogService;
+import com.flowly.currency.service.RateHistoryService;
 import com.flowly.currency.service.RateService;
 import com.flowly.currency.service.UserCurrencyPreferencesService;
 import org.junit.jupiter.api.DisplayName;
@@ -53,17 +55,22 @@ class SecurityConfigTest {
     @MockBean
     private RateService rateService;
     @MockBean
+    private RateHistoryService rateHistoryService;
+    @MockBean
     private CurrencyCatalogService currencyCatalogService;
     @MockBean
     private UserCurrencyPreferencesService preferencesService;
 
     @Test
-    @DisplayName("Публичные GET /api/v1/rates и GET /api/v1/currencies доступны без токена")
+    @DisplayName("Публичные GET /api/v1/rates, /rates/history и /api/v1/currencies доступны без токена")
     void publicEndpoints_accessibleWithoutAuth() throws Exception {
         when(rateService.getRatesMap()).thenReturn(Map.of("BYN", 1.0, "USD", 3.2));
+        when(rateHistoryService.getRateHistory("USD", "BYN", "1m"))
+                .thenReturn(new RateHistoryResponse("USD", "BYN", "1m", 3.2, 3.1, 3.1, 3.2, 0.1, 3.22, List.of()));
         when(currencyCatalogService.getActiveCurrencies()).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/rates")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/rates/history?from=USD&to=BYN&period=1m")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/currencies")).andExpect(status().isOk());
     }
 

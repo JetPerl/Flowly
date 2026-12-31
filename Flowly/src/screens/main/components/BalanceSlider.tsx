@@ -76,6 +76,7 @@ type BalanceSliderProps = {
     getCurrencySymbol: (code?: string | null) => string;
     palette: FlowlyThemePalette;
     onOpenAccounts?: () => void;
+    onPressStat?: (metric: 'income' | 'expense', accountId: number | null) => void;
 };
 
 const SLIDER_TEXT_COLOR = HERO_CONTROL_SURFACE.foreground;
@@ -138,14 +139,18 @@ function formatCompactTotal(
     return formatCurrency(absVal, true, currency);
 }
 
-const StatArrowButton = memo(function StatArrowButtonInner({
+const SliderStatButton = memo(function SliderStatButtonInner({
     name,
+    text,
     backgroundColor,
     accessibilityLabel,
+    onPress,
 }: {
     name: 'trending-up' | 'trending-down';
+    text: string;
     backgroundColor: string;
     accessibilityLabel: string;
+    onPress?: () => void;
 }) {
     const press = useSharedValue(0);
 
@@ -166,13 +171,20 @@ const StatArrowButton = memo(function StatArrowButtonInner({
         opacity: interpolate(press.value, [0, 1], [1, 0.42]),
     }));
 
+    const labelAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(press.value, [0, 1], [1, 0.72]),
+    }));
+
     return (
         <Pressable
+            onPress={onPress}
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
-            hitSlop={6}
-            accessibilityRole="image"
+            disabled={!onPress}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
+            style={styles.statItem}
         >
             <Reanimated.View
                 style={[
@@ -185,7 +197,122 @@ const StatArrowButton = memo(function StatArrowButtonInner({
                     <MaterialIcons name={name} size={14} color={SLIDER_TEXT_COLOR} />
                 </Reanimated.View>
             </Reanimated.View>
+            <Reanimated.Text
+                style={[styles.statText, { color: SLIDER_TEXT_COLOR }, labelAnimatedStyle]}
+                numberOfLines={1}
+            >
+                {text}
+            </Reanimated.Text>
         </Pressable>
+    );
+});
+
+const AnimatedHeroBalance = memo(function AnimatedHeroBalanceInner({
+    rawBalance,
+    balanceResetKey,
+    symbol,
+    isFocused,
+    isSlideActive,
+}: {
+    rawBalance: number | null;
+    balanceResetKey: string;
+    symbol: string;
+    isFocused: boolean;
+    isSlideActive: boolean;
+}) {
+    const animatedBalance = useAnimatedNumber(
+        rawBalance,
+        balanceResetKey,
+        ANIMATED_NUMBER_DURATION_MS,
+        isFocused,
+        0.01,
+        isSlideActive,
+    );
+    const split =
+        animatedBalance !== null ? splitFormattedBalance(animatedBalance) : null;
+
+    if (!split) {
+        return (
+            <Text
+                style={[styles.balanceHero, styles.balanceWhole, { color: SLIDER_TEXT_COLOR }]}
+                numberOfLines={1}
+            >
+                — {symbol}
+            </Text>
+        );
+    }
+
+    return (
+        <Text
+            style={[styles.balanceHero, { color: SLIDER_TEXT_COLOR }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+        >
+            <Text style={styles.balanceWhole}>{split.whole}</Text>
+            <Text style={styles.balanceFraction}>
+                {split.fraction} {symbol}
+            </Text>
+        </Text>
+    );
+});
+
+const AnimatedStatAmount = memo(function AnimatedStatAmountInner({
+    name,
+    prefix,
+    rawValue,
+    totalsCurrency,
+    totalsResetKey,
+    backgroundColor,
+    accessibilityLabel,
+    isFocused,
+    isSlideActive,
+    formatCurrency,
+    getCurrencySymbol,
+    onPress,
+}: {
+    name: 'trending-up' | 'trending-down';
+    prefix: '+' | '−';
+    rawValue: number | null;
+    totalsCurrency: string | null;
+    totalsResetKey: string;
+    backgroundColor: string;
+    accessibilityLabel: string;
+    isFocused: boolean;
+    isSlideActive: boolean;
+    formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
+    getCurrencySymbol: (code?: string | null) => string;
+    onPress?: () => void;
+}) {
+    const preserveDecimals = rawValue !== null ? hasFractionalCents(rawValue) : false;
+    const animatedValue = useAnimatedNumber(
+        rawValue,
+        totalsResetKey,
+        ANIMATED_NUMBER_DURATION_MS,
+        isFocused,
+        preserveDecimals ? 0.01 : 1,
+        isSlideActive,
+    );
+
+    const text =
+        totalsCurrency && animatedValue !== null
+            ? `${prefix}${formatCompactTotal(
+                  animatedValue,
+                  totalsCurrency,
+                  formatCurrency,
+                  getCurrencySymbol,
+                  preserveDecimals,
+              )}`
+            : '—';
+
+    return (
+        <SliderStatButton
+            name={name}
+            text={text}
+            backgroundColor={backgroundColor}
+            accessibilityLabel={accessibilityLabel}
+            onPress={onPress}
+        />
     );
 });
 
@@ -196,8 +323,10 @@ const SlideContent: React.FC<{
     isDark: boolean;
     hasRatesLoaded: boolean;
     isFocused: boolean;
+    isSlideActive: boolean;
     formatCurrency: (value: number, withSymbol?: boolean, currency?: string) => string;
     getCurrencySymbol: (code?: string | null) => string;
+    onPressStat?: (metric: 'income' | 'expense', accountId: number | null) => void;
 }> = memo(function SlideContentInner({
     item,
     totals,
@@ -205,8 +334,10 @@ const SlideContent: React.FC<{
     isDark,
     hasRatesLoaded,
     isFocused,
+    isSlideActive,
     formatCurrency,
     getCurrencySymbol,
+    onPressStat,
 }) {
         const symbol = getCurrencySymbol(item.currency);
         const buttonBg = isDark
@@ -230,47 +361,13 @@ const SlideContent: React.FC<{
             hasRatesLoaded,
         );
 
-        const animatedBalance = useAnimatedNumber(
-            rawBalance,
-            balanceResetKey,
-            ANIMATED_NUMBER_DURATION_MS,
-            isFocused,
-        );
-        const animatedIncome = useAnimatedNumber(
-            rawIncome,
-            totalsResetKey,
-            ANIMATED_NUMBER_DURATION_MS,
-            isFocused,
-        );
-        const animatedExpense = useAnimatedNumber(
-            rawExpense,
-            totalsResetKey,
-            ANIMATED_NUMBER_DURATION_MS,
-            isFocused,
-        );
+        const handlePressIncome = useCallback(() => {
+            onPressStat?.('income', item.accountId);
+        }, [item.accountId, onPressStat]);
 
-        const split = animatedBalance !== null ? splitFormattedBalance(animatedBalance) : null;
-
-        const incomeText =
-            totals && animatedIncome !== null
-                ? `+${formatCompactTotal(
-                      animatedIncome,
-                      totals.currency,
-                      formatCurrency,
-                      getCurrencySymbol,
-                      hasFractionalCents(rawIncome ?? 0),
-                  )}`
-                : '—';
-        const expenseText =
-            totals && animatedExpense !== null
-                ? `−${formatCompactTotal(
-                      animatedExpense,
-                      totals.currency,
-                      formatCurrency,
-                      getCurrencySymbol,
-                      hasFractionalCents(rawExpense ?? 0),
-                  )}`
-                : '—';
+        const handlePressExpense = useCallback(() => {
+            onPressStat?.('expense', item.accountId);
+        }, [item.accountId, onPressStat]);
 
         return (
             <View style={styles.slideContainer}>
@@ -281,58 +378,47 @@ const SlideContent: React.FC<{
                     {item.title} · {item.currency}
                 </Text>
 
-                {split ? (
-                    <Text
-                        style={[styles.balanceHero, { color: SLIDER_TEXT_COLOR }]}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.65}
-                    >
-                        <Text style={styles.balanceWhole}>{split.whole}</Text>
-                        <Text style={styles.balanceFraction}>
-                            {split.fraction} {symbol}
-                        </Text>
-                    </Text>
-                ) : (
-                    <Text
-                        style={[styles.balanceHero, styles.balanceWhole, { color: SLIDER_TEXT_COLOR }]}
-                        numberOfLines={1}
-                    >
-                        — {symbol}
-                    </Text>
-                )}
+                <AnimatedHeroBalance
+                    rawBalance={rawBalance}
+                    balanceResetKey={balanceResetKey}
+                    symbol={symbol}
+                    isFocused={isFocused}
+                    isSlideActive={isSlideActive}
+                />
 
                 {showStats ? (
                     <View style={styles.statsRow}>
-                        <View style={styles.statItem}>
-                            <StatArrowButton
-                                name="trending-up"
-                                backgroundColor={buttonBg}
-                                accessibilityLabel="Доходы"
-                            />
-                            <Text
-                                style={[styles.statText, { color: SLIDER_TEXT_COLOR }]}
-                                numberOfLines={1}
-                            >
-                                {incomeText}
-                            </Text>
-                        </View>
+                        <AnimatedStatAmount
+                            name="trending-up"
+                            prefix="+"
+                            rawValue={rawIncome}
+                            totalsCurrency={totals?.currency ?? null}
+                            totalsResetKey={totalsResetKey}
+                            backgroundColor={buttonBg}
+                            accessibilityLabel="Открыть график доходов"
+                            isFocused={isFocused}
+                            isSlideActive={isSlideActive}
+                            formatCurrency={formatCurrency}
+                            getCurrencySymbol={getCurrencySymbol}
+                            onPress={onPressStat ? handlePressIncome : undefined}
+                        />
 
                         <Text style={[styles.statDot, { color: SLIDER_TEXT_COLOR }]}>·</Text>
 
-                        <View style={styles.statItem}>
-                            <StatArrowButton
-                                name="trending-down"
-                                backgroundColor={buttonBg}
-                                accessibilityLabel="Расходы"
-                            />
-                            <Text
-                                style={[styles.statText, { color: SLIDER_TEXT_COLOR }]}
-                                numberOfLines={1}
-                            >
-                                {expenseText}
-                            </Text>
-                        </View>
+                        <AnimatedStatAmount
+                            name="trending-down"
+                            prefix="−"
+                            rawValue={rawExpense}
+                            totalsCurrency={totals?.currency ?? null}
+                            totalsResetKey={totalsResetKey}
+                            backgroundColor={buttonBg}
+                            accessibilityLabel="Открыть график расходов"
+                            isFocused={isFocused}
+                            isSlideActive={isSlideActive}
+                            formatCurrency={formatCurrency}
+                            getCurrencySymbol={getCurrencySymbol}
+                            onPress={onPressStat ? handlePressExpense : undefined}
+                        />
                     </View>
                 ) : null}
             </View>
@@ -588,6 +674,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
     getCurrencySymbol,
     palette,
     onOpenAccounts,
+    onPressStat,
 }, ref) => {
     const [sliderWidth, setSliderWidth] = useState(Dimensions.get('window').width);
     const [showDots, setShowDots] = useState(slides.length > 1);
@@ -783,6 +870,7 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
 
     const flatListExtraData = useMemo(
         () => ({
+            activeIndex,
             isDark: palette.isDark,
             historyTotals,
             showStats,
@@ -790,8 +878,10 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
             isTotalsLoading,
             hasRatesLoaded,
             isFocused,
+            onPressStat,
         }),
         [
+            activeIndex,
             palette.isDark,
             historyTotals,
             showStats,
@@ -799,11 +889,12 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
             isTotalsLoading,
             hasRatesLoaded,
             isFocused,
+            onPressStat,
         ],
     );
 
     const renderSlide = useCallback(
-        ({ item }: { item: BalanceSlide }) => (
+        ({ item, index }: { item: BalanceSlide; index: number }) => (
             <View style={{ width: itemWidth, height: sliderHeight }}>
                 <SlideContent
                     item={item}
@@ -812,18 +903,22 @@ export const BalanceSlider = forwardRef<BalanceSliderHandle, BalanceSliderProps>
                     isDark={palette.isDark}
                     hasRatesLoaded={hasRatesLoaded}
                     isFocused={isFocused}
+                    isSlideActive={index === activeIndex}
                     formatCurrency={formatCurrency}
                     getCurrencySymbol={getCurrencySymbol}
+                    onPressStat={onPressStat}
                 />
             </View>
         ),
         [
+            activeIndex,
             formatCurrency,
             getCurrencySymbol,
             getTotalsForSlide,
             hasRatesLoaded,
             isFocused,
             itemWidth,
+            onPressStat,
             palette.isDark,
             showStats,
             sliderHeight,

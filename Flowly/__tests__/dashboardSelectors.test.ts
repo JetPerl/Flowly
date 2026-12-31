@@ -1,5 +1,6 @@
 import {
   buildBalanceSlides,
+  buildMonthlyCumulativeLineSeries,
   computeAccountGroups,
   computeHistoryTotals,
   computeMonthlyExpenseTrend,
@@ -148,6 +149,35 @@ describe('features/dashboard/domain/dashboardSelectors', () => {
       'newest',
       'older',
     ]);
+  });
+
+  it('builds cumulative monthly line series from daily expense points', () => {
+    const monthStartMs = new Date(2026, 11, 1).getTime();
+    const series = buildMonthlyCumulativeLineSeries(
+      [
+        { day: 1, value: 0 },
+        { day: 2, value: 25.5 },
+        { day: 3, value: 14.5 },
+        { day: 31, value: 10 },
+      ],
+      monthStartMs,
+    );
+
+    expect(series.total).toBeCloseTo(50);
+    expect(series.peakValue).toBeCloseTo(50);
+    expect(series.xStartLabel).toBe('1 дек');
+    expect(series.xEndLabel).toBe('31 дек');
+    expect(series.points.map(p => p.value)).toEqual([0, 25.5, 40, 50]);
+    expect(series.points[0].label).toContain('1 дек');
+    expect(series.points[3].label).toContain('31 дек');
+
+    const emptySeries = buildMonthlyCumulativeLineSeries([], monthStartMs);
+    expect(emptySeries.total).toBe(0);
+    expect(emptySeries.peakValue).toBe(0);
+    expect(emptySeries.points).toHaveLength(2);
+    expect(emptySeries.points.map(p => p.value)).toEqual([0, 0]);
+    expect(emptySeries.xStartLabel).toBe('1 дек');
+    expect(emptySeries.xEndLabel).toBe('31 дек');
   });
 });
 

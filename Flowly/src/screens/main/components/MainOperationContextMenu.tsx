@@ -9,7 +9,6 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
-  Easing,
   FadeIn,
   FadeOut,
   LinearTransition,
@@ -40,6 +39,8 @@ import {
   type OperationsMaxCount,
 } from '@/features/dashboard/domain/mainScreenSettings';
 import {
+  MOTION_DURATION,
+  MOTION_EASING,
   SCREEN_HORIZONTAL_PADDING,
   usePagePalette,
   useThemeColors,
@@ -48,11 +49,11 @@ import type { AccountResponse } from '@/types/account';
 import { getOperationTitle, type HistoryItem } from '@/utils/operationHelpers';
 
 const IOS_CONTEXT_MENU_DISMISS_MS = 220;
-const OPERATION_ROW_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const OPERATION_ROW_EASING = MOTION_EASING.standard;
 
-export const OPERATION_ROW_LAYOUT = LinearTransition.duration(260).easing(
-  OPERATION_ROW_EASING,
-);
+export const OPERATION_ROW_LAYOUT = LinearTransition.duration(
+  MOTION_DURATION.standard,
+).easing(OPERATION_ROW_EASING);
 export const OPERATION_ROW_ENTERING = FadeIn.duration(200)
   .delay(60)
   .easing(OPERATION_ROW_EASING);

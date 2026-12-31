@@ -1,8 +1,6 @@
 import React, {
   useCallback,
-  useEffect,
   useRef,
-  useState,
   type ComponentRef,
   type RefObject,
 } from 'react';
@@ -15,22 +13,14 @@ import {
   TouchableOpacity,
   useWindowDimensions,
   View,
-  type LayoutChangeEvent,
 } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CategoryIcon from '@/components/CategoryIcon';
 import { resolveTagIconGlyph } from '@/components/crud/entityConstants';
 import type { TransactionDraft } from '@/context/_TransactionDraftContext';
 import { MODAL_TYPOGRAPHY, useModalPalette, useThemeColors } from '@/shared/theme';
-
-const DEFAULT_INLINE_PICKER_HEIGHT = 408;
+import { CollapsibleSection } from '@/shared/ui';
 
 export interface TransactionDetailsSectionProps {
   draft: TransactionDraft;
@@ -73,8 +63,6 @@ export function TransactionDetailsSection({
   const inlinePickerWidth = Math.max(320, windowWidth - 32);
   const inlinePickerMinHeight = Math.max(345, Math.round(inlinePickerWidth * 0.95));
   const datePickerAccentColor = colors.isDark ? '#FFFFFF' : '#000000';
-  const [measuredPickerHeight, setMeasuredPickerHeight] = useState(DEFAULT_INLINE_PICKER_HEIGHT);
-  const pickerProgress = useSharedValue(datePickerVisible ? 1 : 0);
   const recipientInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const handleRecipientChange = useCallback(
@@ -91,29 +79,6 @@ export function TransactionDetailsSection({
   const handleFocusNote = useCallback(() => {
     noteInputRef.current?.focus();
   }, [noteInputRef]);
-
-  useEffect(() => {
-    pickerProgress.value = withTiming(datePickerVisible ? 1 : 0, {
-      duration: 280,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [datePickerVisible, pickerProgress]);
-
-  const handlePickerLayout = (event: LayoutChangeEvent) => {
-    const nextHeight = Math.ceil(event.nativeEvent.layout.height);
-    if (nextHeight > 0 && Math.abs(nextHeight - measuredPickerHeight) > 1) {
-      setMeasuredPickerHeight(nextHeight);
-    }
-  };
-
-  const pickerContainerAnimatedStyle = useAnimatedStyle(() => ({
-    height: pickerProgress.value * measuredPickerHeight,
-    opacity: pickerProgress.value,
-  }));
-
-  const pickerContentAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - pickerProgress.value) * -8 }],
-  }));
 
   const secondaryTextColor = modalPalette.textSecondary;
   const mutedTextColor = modalPalette.isDark ? modalPalette.textSecondary : colors.textMuted;
@@ -215,14 +180,14 @@ export function TransactionDetailsSection({
       </TouchableOpacity>
 
       {Platform.OS === 'ios' ? (
-        <Animated.View
-          pointerEvents={datePickerVisible ? 'auto' : 'none'}
-          style={[styles.datePickerCollapseWrapper, pickerContainerAnimatedStyle]}
+        <CollapsibleSection
+          expanded={datePickerVisible}
+          lazy
+          unmountOnCollapse
+          contentSlidePx={8}
+          style={styles.datePickerCollapseWrapper}
         >
-          <Animated.View
-            onLayout={handlePickerLayout}
-            style={[styles.datePickerBlock, pickerContentAnimatedStyle]}
-          >
+          <View style={styles.datePickerBlock}>
             <View style={styles.inlinePickerContainer}>
               <DateTimePicker
                 value={safeDate}
@@ -256,8 +221,8 @@ export function TransactionDetailsSection({
               </View>
             </View>
             <View style={[styles.timeDivider, { backgroundColor: colors.divider }]} />
-          </Animated.View>
-        </Animated.View>
+          </View>
+        </CollapsibleSection>
       ) : datePickerVisible ? (
         <View style={styles.androidDatePickerBlock}>
           <DateTimePicker
@@ -349,13 +314,8 @@ const styles = StyleSheet.create({
   },
   datePickerCollapseWrapper: {
     marginHorizontal: -20,
-    overflow: 'hidden',
   },
   datePickerBlock: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
     paddingTop: 6,
     paddingBottom: 14,
   },

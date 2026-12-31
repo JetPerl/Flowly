@@ -12,12 +12,16 @@ public record RatesProperties(
         long initialDelayMs,
         String nbrbDailyUrl,
         String nbrbMonthlyUrl,
+        String nbrbDynamicsUrl,
         String openErApiUrl,
         Duration connectTimeout,
         Duration readTimeout
 ) {
     public RatesProperties {
         baseCurrency = (baseCurrency == null || baseCurrency.isBlank()) ? "BYN" : baseCurrency.trim().toUpperCase();
+        nbrbDynamicsUrl = (nbrbDynamicsUrl == null || nbrbDynamicsUrl.isBlank())
+                ? "https://api.nbrb.by/exrates/rates/dynamics"
+                : nbrbDynamicsUrl.trim();
         connectTimeout = connectTimeout != null ? connectTimeout : Duration.ofSeconds(5);
         readTimeout = readTimeout != null ? readTimeout : Duration.ofSeconds(10);
     }

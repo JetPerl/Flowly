@@ -19,12 +19,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
   Extrapolation,
+  cancelAnimation,
   interpolate,
+  useAnimatedKeyboard,
+  useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Stack } from 'expo-router';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -38,6 +43,7 @@ import {
   useModalPalette,
   useThemeColors,
 } from '@/shared/theme';
+import { BottomFeatheredBlur } from '@/shared/ui';
 import {
   FIRST_OPERATION_TOUR_STEPS,
   SpotlightTourOverlay,
@@ -125,51 +131,40 @@ export function TransactionFormScreen() {
   const [isKeypadOpen, setIsKeypadOpen] = useState<boolean>(
     () => !form.canModifyExisting,
   );
+  const reducedMotion = Boolean(useReducedMotion());
+  const keyboard = useAnimatedKeyboard();
   const [isSystemKeyboardVisible, setIsSystemKeyboardVisible] = useState(false);
-  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
   const keypadProgress = useSharedValue(isKeypadOpen ? 1 : 0);
-  const systemKeyboardProgress = useSharedValue(0);
   const lastSyncedAmountRef = useRef<string>(form.draft.amount || '');
   const lastSyncedTargetAmountRef = useRef<string>(form.transferTargetAmount || '');
 
   useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(keypadProgress);
+      keypadProgress.value = isKeypadOpen ? 1 : 0;
+      return;
+    }
     keypadProgress.value = withTiming(isKeypadOpen ? 1 : 0, {
       duration: 240,
       easing: Easing.out(Easing.cubic),
     });
-  }, [isKeypadOpen, keypadProgress]);
+  }, [isKeypadOpen, keypadProgress, reducedMotion]);
 
   useEffect(() => {
-    systemKeyboardProgress.value = withTiming(isSystemKeyboardVisible ? 1 : 0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [isSystemKeyboardVisible, systemKeyboardProgress]);
-
-  useEffect(() => {
-    const showEvent =
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent =
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, event => {
-      setIsSystemKeyboardVisible(true);
-      if (Platform.OS !== 'ios') {
-        setAndroidKeyboardHeight(event.endCoordinates?.height ?? 0);
-      }
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setIsSystemKeyboardVisible(false);
-      if (Platform.OS !== 'ios') {
-        setAndroidKeyboardHeight(0);
-      }
-    });
-
     return () => {
-      showSub.remove();
-      hideSub.remove();
+      cancelAnimation(keypadProgress);
     };
-  }, []);
+  }, [keypadProgress]);
+
+  useAnimatedReaction(
+    () => keyboard.height.value > 10,
+    (next, prev) => {
+      if (next !== prev) {
+        scheduleOnRN(setIsSystemKeyboardVisible, next);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     setHasPendingExpression(
@@ -514,68 +509,39 @@ export function TransactionFormScreen() {
   const keypadVisible = isKeypadOpen;
   const closedBottomBarPadding = Math.max(insets.bottom + 14, 28);
   const openKeypadBottomPadding = Math.max(insets.bottom + 4, 14);
+  const totalKeypadDockHeight = AMOUNT_KEYPAD_HEIGHT + openKeypadBottomPadding;
+  const closedBottomLift = Math.max(0, closedBottomBarPadding - 6);
+  const saveButtonLift = Math.max(0, totalKeypadDockHeight - closedBottomLift);
   const dockClearance = 60 + closedBottomBarPadding;
-  const bottomSpacerAnimatedStyle = useAnimatedStyle(() => ({
-    height:
-      (1 - systemKeyboardProgress.value) * dockClearance +
-      keypadProgress.value * AMOUNT_KEYPAD_HEIGHT,
-  }));
+  const bottomSpacerAnimatedStyle = useAnimatedStyle(() => {
+    if (Platform.OS === 'ios') {
+      const kbActive = interpolate(
+        keyboard.height.value,
+        [0, 80],
+        [0, 1],
+        Extrapolation.CLAMP,
+      );
+      return {
+        height:
+          (1 - kbActive) * dockClearance +
+          keypadProgress.value * totalKeypadDockHeight,
+      };
+    }
+    return {
+      height:
+        dockClearance +
+        Math.max(keyboard.height.value, keypadProgress.value * totalKeypadDockHeight),
+    };
+  });
   const saveButtonAnimatedStyle = useAnimatedStyle(() => ({
-    paddingBottom: interpolate(
-      keypadProgress.value,
-      [0, 1],
-      [closedBottomBarPadding, 6],
-    ),
+    transform: [{ translateY: -keypadProgress.value * saveButtonLift }],
   }));
   const keypadSurfaceAnimatedStyle = useAnimatedStyle(() => ({
-    paddingBottom: interpolate(
-      keypadProgress.value,
-      [0, 1],
-      [0, openKeypadBottomPadding],
-    ),
+    transform: [
+      { translateY: (1 - keypadProgress.value) * totalKeypadDockHeight },
+    ],
   }));
   const bottomBlurHeight = 38 + 6 + 54 + closedBottomBarPadding;
-  // Ordered bottom-strongest to top-softest so each gentler band feathers the edge below it
-  const bottomBlurBands = useMemo(
-    () => [
-      { key: 'bb1', height: Math.max(0, Math.round(bottomBlurHeight - 66)), intensity: 18 },
-      { key: 'bb2', height: Math.max(0, Math.round(bottomBlurHeight - 55)), intensity: 15 },
-      { key: 'bb3', height: Math.max(0, Math.round(bottomBlurHeight - 45)), intensity: 12 },
-      { key: 'bb4', height: Math.max(0, Math.round(bottomBlurHeight - 36)), intensity: 9 },
-      { key: 'bb5', height: Math.max(0, Math.round(bottomBlurHeight - 28)), intensity: 6 },
-      { key: 'bb6', height: Math.max(0, Math.round(bottomBlurHeight - 22)), intensity: 4 },
-      { key: 'bb7', height: Math.max(0, Math.round(bottomBlurHeight - 17)), intensity: 2 },
-      { key: 'bb8', height: Math.max(0, Math.round(bottomBlurHeight - 14)), intensity: 1 },
-    ],
-    [bottomBlurHeight],
-  );
-  const bottomBlurVeilColors = useMemo<
-    [string, string, string, string, string, string, string, string]
-  >(
-    () =>
-      modalPalette.isDark
-        ? [
-            'rgba(28, 28, 30, 0)',
-            'rgba(28, 28, 30, 0.02)',
-            'rgba(28, 28, 30, 0.06)',
-            'rgba(28, 28, 30, 0.16)',
-            'rgba(28, 28, 30, 0.34)',
-            'rgba(28, 28, 30, 0.56)',
-            'rgba(28, 28, 30, 0.78)',
-            'rgba(28, 28, 30, 0.90)',
-          ]
-        : [
-            'rgba(247, 247, 247, 0)',
-            'rgba(247, 247, 247, 0.02)',
-            'rgba(247, 247, 247, 0.06)',
-            'rgba(247, 247, 247, 0.16)',
-            'rgba(247, 247, 247, 0.34)',
-            'rgba(247, 247, 247, 0.56)',
-            'rgba(247, 247, 247, 0.78)',
-            'rgba(247, 247, 247, 0.90)',
-          ],
-    [modalPalette.isDark],
-  );
 
   return (
     <>
@@ -620,12 +586,7 @@ export function TransactionFormScreen() {
           scrollEventThrottle={16}
           onScroll={handleScroll}
           onScrollBeginDrag={keypadVisible ? dismissCustomKeypad : undefined}
-          contentContainerStyle={[
-            styles.scrollContent,
-            {
-              paddingBottom: 16 + androidKeyboardHeight,
-            },
-          ]}
+          contentContainerStyle={styles.scrollContent}
         >
           <View ref={segmentAnchorRef} collapsable={false} style={styles.segmentWrap}>
             <NativeSegmentedControl
@@ -750,37 +711,15 @@ export function TransactionFormScreen() {
           <Animated.View
             style={[
               styles.saveButtonWrap,
+              { paddingBottom: closedBottomBarPadding },
               saveButtonAnimatedStyle,
             ]}
           >
-            <View
-              pointerEvents="none"
-              style={[
-                styles.bottomBlurOverlay,
-                { bottom: -closedBottomBarPadding },
-              ]}
-            >
-              {Platform.OS === 'ios'
-                ? bottomBlurBands.map(band => (
-                    <BlurView
-                      key={band.key}
-                      intensity={band.intensity}
-                      tint={topHeaderBlurTint}
-                      pointerEvents="none"
-                      style={[
-                        styles.bottomBlurFill,
-                        { height: band.height },
-                      ]}
-                    />
-                  ))
-                : null}
-              <LinearGradient
-                pointerEvents="none"
-                colors={bottomBlurVeilColors}
-                locations={[0, 0.06, 0.14, 0.24, 0.36, 0.5, 0.68, 1]}
-                style={StyleSheet.absoluteFill}
-              />
-            </View>
+            <BottomFeatheredBlur
+              height={bottomBlurHeight}
+              bottomOffset={-closedBottomBarPadding}
+              tone="modal"
+            />
 
             <View ref={saveButtonAnchorRef} collapsable={false}>
               <SaveOperationButton
@@ -795,7 +734,11 @@ export function TransactionFormScreen() {
           <Animated.View
             style={[
               styles.keypadSurface,
-              { backgroundColor: modalBg },
+              {
+                height: totalKeypadDockHeight,
+                paddingBottom: openKeypadBottomPadding,
+                backgroundColor: modalBg,
+              },
               keypadSurfaceAnimatedStyle,
             ]}
           >
@@ -838,12 +781,14 @@ export function TransactionFormScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    overflow: 'hidden',
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     paddingTop: 80,
+    paddingBottom: 16,
   },
   topHeaderBlurOverlay: {
     position: 'absolute',
@@ -858,31 +803,23 @@ const styles = StyleSheet.create({
     right: 0,
   },
   bottomDock: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingTop: 8,
+    ...StyleSheet.absoluteFill,
   },
   saveButtonWrap: {
-    position: 'relative',
-    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
-    paddingTop: 6,
-  },
-  bottomBlurOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: -38,
-  },
-  bottomBlurFill: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
+    paddingTop: 6,
+    zIndex: 1,
   },
   keypadSurface: {
-    width: '100%',
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
   },
   segmentWrap: {
     marginHorizontal: 20,

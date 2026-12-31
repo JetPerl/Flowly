@@ -70,12 +70,12 @@ export default function TabLayout() {
             }}
           />
           <Tabs.Screen
-            name="converter"
+            name="report"
             options={{
-              title: 'Конвертер',
+              title: 'Аналитика',
               tabBarIcon: ({ focused }) => (
                 <Ionicons
-                  name={focused ? 'swap-horizontal' : 'swap-horizontal-outline'}
+                  name={focused ? 'pie-chart' : 'pie-chart-outline'}
                   size={22}
                   color={focused ? androidActiveTint : colors.textSecondary}
                 />
@@ -83,12 +83,12 @@ export default function TabLayout() {
             }}
           />
           <Tabs.Screen
-            name="report"
+            name="converter"
             options={{
-              title: 'Отчет',
+              title: 'Конвертер',
               tabBarIcon: ({ focused }) => (
                 <Ionicons
-                  name={focused ? 'pie-chart' : 'pie-chart-outline'}
+                  name={focused ? 'swap-horizontal' : 'swap-horizontal-outline'}
                   size={22}
                   color={focused ? androidActiveTint : colors.textSecondary}
                 />
@@ -112,14 +112,14 @@ export default function TabLayout() {
           <NativeTabs.Trigger.Label>Главная</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger name="converter">
-          <NativeTabs.Trigger.Icon sf="arrow.left.arrow.right" />
-          <NativeTabs.Trigger.Label>Конвертер</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-
         <NativeTabs.Trigger name="report">
           <NativeTabs.Trigger.Icon sf="chart.pie.fill" />
-          <NativeTabs.Trigger.Label>Отчет</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Аналитика</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+
+        <NativeTabs.Trigger name="converter" disableAutomaticContentInsets>
+          <NativeTabs.Trigger.Icon sf="arrow.left.arrow.right" />
+          <NativeTabs.Trigger.Label>Конвертер</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
     </View>

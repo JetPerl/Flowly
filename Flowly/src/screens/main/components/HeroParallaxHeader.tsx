@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, StyleSheet, useWindowDimensions } from 'react-native';
-import {
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import Animated, {
     cancelAnimation,
     Easing,
+    Extrapolation,
+    interpolate,
     interpolateColor,
+    useAnimatedStyle,
     useDerivedValue,
+    useReducedMotion,
     useSharedValue,
     withRepeat,
     withTiming,
@@ -21,7 +25,7 @@ import { useTabBarVisibilityStore } from '@/shared/navigation/tabBarVisibilitySt
 import type { FlowlyThemePalette } from '../../../theme/backdropPalette';
 
 type HeroParallaxHeaderProps = {
-    scrollY: Animated.Value;
+    scrollY: SharedValue<number>;
     scrollOffset?: number;
     palettes: FlowlyThemePalette[];
     slideProgress: SharedValue<number>;
@@ -101,7 +105,8 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
 }) => {
     const { width } = useWindowDimensions();
     const isTabBarHidden = useTabBarVisibilityStore((s) => s.hidden);
-    const shouldAnimateShimmer = animateShimmer && !isTabBarHidden;
+    const reducedMotion = Boolean(useReducedMotion());
+    const shouldAnimateShimmer = animateShimmer && !isTabBarHidden && !reducedMotion;
 
     const stops = useMemo(() => toBackdropStops(palettes), [palettes]);
     const signature = useMemo(
@@ -202,43 +207,52 @@ export const HeroParallaxHeader: React.FC<HeroParallaxHeaderProps> = ({
     });
 
     // Первые 25% скролла цвет почти не тускнеет, затем плавно уходит до minOpacity
-    const baseY = -scrollOffset;
-    const scrollOpacity = scrollY.interpolate({
-        inputRange: [
-            baseY,
-            baseY + fadeDistance * 0.25,
-            baseY + fadeDistance * 0.65,
-            baseY + fadeDistance,
-        ],
-        outputRange: [1, 0.92, 0.42, minOpacity],
-        extrapolate: 'clamp',
-    });
-
-    const scale = scrollY.interpolate({
-        inputRange: [baseY - height, baseY, baseY + fadeDistance],
-        outputRange: [1.3, 1, 1],
-        extrapolateLeft: 'extend',
-        extrapolateRight: 'clamp',
-    });
-
     // Ограничиваем сдвиг вверх (-90 px), чтобы остаточный оттенок не уходил за край экрана
-    const translateY = scrollY.interpolate({
-        inputRange: [baseY - height, baseY, baseY + fadeDistance],
-        outputRange: [height * 0.15, 0, -90],
-        extrapolateLeft: 'extend',
-        extrapolateRight: 'clamp',
-    });
+    const backdropAnimatedStyle = useAnimatedStyle(() => {
+        const y = scrollY.value;
+        const baseY = -scrollOffset;
+        const opacity = interpolate(
+            y,
+            [
+                baseY,
+                baseY + fadeDistance * 0.25,
+                baseY + fadeDistance * 0.65,
+                baseY + fadeDistance,
+            ],
+            [1, 0.92, 0.42, minOpacity],
+            Extrapolation.CLAMP,
+        );
+        const scale = interpolate(
+            y,
+            [baseY - height, baseY, baseY + fadeDistance],
+            [1.3, 1, 1],
+            {
+                extrapolateLeft: Extrapolation.EXTEND,
+                extrapolateRight: Extrapolation.CLAMP,
+            },
+        );
+        const translateY = interpolate(
+            y,
+            [baseY - height, baseY, baseY + fadeDistance],
+            [height * 0.15, 0, -90],
+            {
+                extrapolateLeft: Extrapolation.EXTEND,
+                extrapolateRight: Extrapolation.CLAMP,
+            },
+        );
+        return {
+            opacity,
+            transform: [{ translateY }, { scale }],
+        };
+    }, [fadeDistance, height, minOpacity, scrollOffset]);
 
     return (
         <Animated.View
             pointerEvents="none"
             style={[
                 styles.backdrop,
-                {
-                    height,
-                    opacity: scrollOpacity,
-                    transform: [{ translateY }, { scale }],
-                },
+                { height },
+                backdropAnimatedStyle,
             ]}
         >
             <Canvas style={{ width, height }}>

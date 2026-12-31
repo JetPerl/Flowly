@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, StyleSheet, useWindowDimensions } from 'react-native';
-import {
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import Animated, {
   cancelAnimation,
   Easing,
+  Extrapolation,
+  interpolate,
   interpolateColor,
+  useAnimatedStyle,
   useDerivedValue,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import {
   Canvas,
@@ -66,7 +71,7 @@ function blendColorArrays(a: string[], b: string[], t: number): string[] {
 }
 
 export interface AccountHeroBackdropProps {
-  scrollY: Animated.Value;
+  scrollY: SharedValue<number>;
   color: string;
   height: number;
   fadeDistance?: number;
@@ -84,6 +89,8 @@ export const AccountHeroBackdrop: React.FC<AccountHeroBackdropProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const colorScheme = useResolvedColorScheme();
+  const reducedMotion = Boolean(useReducedMotion());
+  const shouldAnimateShimmer = animateShimmer && !reducedMotion;
 
   const palette = useMemo(
     () => buildFlowlyPalette(color, colorScheme),
@@ -114,7 +121,7 @@ export const AccountHeroBackdrop: React.FC<AccountHeroBackdropProps> = ({
   const driftB = useSharedValue(0);
 
   useEffect(() => {
-    if (!animateShimmer) {
+    if (!shouldAnimateShimmer) {
       cancelAnimation(driftA);
       cancelAnimation(driftB);
       driftA.value = 0;
@@ -137,7 +144,7 @@ export const AccountHeroBackdrop: React.FC<AccountHeroBackdropProps> = ({
       cancelAnimation(driftA);
       cancelAnimation(driftB);
     };
-  }, [animateShimmer, driftA, driftB]);
+  }, [shouldAnimateShimmer, driftA, driftB]);
 
   const glow1Center = useDerivedValue(() =>
     vec(width * 0.84 - driftA.value * 36, -height * 0.03 + driftB.value * 26),
@@ -170,36 +177,45 @@ export const AccountHeroBackdrop: React.FC<AccountHeroBackdropProps> = ({
     blendColorArrays(fromStops.value.glow3, toStops.value.glow3, themeProgress.value),
   );
 
-  const scrollOpacity = scrollY.interpolate({
-    inputRange: [0, fadeDistance * 0.25, fadeDistance * 0.65, fadeDistance],
-    outputRange: [1, 0.92, 0.42, minOpacity],
-    extrapolate: 'clamp',
-  });
-
-  const scale = scrollY.interpolate({
-    inputRange: [-height, 0, fadeDistance],
-    outputRange: [1.3, 1, 1],
-    extrapolateLeft: 'extend',
-    extrapolateRight: 'clamp',
-  });
-
-  const translateY = scrollY.interpolate({
-    inputRange: [-height, 0, fadeDistance],
-    outputRange: [height * 0.15, 0, -90],
-    extrapolateLeft: 'extend',
-    extrapolateRight: 'clamp',
-  });
+  const backdropAnimatedStyle = useAnimatedStyle(() => {
+    const y = scrollY.value;
+    const opacity = interpolate(
+      y,
+      [0, fadeDistance * 0.25, fadeDistance * 0.65, fadeDistance],
+      [1, 0.92, 0.42, minOpacity],
+      Extrapolation.CLAMP,
+    );
+    const scale = interpolate(
+      y,
+      [-height, 0, fadeDistance],
+      [1.3, 1, 1],
+      {
+        extrapolateLeft: Extrapolation.EXTEND,
+        extrapolateRight: Extrapolation.CLAMP,
+      },
+    );
+    const translateY = interpolate(
+      y,
+      [-height, 0, fadeDistance],
+      [height * 0.15, 0, -90],
+      {
+        extrapolateLeft: Extrapolation.EXTEND,
+        extrapolateRight: Extrapolation.CLAMP,
+      },
+    );
+    return {
+      opacity,
+      transform: [{ translateY }, { scale }],
+    };
+  }, [fadeDistance, height, minOpacity]);
 
   return (
     <Animated.View
       pointerEvents="none"
       style={[
         styles.backdrop,
-        {
-          height,
-          opacity: scrollOpacity,
-          transform: [{ translateY }, { scale }],
-        },
+        { height },
+        backdropAnimatedStyle,
       ]}
     >
       <Canvas style={{ width, height }}>

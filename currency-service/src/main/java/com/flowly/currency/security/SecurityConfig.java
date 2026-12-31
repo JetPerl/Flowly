@@ -92,7 +92,7 @@ public class SecurityConfig {
                         auth.requestMatchers(HttpMethod.GET, SWAGGER_UI_WHITELIST_URLS).permitAll();
                     }
                     auth
-                            .requestMatchers(HttpMethod.GET, ApiPaths.RATES, ApiPaths.RATES + "/details").permitAll()
+                            .requestMatchers(HttpMethod.GET, ApiPaths.RATES, ApiPaths.RATES + "/details", ApiPaths.RATES + "/history").permitAll()
                             .requestMatchers(HttpMethod.GET, ApiPaths.CURRENCIES).permitAll()
                             .requestMatchers(HttpMethod.GET, ApiPaths.INTERNAL_RATES).hasRole(ROLE_INTERNAL_SERVICE)
                             .requestMatchers(HttpMethod.POST, ApiPaths.INTERNAL_RATES + "/convert").hasRole(ROLE_INTERNAL_SERVICE)

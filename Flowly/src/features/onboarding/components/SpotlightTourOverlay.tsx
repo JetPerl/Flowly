@@ -17,6 +17,7 @@ import {
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -29,7 +30,12 @@ import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { Host, Image as SwiftUIImage } from '@expo/ui/swift-ui';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { APP_FONT_FAMILY, useThemeColors } from '@/shared/theme';
+import {
+  APP_FONT_FAMILY,
+  MOTION_DURATION,
+  MOTION_SPRING,
+  useThemeColors,
+} from '@/shared/theme';
 import {
   computeTooltipLayout,
   type SpotlightRect,
@@ -76,11 +82,7 @@ const CARET_HEIGHT = 10;
 const CARET_FILL_PATH = 'M 0,10 C 6,10 9,2 12,1 C 15,2 18,10 24,10 Z';
 const CARET_STROKE_PATH = 'M 0,10 C 6,10 9,2 12,1 C 15,2 18,10 24,10';
 
-const CARD_SPRING_CONFIG = {
-  damping: 20,
-  stiffness: 280,
-  mass: 0.8,
-};
+const CARD_SPRING_CONFIG = MOTION_SPRING.gentle;
 
 function useLiquidGlassEnabled(): boolean {
   return useMemo(() => {
@@ -147,6 +149,7 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
   onDismiss,
 }) => {
   const colors = useThemeColors();
+  const reducedMotion = Boolean(useReducedMotion());
   const liquidGlassEnabled = useLiquidGlassEnabled();
   const rawMaskId = useId();
   const maskId = `tour-mask-${rawMaskId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -284,6 +287,12 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
 
   useEffect(() => {
     if (!visible || !tooltipPlacement) return;
+    if (reducedMotion) {
+      cardScale.value = 1;
+      cardTranslateY.value = 0;
+      cardOpacity.value = 1;
+      return;
+    }
     cardScale.value = 0.94;
     cardTranslateY.value = tooltipPlacement === 'above' ? 8 : -8;
     cardScale.value = withSpring(1, CARD_SPRING_CONFIG);
@@ -292,13 +301,14 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
       cardOpacity.value = 1;
     } else {
       cardOpacity.value = 0;
-      cardOpacity.value = withTiming(1, { duration: 180 });
+      cardOpacity.value = withTiming(1, { duration: MOTION_DURATION.fast });
     }
   }, [
     cardOpacity,
     cardScale,
     cardTranslateY,
     liquidGlassEnabled,
+    reducedMotion,
     stepKey,
     tooltipPlacement,
     visible,
@@ -307,11 +317,11 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
   const hasInteractiveTarget = Boolean(visible && paddedRect && onTargetPress);
 
   useEffect(() => {
-    if (!hasInteractiveTarget) {
+    if (!hasInteractiveTarget || reducedMotion) {
       cancelAnimation(pulseScale);
       cancelAnimation(pulseOpacity);
       pulseScale.value = 1;
-      pulseOpacity.value = 0.62;
+      pulseOpacity.value = hasInteractiveTarget ? 0.5 : 0.62;
       return;
     }
 
@@ -338,7 +348,7 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
       cancelAnimation(pulseScale);
       cancelAnimation(pulseOpacity);
     };
-  }, [hasInteractiveTarget, pulseOpacity, pulseScale, stepKey]);
+  }, [hasInteractiveTarget, pulseOpacity, pulseScale, reducedMotion, stepKey]);
 
   const cardAnimatedStyle = useAnimatedStyle(() => ({
     transform: [

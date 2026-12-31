@@ -57,7 +57,7 @@ class RateSyncServiceImplTest {
     void setUp() {
         RatesProperties props = new RatesProperties(
                 "BYN", false, 1_200_000L, 1_200_000L,
-                "http://nbrb/daily", "http://nbrb/monthly", "http://open-er",
+                "http://nbrb/daily", "http://nbrb/monthly", "http://nbrb/dynamics", "http://open-er",
                 Duration.ofSeconds(3), Duration.ofSeconds(5)
         );
         syncService = new RateSyncServiceImpl(

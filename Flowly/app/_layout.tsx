@@ -12,6 +12,7 @@ import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
 import { initSentry, wrapRootWithSentry } from '@/core/monitoring';
 import { QueryProvider } from '@/core/query';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
@@ -23,6 +24,7 @@ import {
   APP_FONT_FAMILY,
   ThemePreferenceProvider,
   useModalPalette,
+  usePagePalette,
   useThemeColors,
 } from '@/shared/theme';
 import {
@@ -38,6 +40,7 @@ initSentry();
 function RootNavigator() {
   const colors = useThemeColors();
   const modalPalette = useModalPalette();
+  const pagePalette = usePagePalette();
   const router = useRouter();
   const segments = useSegments();
   const {
@@ -193,6 +196,43 @@ function RootNavigator() {
           />
           <Stack.Screen name="all-accounts" />
           <Stack.Screen
+            name="report-detail"
+            options={{
+              headerShown: true,
+              headerTransparent: Platform.OS === 'ios',
+              headerShadowVisible: false,
+              headerStyle: {
+                backgroundColor:
+                  Platform.OS === 'ios' ? 'transparent' : pagePalette.background,
+              },
+              headerTintColor: pagePalette.textPrimary,
+              headerBackButtonDisplayMode: 'minimal',
+              headerUserInterfaceStyle: colors.isDark ? 'dark' : 'light',
+              title: '',
+              contentStyle: { backgroundColor: pagePalette.background },
+              ...(Platform.OS === 'ios'
+                ? { scrollEdgeEffects: { top: 'soft' as const } }
+                : {}),
+            }}
+          />
+          <Stack.Screen
+            name="report-period"
+            options={{
+              headerShown: Platform.OS === 'ios',
+              headerTransparent: true,
+              headerShadowVisible: false,
+              headerTintColor: pagePalette.textPrimary,
+              headerBackButtonDisplayMode: 'minimal',
+              headerUserInterfaceStyle: colors.isDark ? 'dark' : 'light',
+              title: '',
+              headerTitle: '',
+              contentStyle: { backgroundColor: pagePalette.background },
+              ...(Platform.OS === 'ios'
+                ? { scrollEdgeEffects: { top: 'soft' as const } }
+                : {}),
+            }}
+          />
+          <Stack.Screen
             name="statement-import"
             options={{
               animation: 'slide_from_right',
@@ -270,6 +310,7 @@ function RootLayoutContent() {
     <GestureHandlerRootView
       style={{ flex: 1, backgroundColor: colors.baseSurface }}
     >
+      <ReducedMotionConfig mode={ReduceMotion.System} />
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <ToastProvider>
           <QueryProvider>
