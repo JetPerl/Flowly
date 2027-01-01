@@ -347,6 +347,7 @@
 			baseConfigurationReference = 9E76B8A92FB35C6398A8C1C3 /* Pods-Flowly.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Flowly/Flowly.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
@@ -385,6 +386,7 @@
 			baseConfigurationReference = D0EA1E77371721B9D65E52FD /* Pods-Flowly.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Flowly/Flowly.entitlements;
 				CURRENT_PROJECT_VERSION = 1;

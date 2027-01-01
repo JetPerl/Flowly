@@ -59,6 +59,7 @@ app:
     initial-delay-ms: ${RATES_INITIAL_DELAY_MS:1200000}
     nbrb-daily-url: ${RATES_NBRB_DAILY_URL:https://api.nbrb.by/exrates/rates?periodicity=0}
     nbrb-monthly-url: ${RATES_NBRB_MONTHLY_URL:https://api.nbrb.by/exrates/rates?periodicity=1}
+    nbrb-dynamics-url: ${RATES_NBRB_DYNAMICS_URL:https://api.nbrb.by/exrates/rates/dynamics}
     open-er-api-url: ${RATES_OPEN_ER_API_URL:https://open.er-api.com/v6/latest/USD}
     connect-timeout: ${RATES_CONNECT_TIMEOUT:5s}
     read-timeout: ${RATES_READ_TIMEOUT:10s}

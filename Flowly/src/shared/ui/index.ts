@@ -11,5 +11,6 @@ export * from './Skeleton';
 export * from './SkeletonPresets';
 export * from './SearchEmptyStateCard';
 export * from './SelectableIconCircle';
+export * from './CollapsibleSection';
 export { SurfaceCard } from '@/components/SurfaceCard';
 

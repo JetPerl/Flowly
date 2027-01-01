@@ -96,6 +96,12 @@ export default function ProfileStackLayout() {
           title: 'Тема',
         }}
       />
+      <Stack.Screen
+        name="app-icon"
+        options={{
+          title: 'Значок приложения',
+        }}
+      />
     </Stack>
   );
 }

@@ -6,13 +6,13 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { MOTION_DURATION, MOTION_EASING } from '@/shared/theme';
 import {
   SLIDE_DISSOLVE_SHIFT_PX,
   computeInterpolatedSlideHeight,
@@ -21,8 +21,8 @@ import {
 } from '../domain/slideTransitionMath';
 
 const FULL_MOUNT_LIMIT = 6;
-const HEIGHT_TRANSITION_DURATION_MS = 260;
-const HEIGHT_TRANSITION_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const HEIGHT_TRANSITION_DURATION_MS = MOTION_DURATION.standard;
+const HEIGHT_TRANSITION_EASING = MOTION_EASING.standard;
 
 export interface SlideDissolveContainerProps {
   slideProgress: SharedValue<number>;

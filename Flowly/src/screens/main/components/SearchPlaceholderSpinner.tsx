@@ -2,10 +2,10 @@ import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Reanimated, {
   cancelAnimation,
-  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
@@ -13,7 +13,7 @@ import Reanimated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { APP_FONT_FAMILY } from '@/shared/theme';
+import { APP_FONT_FAMILY, MOTION_EASING } from '@/shared/theme';
 
 export const SEARCH_PLACEHOLDER_SUGGESTIONS = [
   'Продукты',
@@ -36,7 +36,7 @@ const SPINNER_ITEMS = [
 const SPINNER_ROW_HEIGHT = 22;
 const STEP_HOLD_MS = 4000;
 const STEP_ROLL_MS = 420;
-const ROLL_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const ROLL_EASING = MOTION_EASING.standard;
 
 type SpinnerRowProps = {
   index: number;
@@ -80,9 +80,16 @@ type SearchPlaceholderSpinnerProps = {
 
 export const SearchPlaceholderSpinner = React.memo(
   function SearchPlaceholderSpinner({ color }: SearchPlaceholderSpinnerProps) {
+    const reducedMotion = Boolean(useReducedMotion());
     const rollProgress = useSharedValue(0);
 
     useEffect(() => {
+      if (reducedMotion) {
+        cancelAnimation(rollProgress);
+        rollProgress.value = 0;
+        return;
+      }
+
       const step = (target: number) =>
         withDelay(
           STEP_HOLD_MS,
@@ -113,7 +120,7 @@ export const SearchPlaceholderSpinner = React.memo(
       return () => {
         cancelAnimation(rollProgress);
       };
-    }, [rollProgress]);
+    }, [reducedMotion, rollProgress]);
 
     const trackAnimatedStyle = useAnimatedStyle(() => ({
       transform: [{ translateY: -rollProgress.value * SPINNER_ROW_HEIGHT }],

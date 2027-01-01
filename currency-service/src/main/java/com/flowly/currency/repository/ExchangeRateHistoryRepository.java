@@ -9,8 +9,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 public interface ExchangeRateHistoryRepository extends JpaRepository<ExchangeRateHistory, Long> {
+
+    List<ExchangeRateHistory> findByCurrencyCodeAndEffectiveDateBetweenOrderByEffectiveDateAsc(
+            String currencyCode,
+            LocalDate startDate,
+            LocalDate endDate
+    );
 
     @Modifying
     @Transactional

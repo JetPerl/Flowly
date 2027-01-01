@@ -40,10 +40,12 @@ import {
   MONTH_BAR_HEIGHT,
   OperationsMonthStrip,
   PINNED_MONTH_KEY,
+  buildMeasuredSectionBottoms,
   computeSectionTopOffset,
   formatOperationOrgAndNote,
   formatOperationTimeHHMM,
   resolveTopSectionAtScrollOffset,
+  resolveTopSectionIndexFromBottoms,
   setOperationsFilterSession,
   useOperationsFeed,
   type DayFeedSection,
@@ -188,6 +190,13 @@ const AllAccountsScreen = () => {
 
   const scrollY = useSharedValue(0);
   const unifiedRevealProgress = useSharedValue(0);
+  const sectionBottomsSV = useSharedValue<number[]>([]);
+  const sectionCountSV = useSharedValue(sections.length);
+  const contentTopOffsetSV = useSharedValue(0);
+  const stickyProbeOffsetSV = useSharedValue(0);
+  const isProgrammaticScrollSV = useSharedValue(0);
+  const lastUnifiedVisibleSV = useSharedValue(0);
+  const lastTopSectionIdxSV = useSharedValue(-1);
 
   const hasMonthTabs = monthTabs.length > 0;
   const headerHeight = insets.top + NAV_ROW_HEIGHT;
@@ -203,14 +212,39 @@ const AllAccountsScreen = () => {
     selectedAccountIds.length > 0 &&
     selectedAccountIds.length < accountsList.length;
 
+  const syncSectionBottomsSV = useCallback(() => {
+    sectionCountSV.value = sectionsRef.current.length;
+    sectionBottomsSV.value = buildMeasuredSectionBottoms(
+      sectionsRef.current,
+      sectionHeightsRef.current,
+    );
+  }, [sectionBottomsSV, sectionCountSV]);
+
+  useEffect(() => {
+    contentTopOffsetSV.value = listTopPadding + listHeaderHeightRef.current;
+  }, [contentTopOffsetSV, listTopPadding]);
+
+  useEffect(() => {
+    stickyProbeOffsetSV.value = stickyTotalHeight + 6;
+  }, [stickyProbeOffsetSV, stickyTotalHeight]);
+
   useEffect(() => {
     sectionsRef.current = sections;
-  }, [sections]);
+    syncSectionBottomsSV();
+  }, [sections, syncSectionBottomsSV]);
 
   // Clear cached section heights whenever filtering/searching/hiding changes the card sizes
   useEffect(() => {
     sectionHeightsRef.current = {};
-  }, [hiddenOperationIds, searchQuery, selectedAccountIds]);
+    lastTopSectionIdxSV.value = -1;
+    syncSectionBottomsSV();
+  }, [
+    hiddenOperationIds,
+    lastTopSectionIdxSV,
+    searchQuery,
+    selectedAccountIds,
+    syncSectionBottomsSV,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -273,30 +307,22 @@ const AllAccountsScreen = () => {
     }
   }, []);
 
-  const handleScrollOffsetChange = useCallback(
-    (y: number) => {
-      const shouldShowUnified = y >= UNIFIED_HEADER_INTERACTIVE_Y;
-      if (shouldShowUnified !== unifiedHeaderVisibleRef.current) {
-        unifiedHeaderVisibleRef.current = shouldShowUnified;
-        setUnifiedHeaderVisible(shouldShowUnified);
-      }
+  const handleUnifiedHeaderVisibilityChange = useCallback((visible: boolean) => {
+    if (visible !== unifiedHeaderVisibleRef.current) {
+      unifiedHeaderVisibleRef.current = visible;
+      setUnifiedHeaderVisible(visible);
+    }
+  }, []);
 
+  const handleTopSectionIndexChange = useCallback(
+    (index: number, triggerHaptic: boolean) => {
       if (isProgrammaticScrollRef.current) return;
-
-      const contentTopOffset = listTopPadding + listHeaderHeightRef.current;
-      const probeY = y + stickyTotalHeight + 6;
-      const topSection = resolveTopSectionAtScrollOffset(
-        sectionsRef.current,
-        sectionHeightsRef.current,
-        contentTopOffset,
-        probeY,
-      );
-
+      const topSection = sectionsRef.current[index];
       if (topSection) {
-        applyTopSectionFromScroll(topSection, y >= UNIFIED_HEADER_START);
+        applyTopSectionFromScroll(topSection, triggerHaptic);
       }
     },
-    [applyTopSectionFromScroll, listTopPadding, stickyTotalHeight],
+    [applyTopSectionFromScroll],
   );
 
   const scrollHandler = useAnimatedScrollHandler({
@@ -309,9 +335,32 @@ const AllAccountsScreen = () => {
         [0, 1],
         Extrapolation.CLAMP,
       );
-      scheduleOnRN(handleScrollOffsetChange, y);
+
+      const nextUnified = y >= UNIFIED_HEADER_INTERACTIVE_Y ? 1 : 0;
+      if (nextUnified !== lastUnifiedVisibleSV.value) {
+        lastUnifiedVisibleSV.value = nextUnified;
+        scheduleOnRN(handleUnifiedHeaderVisibilityChange, nextUnified === 1);
+      }
+
+      if (isProgrammaticScrollSV.value === 1) return;
+
+      const resolvedIdx = resolveTopSectionIndexFromBottoms(
+        sectionBottomsSV.value,
+        sectionCountSV.value,
+        contentTopOffsetSV.value,
+        y + stickyProbeOffsetSV.value,
+      );
+      if (resolvedIdx >= 0 && resolvedIdx !== lastTopSectionIdxSV.value) {
+        lastTopSectionIdxSV.value = resolvedIdx;
+        scheduleOnRN(
+          handleTopSectionIndexChange,
+          resolvedIdx,
+          y >= UNIFIED_HEADER_START,
+        );
+      }
     },
     onBeginDrag: () => {
+      isProgrammaticScrollSV.value = 0;
       scheduleOnRN(handleScrollBeginDrag);
     },
   });
@@ -328,11 +377,14 @@ const AllAccountsScreen = () => {
       setActiveMonthKey(tab.monthKey);
 
       isProgrammaticScrollRef.current = true;
+      isProgrammaticScrollSV.value = 1;
+      lastTopSectionIdxSV.value = tab.firstSectionIndex;
       if (programmaticTimerRef.current) {
         clearTimeout(programmaticTimerRef.current);
       }
       programmaticTimerRef.current = setTimeout(() => {
         isProgrammaticScrollRef.current = false;
+        isProgrammaticScrollSV.value = 0;
         programmaticTimerRef.current = null;
       }, 700);
 
@@ -360,7 +412,13 @@ const AllAccountsScreen = () => {
         }
       }
     },
-    [listTopPadding, sections, stickyTotalHeight],
+    [
+      isProgrammaticScrollSV,
+      lastTopSectionIdxSV,
+      listTopPadding,
+      sections,
+      stickyTotalHeight,
+    ],
   );
 
   const viewabilityConfig = useRef({
@@ -813,7 +871,11 @@ const AllAccountsScreen = () => {
       <View
         style={styles.daySection}
         onLayout={e => {
-          sectionHeightsRef.current[section.id] = e.nativeEvent.layout.height;
+          const nextHeight = e.nativeEvent.layout.height;
+          if (Math.abs((sectionHeightsRef.current[section.id] ?? 0) - nextHeight) > 0.5) {
+            sectionHeightsRef.current[section.id] = nextHeight;
+            syncSectionBottomsSV();
+          }
         }}
       >
         <View style={styles.dayHeaderRow}>
@@ -868,6 +930,7 @@ const AllAccountsScreen = () => {
       colors.textMain,
       contextMenuReady,
       handleDeleteOperation,
+      syncSectionBottomsSV,
       handleDuplicateOperation,
       handleHideOperation,
       handleTogglePinOperation,
@@ -932,7 +995,9 @@ const AllAccountsScreen = () => {
       <View
         style={styles.listHeaderWrap}
         onLayout={e => {
-          listHeaderHeightRef.current = e.nativeEvent.layout.height;
+          const nextHeight = e.nativeEvent.layout.height;
+          listHeaderHeightRef.current = nextHeight;
+          contentTopOffsetSV.value = listTopPadding + nextHeight;
         }}
       >
         <Animated.View style={[styles.largeTitleWrap, largeTitleAnimatedStyle]}>
@@ -1028,8 +1093,10 @@ const AllAccountsScreen = () => {
       colors.cardBorder,
       colors.isDark,
       colors.textMain,
+      contentTopOffsetSV,
       filterBlue,
       filterSlotAnimatedStyle,
+      listTopPadding,
       hasActiveFilter,
       largeTitleAnimatedStyle,
       liquidGlassEnabled,

@@ -1,6 +1,5 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import {
-  Alert,
   Platform,
   Pressable,
   StatusBar,
@@ -20,6 +19,7 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { APP_ICON_LABELS, useAppIconStore } from '@/features/appearance/appIcon';
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
 import {
   APP_FONT_FAMILY,
@@ -43,7 +43,13 @@ const AppearanceSettingsScreen: React.FC = () => {
   const pagePalette = usePagePalette();
   const insets = useStableSafeAreaInsets();
   const { preference } = useThemePreference();
+  const iconId = useAppIconStore(state => state.iconId);
+  const hydrateAppIcon = useAppIconStore(state => state.hydrate);
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
+
+  useEffect(() => {
+    hydrateAppIcon().catch(() => {});
+  }, [hydrateAppIcon]);
   const scrollY = useSharedValue(0);
   const unifiedRevealProgress = useSharedValue(0);
 
@@ -167,13 +173,8 @@ const AppearanceSettingsScreen: React.FC = () => {
   );
 
   const handlePressAppIcon = useCallback(() => {
-    Alert.alert(
-      'Значок приложения',
-      'Смена значка приложения появится в ближайшем обновлении.',
-      [{ text: 'Понятно' }],
-      { userInterfaceStyle: pagePalette.isDark ? 'dark' : 'light' },
-    );
-  }, [pagePalette.isDark]);
+    router.push('/profile/app-icon');
+  }, [router]);
 
   const handlePressTheme = useCallback(() => {
     router.push('/profile/theme');
@@ -250,7 +251,7 @@ const AppearanceSettingsScreen: React.FC = () => {
                   { color: pagePalette.textSecondary },
                 ]}
               >
-                Стандартный
+                {APP_ICON_LABELS[iconId]}
               </Text>
             </View>
           </Pressable>

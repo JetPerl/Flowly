@@ -9,7 +9,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
-  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
@@ -27,11 +26,11 @@ import {
 } from '@expo/ui/swift-ui';
 import { contentShape, disabled, shapes } from '@expo/ui/swift-ui/modifiers';
 import * as Haptics from 'expo-haptics';
-import { useThemeColors } from '@/shared/theme';
+import { MOTION_DURATION, MOTION_EASING, useThemeColors } from '@/shared/theme';
 
 const REMOVE_DELAY_MS = Platform.OS === 'ios' ? 150 : 0;
-const REMOVE_DURATION_MS = 280;
-const REMOVE_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const REMOVE_DURATION_MS = MOTION_DURATION.expand;
+const REMOVE_EASING = MOTION_EASING.standard;
 
 export interface MainWidgetContextMenuProps {
   title: string;

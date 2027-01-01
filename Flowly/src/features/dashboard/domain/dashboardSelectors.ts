@@ -1,3 +1,11 @@
+import {
+  formatAxisDateLabel,
+  formatShortDateRu,
+} from '@/features/reports/domain/reportSelectors';
+import type {
+  ReportLinePoint,
+  ReportLineSeries,
+} from '@/features/reports/domain/reportTypes';
 import type { AccountGroupSummaryItem } from '@/screens/main/components/AccountGroupsSummary';
 import type { BalanceSlide } from '@/screens/main/components/BalanceSlider';
 import type { AccountResponse } from '@/types/account';
@@ -245,6 +253,66 @@ export function computeMonthlyExpenseTrend(
   }));
 
   return { data, peak, total, daysInMonth, labelDays };
+}
+
+export function buildMonthlyCumulativeLineSeries(
+  points: readonly { value: number; day: number }[],
+  monthStartMs: number,
+): ReportLineSeries {
+  const ref = new Date(monthStartMs);
+  const year = ref.getFullYear();
+  const month = ref.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const startMs = new Date(year, month, 1, 12, 0, 0, 0).getTime();
+  const endMs = new Date(year, month, daysInMonth, 12, 0, 0, 0).getTime();
+  const spanMs = Math.max(24 * 60 * 60 * 1000, endMs - startMs);
+  const xStartLabel = formatAxisDateLabel(startMs, spanMs);
+  const xEndLabel = formatAxisDateLabel(endMs, spanMs);
+
+  if (points.length === 0) {
+    return {
+      points: [
+        {
+          index: 0,
+          timestamp: startMs,
+          value: 0,
+          label: formatShortDateRu(startMs),
+        },
+        {
+          index: 1,
+          timestamp: endMs,
+          value: 0,
+          label: formatShortDateRu(endMs),
+        },
+      ],
+      total: 0,
+      peakValue: 0,
+      xStartLabel,
+      xEndLabel,
+    };
+  }
+
+  let running = 0;
+  const linePoints: ReportLinePoint[] = points.map((pt, index) => {
+    const safeValue = Number.isFinite(pt.value) ? Math.max(0, pt.value) : 0;
+    running += safeValue;
+    const timestamp = new Date(year, month, pt.day, 12, 0, 0, 0).getTime();
+    return {
+      index,
+      timestamp,
+      value: Number(running.toFixed(2)),
+      label: formatShortDateRu(timestamp),
+    };
+  });
+
+  const roundedTotal = Number(running.toFixed(2));
+  return {
+    points: linePoints,
+    total: roundedTotal,
+    peakValue: roundedTotal,
+    xStartLabel,
+    xEndLabel,
+  };
 }
 
 const ACCOUNT_GROUP_DESCRIPTORS: Record<

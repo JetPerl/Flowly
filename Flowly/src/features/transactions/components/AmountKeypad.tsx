@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 import {
   Platform,
   Pressable,
@@ -7,12 +7,10 @@ import {
   View,
 } from 'react-native';
 import Animated, {
-  Easing,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -231,29 +229,8 @@ export function AmountKeypad({ visible, onKeyPress }: AmountKeypadProps) {
     }
   }, []);
 
-  const openProgress = useSharedValue(visible ? 1 : 0);
-
-  useEffect(() => {
-    openProgress.value = withTiming(visible ? 1 : 0, {
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [openProgress, visible]);
-
-  // Animate height & translateY WITHOUT animating opacity on an ancestor of GlassView,
-  // so iOS 26 UIGlassEffect always stays renderable on reopen.
-  const clipAnimatedStyle = useAnimatedStyle(() => ({
-    height: openProgress.value * AMOUNT_KEYPAD_HEIGHT,
-  }));
-
-  const slideAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: interpolate(openProgress.value, [0, 1], [28, 0]) },
-    ],
-  }));
-
-  // Pure crystal iOS 26 Liquid Glass: omit opaque tint in light mode so native specular
-  // refraction & rim shine through (identical to native iOS 26 navigation bar glass buttons).
+  // Render at constant height so the parent dock slides the keypad purely on the GPU
+  // via translateY without animating height or opacity on an ancestor of iOS 26 GlassView.
   const operatorGlassTint = modalPalette.isDark
     ? 'rgba(255, 255, 255, 0.06)'
     : undefined;
@@ -266,11 +243,13 @@ export function AmountKeypad({ visible, onKeyPress }: AmountKeypadProps) {
     : 'rgba(15, 23, 42, 0.07)';
 
   return (
-    <Animated.View
+    <View
       pointerEvents={visible ? 'auto' : 'none'}
-      style={[styles.clipContainer, clipAnimatedStyle]}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'yes' : 'no-hide-descendants'}
+      style={[styles.clipContainer, { height: AMOUNT_KEYPAD_HEIGHT }]}
     >
-      <Animated.View style={[styles.inner, slideAnimatedStyle]}>
+      <View style={styles.inner}>
         <View style={styles.operatorRow}>
           {OPERATOR_KEYS.map(op => (
             <OperatorPillKey
@@ -305,8 +284,8 @@ export function AmountKeypad({ visible, onKeyPress }: AmountKeypadProps) {
             </View>
           ))}
         </View>
-      </Animated.View>
-    </Animated.View>
+      </View>
+    </View>
   );
 }
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   Alert,
   Platform,
@@ -7,17 +7,14 @@ import {
   Switch,
   Text,
   View,
-  type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
-  Easing,
   Extrapolation,
   interpolate,
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -36,6 +33,7 @@ import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useStableSafeAreaInsets } from '@/shared/hooks/useStableSafeAreaInsets';
+import { CollapsibleSection } from '@/shared/ui';
 import {
   APP_FONT_FAMILY,
   SCREEN_HORIZONTAL_PADDING,
@@ -110,8 +108,6 @@ const LARGE_TITLE_FADE_START = 16;
 const LARGE_TITLE_FADE_END = 48;
 const UNIFIED_HEADER_START = 24;
 const UNIFIED_HEADER_END = 56;
-const ACCORDION_DURATION_MS = 240;
-const ACCORDION_EASING = Easing.bezier(0.22, 1, 0.36, 1);
 
 const ANDROID_SWITCH_TRACK_DARK = {
   false: 'rgba(255, 255, 255, 0.2)',
@@ -169,86 +165,7 @@ export function MainScreenSettingsContent({
     s => s.unhideAllOperations,
   );
 
-  const periodExpandProgress = useSharedValue(showSliderStats ? 1 : 0);
-  const periodContentHeight = useSharedValue(54);
-
-  useEffect(() => {
-    periodExpandProgress.value = withTiming(showSliderStats ? 1 : 0, {
-      duration: ACCORDION_DURATION_MS,
-      easing: ACCORDION_EASING,
-    });
-  }, [periodExpandProgress, showSliderStats]);
-
-  const handlePeriodContentLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextHeight = event.nativeEvent.layout.height;
-      if (nextHeight > 0) {
-        periodContentHeight.value = nextHeight;
-      }
-    },
-    [periodContentHeight],
-  );
-
-  const periodCollapsibleStyle = useAnimatedStyle(() => ({
-    height: periodExpandProgress.value * periodContentHeight.value,
-    opacity: interpolate(
-      periodExpandProgress.value,
-      [0, 0.25, 1],
-      [0, 0, 1],
-      Extrapolation.CLAMP,
-    ),
-    transform: [
-      {
-        translateY: interpolate(
-          periodExpandProgress.value,
-          [0, 1],
-          [-6, 0],
-          Extrapolation.CLAMP,
-        ),
-      },
-    ],
-  }));
-
   const hasHiddenOperations = hiddenOperationIds.length > 0;
-  const hiddenOpsExpandProgress = useSharedValue(hasHiddenOperations ? 1 : 0);
-  const hiddenOpsContentHeight = useSharedValue(52);
-
-  useEffect(() => {
-    hiddenOpsExpandProgress.value = withTiming(hasHiddenOperations ? 1 : 0, {
-      duration: ACCORDION_DURATION_MS,
-      easing: ACCORDION_EASING,
-    });
-  }, [hasHiddenOperations, hiddenOpsExpandProgress]);
-
-  const handleHiddenOpsContentLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextHeight = event.nativeEvent.layout.height;
-      if (nextHeight > 0) {
-        hiddenOpsContentHeight.value = nextHeight;
-      }
-    },
-    [hiddenOpsContentHeight],
-  );
-
-  const hiddenOpsCollapsibleStyle = useAnimatedStyle(() => ({
-    height: hiddenOpsExpandProgress.value * hiddenOpsContentHeight.value,
-    opacity: interpolate(
-      hiddenOpsExpandProgress.value,
-      [0, 0.25, 1],
-      [0, 0, 1],
-      Extrapolation.CLAMP,
-    ),
-    transform: [
-      {
-        translateY: interpolate(
-          hiddenOpsExpandProgress.value,
-          [0, 1],
-          [-6, 0],
-          Extrapolation.CLAMP,
-        ),
-      },
-    ],
-  }));
 
   const headerHeight = insets.top + NAV_ROW_HEIGHT;
   const listTopPadding = headerHeight + LIST_TOP_GAP;
@@ -540,15 +457,8 @@ export function MainScreenSettingsContent({
             />
           </View>
 
-          <Animated.View
-            pointerEvents={showSliderStats ? 'auto' : 'none'}
-            style={[styles.collapsibleClip, periodCollapsibleStyle]}
-          >
-            <View
-              onLayout={handlePeriodContentLayout}
-              style={styles.collapsibleInner}
-            >
-              <View style={styles.periodRow}>
+          <CollapsibleSection expanded={showSliderStats} contentSlidePx={6}>
+            <View style={styles.periodRow}>
                 <View style={styles.rowLeftCentered}>
                   <View style={styles.rowIconSlot}>
                     <Ionicons
@@ -632,8 +542,7 @@ export function MainScreenSettingsContent({
                   </Pressable>
                 )}
               </View>
-            </View>
-          </Animated.View>
+          </CollapsibleSection>
         </View>
 
         <View
@@ -862,15 +771,8 @@ export function MainScreenSettingsContent({
             </View>
           </Pressable>
 
-          <Animated.View
-            pointerEvents={hasHiddenOperations ? 'auto' : 'none'}
-            style={[styles.collapsibleClip, hiddenOpsCollapsibleStyle]}
-          >
-            <View
-              onLayout={handleHiddenOpsContentLayout}
-              style={styles.collapsibleInner}
-            >
-              <View style={styles.hiddenOpsRow}>
+          <CollapsibleSection expanded={hasHiddenOperations} contentSlidePx={6}>
+            <View style={styles.hiddenOpsRow}>
                 <View style={styles.rowLeftCentered}>
                   <View style={styles.rowIconSlot}>
                     <Ionicons
@@ -903,8 +805,7 @@ export function MainScreenSettingsContent({
                   </Text>
                 </Pressable>
               </View>
-            </View>
-          </Animated.View>
+          </CollapsibleSection>
         </View>
       </Animated.ScrollView>
 
@@ -1082,15 +983,6 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     letterSpacing: -0.15,
     marginTop: 1,
-  },
-  collapsibleClip: {
-    overflow: 'hidden',
-  },
-  collapsibleInner: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
   },
   periodRow: {
     flexDirection: 'row',
